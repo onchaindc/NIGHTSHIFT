@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 
-import { OPERATOR_COOKIE, requestAuthorizedFromParts } from "@/lib/api/auth";
+import { callerIdentity } from "@/lib/api/auth";
 import { ResultView, resultFromSummary } from "@/components/result-view";
 import { activityOffer, activityTitle, payerOf } from "@/lib/terminal/activity";
 import { getTask } from "@/lib/engine/store";
@@ -94,14 +94,24 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
     );
   }
 
-  // Operator clearance: full records (objectives, reports, evidence,
-  // settlement proofs, the payment ledger) are operator-only. An anonymous
-  // visitor gets the discovery-level projection: that a record exists, its
-  // kind, its lifecycle state, when it ran and the aggregate spend.
-  const authHeader = (await headers()).get("authorization") ?? "";
-  const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
-  const operatorCookie = (await cookies()).get(OPERATOR_COOKIE)?.value;
-  if (!requestAuthorizedFromParts(bearer, operatorCookie)) {
+  // Identity-aware clearance, matching GET /api/tasks: the operator (bearer
+  // token or operator session cookie) reads any record in full; a signed-in
+  // wallet user reads THEIR OWN run in full (this page is where the Overview
+  // "work in progress" rows and the activity list point); everyone else gets
+  // the discovery-level wall: that a record exists, its kind, its lifecycle
+  // state, when it ran and the aggregate spend. The old check was
+  // operator-only, which walled a wallet user out of their own runs.
+  const h = await headers();
+  const c = await cookies();
+  const req = new Request("http://nightshift.local/", {
+    headers: {
+      ...(h.get("cookie") ? { cookie: h.get("cookie") as string } : {}),
+      ...(h.get("authorization") ? { authorization: h.get("authorization") as string } : {}),
+    },
+  });
+  const identity = callerIdentity(req);
+  const ownsTask = identity.kind === "user" && (task.owner ?? "").toLowerCase() === identity.address;
+  if (identity.kind !== "operator" && !ownsTask) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-24 sm:px-6">
         <p className="x-tag">ACTIVITY RECORD · RESTRICTED</p>
@@ -115,9 +125,9 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
           </span>
         </p>
         <p className="mt-4 max-w-[60ch] text-[13.5px] leading-relaxed text-ink-soft">
-          Investigation objectives, reports, evidence and settlement proofs are operator-only and are not
-          shown here. Sign in from Settings to view this record in full, or call the API with the operator
-          bearer token.
+          Investigation objectives, reports, evidence and settlement proofs are private to the record&apos;s
+          owner and the deployment operator, and this record belongs to another wallet. Sign in with the
+          wallet that ran it, or call the API with the operator bearer token.
         </p>
         <Link href="/activity" className="btn-quiet mt-6 !min-h-9">
           Back to activity
