@@ -16,7 +16,7 @@ export function CommerceJobs({ jobs }: { jobs: CommerceJob[] }) {
   }
   return (
     <div className="space-y-2.5">
-      <MicroHeading>Your purchases — internal credit rail</MicroHeading>
+      <MicroHeading>Your purchases — internal credit rail (recorded, never charged)</MicroHeading>
       {jobs.map((j) => (
         <Panel key={j.id} className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
