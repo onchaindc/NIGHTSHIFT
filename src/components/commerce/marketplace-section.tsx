@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { friendlyNetworkError } from "@/lib/api/client-errors";
 import { formatUsdc, usdcBaseUnits } from "@/lib/acp/buyer-browser";
-import { COMMERCE_OFFERINGS } from "@/lib/commerce/catalog";
+import { ACP_OFFERINGS } from "@/lib/acp/offerings";
 import { MARKETPLACE_CATEGORIES, type CapacityService, type MarketplaceCategory, type MarketplaceRequirement, type ResellerPackage } from "@/lib/commerce/types";
 import { ActionError, EmptyNote, Field, FormRow, MicroHeading, Panel, SelectField, StateChip, TextArea, TextInput } from "./ui-bits";
 
@@ -293,8 +293,13 @@ export function MarketplaceSection({ buyerAddress }: { buyerAddress: string | nu
                     {myServices.map((s) => (
                       <option key={s.id} value={s.id}>My listing: {s.name}</option>
                     ))}
-                    {COMMERCE_OFFERINGS.map((o) => (
-                      <option key={o.id} value={`catalog:${o.id}`}>Published: {o.name}</option>
+                    {/* The published offerings a provider can deliver are the
+                        ACP services (the API validates exactly these ids —
+                        `nightshift/<desk-workflow>`), NOT the four intro
+                        storefront bundles, which are self-service artifacts
+                        and cannot fulfil another buyer's requirement. */}
+                    {ACP_OFFERINGS.map((o) => (
+                      <option key={o.id} value={`catalog:${o.id}`}>Published: {o.name} — {formatUsdc(usdcBaseUnits(o.priceUsdCents))}</option>
                     ))}
                   </SelectField>
                 </Field>

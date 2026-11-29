@@ -6,11 +6,21 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/watches - all configured watches (configs are non-secret).
+ * GET /api/watches - all configured watches, operator-gated. The configs name
+ * the deployment's private monitoring targets (URLs, repos, counterparties) —
+ * the same operational data the task gate protects — so the list is no longer
+ * handed to anonymous callers. POST has always been gated; the GET hole is
+ * closed to match it. The operator console reads this with its session cookie.
  * POST /api/watches - create a watch. Never fetches anything and never
  * spends; it only validates and stores configuration.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!requestAuthorized(req)) {
+    return NextResponse.json(
+      { error: "authorization required: watch configurations are operator-only (NIGHTSHIFT_API_TOKEN)" },
+      { status: 401 },
+    );
+  }
   const watches = await listWatches();
   return NextResponse.json({ watches });
 }
