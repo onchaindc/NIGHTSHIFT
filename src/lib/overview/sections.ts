@@ -30,6 +30,7 @@ import type { Investigation } from "@/lib/assurance/types";
 import type { TaskRecord } from "@/lib/engine/types";
 import type { BuyerJobView } from "@/lib/acp/buyer";
 import type { CommerceJob } from "@/lib/commerce/types";
+import type { NetworkIntent, NetworkMiner, NetworkValidator } from "@/lib/explorer/network";
 
 export type SectionResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -472,6 +473,118 @@ export function buildNetworkStatus(): NetworkItem[] {
       note: "public Base endpoint with the engine's bundled fallback",
     },
   ];
+}
+
+/* ------------------------------------------------------------------ */
+/* E. Network directory                                                */
+/* ------------------------------------------------------------------ */
+
+export interface NetworkDirectoryCard {
+  href: string;
+  label: string;
+  description: string;
+  /** Live headline number when its source read; null means no number. */
+  count: number | null;
+  /** Why there is no number: "failed" = the source read FAILED (render
+   *  unavailable, risk tone — the directory pages retry against the node);
+   *  "none-published" = the network genuinely publishes no registry for this
+   *  role (a stated fact, never a zero and never a failure); null = the card
+   *  simply has no count column. */
+  why: "failed" | "none-published" | null;
+}
+
+export interface NetworkDirectoryData {
+  cards: NetworkDirectoryCard[];
+  /** The most-covered intents, for the direct filter chips into the catalog. */
+  topIntents: Array<{ name: string; minerCount: number; href: string }>;
+}
+
+const DIRECTORY_META: ReadonlyArray<{
+  href: string;
+  label: string;
+  description: string;
+  countOf: "miners" | "intents" | "validators" | null;
+  /** Why a card with countOf=null has no number (evaluators: the node
+   *  publishes no roster — a stated fact). */
+  whyWhenNoCount: NetworkDirectoryCard["why"];
+}> = [
+  {
+    href: "/miners",
+    label: "Miners",
+    description: "Independent services with published endpoints and prices — routing picks the best available one per ask.",
+    countOf: "miners",
+    whyWhenNoCount: null,
+  },
+  {
+    href: "/intents",
+    label: "Intents",
+    description: "The canonical registry of named kinds of question; miners declare what they serve, evaluators score per intent.",
+    countOf: "intents",
+    whyWhenNoCount: null,
+  },
+  {
+    href: "/validators",
+    label: "Validators",
+    description: "The registered set that finalizes settlement for every answered round.",
+    countOf: "validators",
+    whyWhenNoCount: null,
+  },
+  {
+    href: "/evaluators",
+    label: "Evaluators",
+    description: "The quality layer behind every ranking. The node publishes no evaluator roster — stated as a fact, never invented.",
+    countOf: null,
+    whyWhenNoCount: "none-published",
+  },
+  {
+    href: "/signals",
+    label: "Signals",
+    description: "The live daemon feed of answers and outcomes as they land, filterable by kind.",
+    countOf: null,
+    whyWhenNoCount: null,
+  },
+  {
+    href: "/developers",
+    label: "Developers",
+    description: "Integrate: the public endpoints, the x402 payment contract, miner registration.",
+    countOf: null,
+    whyWhenNoCount: null,
+  },
+];
+
+/**
+ * The network family, built for the Overview's band: real live counts where
+ * the node publishes a registry, honest "unavailable" where a read FAILED,
+ * and a stated "none published" where no registry exists. Same availability
+ * honesty as the snapshot — a failed node read never renders as zero.
+ */
+export function buildNetworkDirectory(input: {
+  miners: NetworkMiner[] | null;
+  intents: NetworkIntent[] | null;
+  validators: NetworkValidator[] | null;
+}): NetworkDirectoryData {
+  const cards = DIRECTORY_META.map((meta) => {
+    if (meta.countOf === null) return { href: meta.href, label: meta.label, description: meta.description, count: null, why: meta.whyWhenNoCount };
+    const source = input[meta.countOf];
+    if (source === null) return { href: meta.href, label: meta.label, description: meta.description, count: null, why: "failed" as const };
+    return { href: meta.href, label: meta.label, description: meta.description, count: source.length, why: null };
+  });
+
+  // The filter chips only exist when the intent registry actually read —
+  // a failed registry must not render a fake chip row.
+  const topIntents = input.intents
+    ? [...input.intents]
+        .sort((a, b) => b.miner_count - a.miner_count)
+        .slice(0, 8)
+        .filter((i) => i.intent_name ?? i.intent_id)
+        .map((i) => ({
+          name: (i.intent_name ?? i.intent_id).toLowerCase().replaceAll("_", " "),
+          minerCount: i.miner_count,
+          href: `/miners?intent=${encodeURIComponent(i.intent_name ?? i.intent_id)}`,
+        }))
+    : [];
+
+  return { cards, topIntents };
 }
 
 /* ------------------------------------------------------------------ */
