@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Check, Wallet, Plus, LogOut, ArrowDownToLine, ArrowUpFromLine, X, Coins, RefreshCw } from "lucide-react";
 
 import { SpendAllowance } from "@/components/wallet/spend-allowance";
+import { formatMicroUsd } from "@/lib/telegraph/ledger";
 
 const SEPOLIA_RPCS = [
   "https://ethereum-sepolia-rpc.publicnode.com",
@@ -388,6 +389,103 @@ interface CreditEntryView {
  * against, with the history of what it actually paid for. This is the answer
  * to "which wallet pays?" — yours, not the deployment's.
  */
+/**
+ * The Telegraph node's ESCROW ledger for the primary wallet — the numbers
+ * that actually decide whether the next ask can be paid. Deliberately a
+ * different card from the wallet token balance: a deposit can sit fully held
+ * against unbilled deliveries while the wallet itself looks rich, and that
+ * gap is exactly what used to read as "no money" in the terminal.
+ */
+function EscrowCard({ sessionSignedIn, address }: { sessionSignedIn: boolean; address: string | null }) {
+  const [ledger, setLedger] = useState<{ available: string | null; balance: string | null; unbilled: string | null } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!sessionSignedIn || !address) return;
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/wallet/escrow", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) {
+        setFailed(true);
+        return;
+      }
+      const body = (await res.json()) as { available?: string | null; balance?: string | null; unbilled?: string | null };
+      setLedger({
+        available: typeof body.available === "string" ? body.available : null,
+        balance: typeof body.balance === "string" ? body.balance : null,
+        unbilled: typeof body.unbilled === "string" ? body.unbilled : null,
+      });
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSyncing(false);
+    }
+  }, [sessionSignedIn, address]);
+
+  useEffect(() => {
+    void refresh();
+    const poll = setInterval(() => void refresh(), 20_000);
+    return () => clearInterval(poll);
+  }, [refresh]);
+
+  const micro = (v: string | null | undefined) => {
+    if (v === null || v === undefined || !/^\d+$/.test(v)) return null;
+    try {
+      return formatMicroUsd(BigInt(v));
+    } catch {
+      return null;
+    }
+  };
+  const available = micro(ledger?.available);
+  const balance = micro(ledger?.balance);
+  const unbilled = micro(ledger?.unbilled);
+  const held = unbilled !== null && unbilled !== "0.00";
+
+  return (
+    <div className="rounded-xl border border-edge bg-panel px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <p className="text-[10.5px] font-medium uppercase tracking-wider text-ink-faint">
+            Telegraph escrow · what the node lets the next ask spend
+          </p>
+          <p className="tabular text-[18px] font-semibold leading-none text-ink">
+            {sessionSignedIn ? (failed ? "unavailable" : available ?? "…") : "—"}
+          </p>
+          {sessionSignedIn && failed && <span className="text-[11.5px] text-amber">node ledger retrying…</span>}
+        </div>
+        {sessionSignedIn && (
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            aria-label="Refresh escrow ledger"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-ink-faint transition-colors hover:bg-panel-2 hover:text-ink"
+          >
+            <RefreshCw size={12} strokeWidth={1.8} className={syncing ? "motion-safe:animate-spin" : ""} />
+          </button>
+        )}
+      </div>
+      {sessionSignedIn && !failed && (
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] leading-relaxed text-ink-faint">
+          <span>
+            Deposited: <span className="tabular text-ink-soft">{balance ?? "—"}</span>
+          </span>
+          <span>
+            Held for unbilled deliveries:{" "}
+            <span className={`tabular ${held ? "text-amber" : "text-ink-soft"}`}>{unbilled ?? "—"}</span>
+          </span>
+        </div>
+      )}
+      <p className="mt-1.5 text-[11px] leading-relaxed text-ink-faint">
+        {sessionSignedIn
+          ? "The node joins your on-chain deposits with what was already billed, so this — not the wallet token balance above — decides whether the next ask can be paid. When the unbilled hold covers the whole deposit, spendable reads 0.00 and a new ask wants a top-up."
+          : "Sign in with your wallet to see the escrow the node tracks for it."}
+      </p>
+    </div>
+  );
+}
+
 function CreditCard({ sessionSignedIn }: { sessionSignedIn: boolean }) {
   const [balance, setBalance] = useState<number | null>(null);
   const [entries, setEntries] = useState<CreditEntryView[]>([]);
@@ -767,6 +865,7 @@ export default function FundsPage() {
       <section aria-label="Spending controls" className="mt-8 space-y-3">
         <h2 className="x-label !mt-0">SPENDING</h2>
         <CreditCard sessionSignedIn={!!primary} />
+        <EscrowCard sessionSignedIn={!!primary} address={primary?.address ?? null} />
         <SpendAllowance />
       </section>
 
