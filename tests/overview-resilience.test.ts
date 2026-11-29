@@ -34,6 +34,7 @@ import { investigationsForCaller, publicTaskView, tasksForCaller } from "@/lib/a
 import { readBounded, readOutcome } from "@/lib/api/bounded-read";
 import {
   buildAwaitingBreakdown,
+  buildNetworkDirectory,
   buildNetworkStatus,
   buildQuickAccess,
   buildRecentActivity,
@@ -51,6 +52,7 @@ import type { Investigation } from "@/lib/assurance/types";
 import type { TaskRecord } from "@/lib/engine/types";
 import type { BuyerJobView } from "@/lib/acp/buyer";
 import type { CommerceJob } from "@/lib/commerce/types";
+import type { NetworkIntent, NetworkMiner, NetworkValidator } from "@/lib/explorer/network";
 
 const USER = "0x1111111111111111111111111111111111111111";
 const NOW = Date.now();
@@ -508,5 +510,63 @@ describe("the resolved database client keeps its one-at-a-time chain", () => {
     expect(source).toContain("g.__nightshiftSql = makeBoundedFacade(probe);");
     expect(source, "the raw probe must never become the shared client").not.toMatch(/g\.__nightshiftSql = probe;/);
     expect(source).toContain("function makeBoundedFacade");
+  });
+});
+
+describe("the network directory band — the family moved from Minds to the Overview", () => {
+  const miners = [{ id: "m1" }, { id: "m2" }, { id: "m3" }] as unknown as NetworkMiner[];
+  const validators = [{ moniker: "v1" }, { moniker: "v2" }] as unknown as NetworkValidator[];
+  const intents: NetworkIntent[] = [
+    { intent_id: "I1", intent_name: "CRYPTO_PRICE_USD", miner_count: 61, canonical: true },
+    { intent_id: "I2", intent_name: "FX_NOW_SPOT", miner_count: 34, canonical: true },
+    { intent_id: "I3", intent_name: "CVE_ID_LOOKUP", miner_count: 12, canonical: true },
+    { intent_id: "I4", intent_name: "STOCK_PRICE_SNAPSHOT", miner_count: 8, canonical: true },
+    ...Array.from({ length: 10 }, (_, n) => ({
+      intent_id: `X${n}`,
+      intent_name: `FILLER_${n}`,
+      miner_count: 3,
+      canonical: false,
+    })),
+  ];
+
+  it("carries live counts where the node publishes a registry", () => {
+    const built = buildNetworkDirectory({ miners, intents, validators });
+    const byLabel = Object.fromEntries(built.cards.map((c) => [c.label, c]));
+    expect(byLabel.Miners).toMatchObject({ href: "/miners", count: 3, why: null });
+    expect(byLabel.Intents).toMatchObject({ count: 14, why: null });
+    expect(byLabel.Validators).toMatchObject({ count: 2, why: null });
+    // Roles without a public registry state that fact — they are neither a
+    // zero nor a failure.
+    expect(byLabel.Evaluators).toMatchObject({ count: null, why: "none-published" });
+    expect(byLabel.Signals).toMatchObject({ count: null, why: null });
+    expect(byLabel.Developers).toMatchObject({ count: null, why: null });
+  });
+
+  it("a FAILED node read renders unavailable, never zero", () => {
+    const built = buildNetworkDirectory({ miners: null, intents, validators: null });
+    const byLabel = Object.fromEntries(built.cards.map((c) => [c.label, c]));
+    expect(byLabel.Miners).toMatchObject({ count: null, why: "failed" });
+    expect(byLabel.Validators).toMatchObject({ count: null, why: "failed" });
+    // The intent registry still read, so its card stays live.
+    expect(byLabel.Intents).toMatchObject({ count: 14, why: null });
+  });
+
+  it("the most-covered intents sort by coverage, cap at eight, and link into the filtered catalog", () => {
+    const built = buildNetworkDirectory({ miners, intents, validators });
+    expect(built.topIntents.length).toBe(8);
+    expect(built.topIntents.slice(0, 4).map((i) => i.name)).toEqual([
+      "crypto price usd",
+      "fx now spot",
+      "cve id lookup",
+      "stock price snapshot",
+    ]);
+    expect(built.topIntents[0]).toMatchObject({ minerCount: 61, href: "/miners?intent=CRYPTO_PRICE_USD" });
+  });
+
+  it("a failed intent registry renders no chip row at all — no fake shortcuts", () => {
+    const built = buildNetworkDirectory({ miners, intents: null, validators });
+    expect(built.topIntents).toEqual([]);
+    const byLabel = Object.fromEntries(built.cards.map((c) => [c.label, c]));
+    expect(byLabel.Intents).toMatchObject({ count: null, why: "failed" });
   });
 });

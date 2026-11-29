@@ -212,10 +212,10 @@ describe("navigation: five primary destinations, Network secondary, one shared c
     const investigations = PRIMARY_NAV.find((i: { label: string }) => i.label === "Investigations");
     expect(investigations?.activeFor).toEqual(expect.arrayContaining(["/investigations", "/desk", "/assurance"]));
     // Network is a secondary destination, not a primary tab, and it lands in
-    // the Minds section that holds the family.
+    // the Overview band that holds the family (moved from Minds).
     expect(PRIMARY_NAV.some((i: { label: string }) => i.label === "Network")).toBe(false);
     expect(SECONDARY_NAV.map((i: { label: string }) => i.label)).toEqual(["Network"]);
-    expect(SECONDARY_NAV[0].href).toBe("/minds#network");
+    expect(SECONDARY_NAV[0].href).toBe("/overview#network");
     expect(SECONDARY_NAV[0].activeFor).toEqual(
       expect.arrayContaining(["/miners", "/intents", "/validators", "/evaluators", "/signals", "/developers"]),
     );
@@ -224,7 +224,7 @@ describe("navigation: five primary destinations, Network secondary, one shared c
     expect(SECONDARY_NAV[0].activeFor).not.toContain("/activity");
   });
 
-  it("the Network family section under Minds carries all six directories", async () => {
+  it("the Network family band lives on the Overview and carries all six directories", async () => {
     const { NETWORK_DIRECTORIES } = await import("@/lib/explorer/nav");
     expect(NETWORK_DIRECTORIES.map((d: { href: string }) => d.href)).toEqual([
       "/miners",
@@ -242,11 +242,15 @@ describe("navigation: five primary destinations, Network secondary, one shared c
       "Signals",
       "Developers",
     ]);
+    const overview = src("src/app/(explorer)/overview/page.tsx");
+    expect(overview).toContain('id="network"');
+    expect(overview).toContain("buildNetworkDirectory");
+    // The band is one clearly marked section, not scattered cards.
+    expect(overview).toContain('aria-label="The Telegraph network"');
+    // The move is real: Minds no longer carries the section it used to host.
     const minds = src("src/app/(explorer)/minds/page.tsx");
-    expect(minds).toContain('id="network"');
-    expect(minds).toContain("NETWORK_DIRECTORIES");
-    // The directories are one clearly marked section, not scattered cards.
-    expect(minds).toContain('aria-label="The Telegraph network"');
+    expect(minds).not.toContain("NETWORK_DIRECTORIES");
+    expect(minds).not.toContain('id="network"');
   });
 
   it("the desktop header and the mobile tab bar consume the shared contract, not their own lists", () => {
