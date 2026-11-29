@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ACP_OFFERINGS } from "@/lib/acp/offerings";
+import { createTransaction, authorizeTransaction, startWork, reviewTransactionDelivery, submitTransactionDelivery } from "./engine";
 import { parseCreateDeskBody } from "@/lib/desk/create";
 import { createDeskRun, reportDeskInvestigation } from "@/lib/desk/orchestrate";
 import { getDeskInvestigation, saveDeskInvestigation } from "@/lib/desk/store";
@@ -249,9 +250,12 @@ export async function offerOnRequirement(input: {
 
 /**
  * Accept one offer: the requirement is matched, the other offers are declined
- * with their status intact (never deleted — the board keeps its history), and
- * a coordination workflow opens for the job with the accepted offer as its
- * first recorded assignment.
+ * with their status intact (never deleted — the board keeps its history), a
+ * coordination workflow opens for the job, and the commerce engine records
+ * the AGREEMENT as a transaction — stage 1 of the shared lifecycle. Accepting
+ * is not payment: the transaction starts on the internal-record rail (nothing
+ * charged, nothing owed) and the buyer may later authorize + fund it on a real
+ * rail through /api/commerce/transactions.
  */
 export async function acceptOffer(input: {
   requirementId: unknown;
@@ -276,6 +280,22 @@ export async function acceptOffer(input: {
   requirement.delivery = null;
   note(requirement, `Offer accepted (${offer.priceUsdCents}¢) — waiting for provider delivery.`);
 
+  // Stage 1 of the shared lifecycle: the agreement, on the record. The rail
+  // starts as internal_record — the buyer authorizes and funds a real rail
+  // explicitly, or keeps the coordination record-only.
+  const agreed = await createTransaction({
+    title: requirement.title,
+    buyerWallet: requirement.ownerWallet,
+    providerWallet: offer.providerWallet,
+    rail: "internal_record",
+    priceUsdCents: offer.priceUsdCents,
+    summary: offer.message.slice(0, 2000),
+    acceptanceCriteria: requirement.detail.slice(0, 2000),
+    deadline: requirement.deadline,
+    source: { kind: "marketplace", ref: requirement.id, label: requirement.reference },
+  });
+  const transactionId = agreed.ok ? agreed.value.id : null;
+
   const now = NOW();
   const workflow: CommerceWorkflow = {
     id: newCommerceId(),
@@ -294,6 +314,7 @@ export async function acceptOffer(input: {
         serviceId: offer.serviceId,
         offeringRef: offer.offeringRef,
         requirementId: requirement.id,
+        transactionId,
         investigationId: null,
         taskId: null,
         status: "pending",
@@ -307,6 +328,14 @@ export async function acceptOffer(input: {
   };
   await saveWorkflow(workflow);
   requirement.workflowId = workflow.id;
+  requirement.transactionId = transactionId;
+  if (agreed.ok) {
+    note(requirement, `Agreement ${agreed.value.reference} recorded — a record of the deal, not a payment.`);
+    // Accepting the offer IS the buyer approving these exact terms: stage 2
+    // rides the same act. The transaction still moves no money until the
+    // buyer funds a real rail in the Orders tab.
+    await authorizeTransaction(agreed.value.id, requirement.ownerWallet);
+  }
   await saveRequirement(requirement);
   return { ok: true, value: { requirement, workflow } };
 }
@@ -356,6 +385,15 @@ export async function submitRequirementDelivery(input: {
   requirement.status = "in_progress";
   note(requirement, "Provider submitted delivery for owner review.");
   await saveRequirement(requirement);
+  // Mirror onto the transaction: submitting delivery is the provider starting
+  // AND delivering (stages 4→5) — a note is a delivery record, not verified
+  // fulfillment until the buyer reviews it.
+  if (requirement.transactionId) {
+    const started = await startWork(requirement.transactionId, input.providerWallet);
+    if (!started.ok) note(requirement, `Transaction not started: ${started.error.slice(0, 160)}`);
+    const mirrored = await submitTransactionDelivery(requirement.transactionId, input.providerWallet, { note: noteText, artifactUrl });
+    if (!mirrored.ok) note(requirement, `Transaction delivery not recorded: ${mirrored.error.slice(0, 160)}`);
+  }
   return { ok: true, value: requirement };
 }
 
@@ -385,8 +423,17 @@ export async function reviewRequirementDelivery(input: {
   requirement.delivery.reviewedAt = NOW();
   requirement.delivery.reviewerNote = str(input.note, 2000) || null;
   requirement.status = decision === "accept" ? "delivered" : "in_progress";
-  note(requirement, decision === "accept" ? "Buyer accepted provider delivery." : "Buyer rejected provider delivery; provider may resubmit.");
+  note(requirement, decision === "accept"
+    ? "Buyer accepted the delivery record. Acceptance is a recorded decision, not verified fulfillment — settlement happens only on the transaction."
+    : "Buyer rejected the delivery record; provider may resubmit.");
   await saveRequirement(requirement);
+
+  // Mirror stage 6 onto the transaction. Settlement (stage 7) stays explicit:
+  // neither acceptance nor this review releases any funds by itself.
+  if (requirement.transactionId) {
+    const mirrored = await reviewTransactionDelivery(requirement.transactionId, input.ownerWallet, decision, input.note);
+    if (!mirrored.ok) note(requirement, `Transaction not updated: ${mirrored.error.slice(0, 160)}`);
+  }
 
   if (requirement.workflowId) {
     const workflow = await getWorkflow(requirement.workflowId);
@@ -1008,7 +1055,7 @@ export async function fulfillCommercePurchase(input: {
 
   const now = NOW();
   if (!artifact.ok) {
-    // The purchase is recorded as failed WITH its reason — never silently dropped.
+    // The request is recorded as failed WITH its reason — never silently dropped.
     const job: CommerceJob = {
       id: newCommerceId(),
       offeringId: offering.id,
@@ -1017,7 +1064,7 @@ export async function fulfillCommercePurchase(input: {
       priceUsdCents: INTRO_PRICE_USD_CENTS,
       rail: "internal_credit",
       settled: false,
-      settlementNote: "Nothing settled — the request was refused before fulfillment: " + artifact.error.slice(0, 200),
+      settlementNote: "Not fulfilled — the request was refused before any record was completed: " + artifact.error.slice(0, 180) + " Nothing was charged (this rail never charges).",
       input: validation.values,
       deliverable: null,
       status: "failed",
@@ -1036,7 +1083,7 @@ export async function fulfillCommercePurchase(input: {
     priceUsdCents: INTRO_PRICE_USD_CENTS,
     rail: "internal_credit",
     settled: true,
-    settlementNote: "Settled internally by NIGHTSHIFT at the introductory price. No wallet signature was requested; no escrow, no on-chain movement.",
+    settlementNote: "Recorded internally by NIGHTSHIFT at the introductory price. This is a record only — no payment, no wallet signature, no escrow, no on-chain movement; nothing was charged.",
     input: validation.values,
     deliverable: {
       title: `${offering.name} — fulfilled`,
@@ -1057,4 +1104,4 @@ export function offeringRail(offering: CommerceOffering): { priceUsdCents: numbe
   return { priceUsdCents: offering.priceUsdCents, rail: "internal_credit", note: INTRO_PRICE_NOTE };
 }
 
-const INTRO_PRICE_NOTE = "Introductory price $0.01 — settled internally. No wallet signature, no escrow, no on-chain movement.";
+const INTRO_PRICE_NOTE = "Introductory price $0.01 — recorded internally. This is a record only: no payment, no wallet signature, no escrow, no on-chain movement; nothing is charged.";

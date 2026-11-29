@@ -118,6 +118,57 @@ export async function debitCreditsForRun(
 }
 
 /**
+ * Move in-app credit from one wallet to another — the settlement primitive of
+ * the commerce engine's `in_app_credit` rail (a DIRECT transfer: the operator
+ * runs this ledger, no blockchain, no escrow; the commerce funding note says
+ * exactly that). Buyer debits first, provider credits second; both mutations
+ * serialize per document through updateNamed. A concurrent spend can push the
+ * buyer's balance slightly negative across documents — the same accepted race
+ * the paid-run debit documents — and both entries land in both ledgers so the
+ * transfer stays auditable.
+ *
+ * Refuses when the sender IS the payer wallet (the operator fronts its own
+ * runs and is not a marketplace buyer) or cannot cover the amount.
+ */
+export async function transferCredits(
+  from: string,
+  to: string,
+  amountUsdCents: number,
+  label: string,
+): Promise<{ ok: true; buyerBalanceAfterUsdCents: number; providerBalanceAfterUsdCents: number } | { ok: false; error: string }> {
+  const sender = normalize(from);
+  const recipient = normalize(to);
+  const amount = Math.round(amountUsdCents);
+  if (!sender || !recipient) return { ok: false, error: "both sides of the transfer must be wallet addresses" };
+  if (sender === recipient) return { ok: false, error: "a transfer cannot have the same wallet on both sides" };
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "the transfer amount must be a positive number of cents" };
+  if (isPayerAddress(sender)) return { ok: false, error: "the deployment payer wallet is not a commerce buyer — fund the buyer's own credit balance instead" };
+  const balance = await creditBalanceOf(sender);
+  if (balance < amount) {
+    return { ok: false, error: `insufficient credit balance: ${balance}¢ available, ${amount}¢ required` };
+  }
+  const debited = await persistence().updateNamed<CreditLedger>(kvName(sender), (current) => {
+    const ledger: CreditLedger =
+      current && typeof current.balanceUsdCents === "number" && Array.isArray(current.entries)
+        ? current
+        : emptyLedger();
+    const after = ledger.balanceUsdCents - amount;
+    const entry: CreditEntry = { ts: Date.now(), deltaUsdCents: -amount, balanceAfterUsdCents: after, label };
+    return { balanceUsdCents: after, entries: [...ledger.entries, entry].slice(-ENTRY_CAP) };
+  });
+  const credited = await persistence().updateNamed<CreditLedger>(kvName(recipient), (current) => {
+    const ledger: CreditLedger =
+      current && typeof current.balanceUsdCents === "number" && Array.isArray(current.entries)
+        ? current
+        : emptyLedger();
+    const after = ledger.balanceUsdCents + amount;
+    const entry: CreditEntry = { ts: Date.now(), deltaUsdCents: amount, balanceAfterUsdCents: after, label };
+    return { balanceUsdCents: after, entries: [...ledger.entries, entry].slice(-ENTRY_CAP) };
+  });
+  return { ok: true, buyerBalanceAfterUsdCents: debited.balanceUsdCents, providerBalanceAfterUsdCents: credited.balanceUsdCents };
+}
+
+/**
  * The spend history a wallet page shows: every credit and debit on the
  * user's own rail, newest first. The run label already reads like a receipt
  * line ("whale-alert: holder concentration via Telegraph"), so entries render

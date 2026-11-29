@@ -25,11 +25,14 @@ import type {
   MarketplaceRequirement,
   ResellerPackage,
 } from "./types";
+import type { CommerceReceipt, CommerceTransaction } from "./engine-types";
 
 const MARKETPLACE_INDEX = "commerce-marketplace-index";
 const CAPACITY_INDEX = "commerce-capacity-index";
 const WORKFLOWS_INDEX = "commerce-workflows-index";
 const RESELLER_INDEX = "commerce-reseller-index";
+const TX_INDEX = "commerce-tx-index";
+const RECEIPTS_INDEX = "commerce-receipts-index";
 
 function jobsIndexName(wallet: string): string {
   return `commerce-jobs-${wallet.toLowerCase()}`;
@@ -189,6 +192,61 @@ export async function listCommerceJobs(wallet: string): Promise<CommerceJob[]> {
   return records.filter(isJob).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+/* ---------------- commerce engine transactions ---------------- */
+
+function txDoc(id: string): string {
+  return `commerce-tx-${id}`;
+}
+
+function isTransaction(r: CommerceTransaction | null): r is CommerceTransaction {
+  return Boolean(r && r.id && typeof r.reference === "string" && Array.isArray(r.events));
+}
+
+export const getTransaction = byId<CommerceTransaction>(txDoc("")) as (id: string) => Promise<CommerceTransaction | null>;
+
+export async function saveTransaction(tx: CommerceTransaction): Promise<void> {
+  tx.updatedAt = new Date().toISOString();
+  await persistence().writeNamed(txDoc(tx.id), tx);
+  await appendIndex(TX_INDEX, tx.id);
+}
+
+export async function listTransactions(): Promise<CommerceTransaction[]> {
+  const all = await listByIndex<CommerceTransaction>(TX_INDEX, "commerce-tx-", isTransaction);
+  return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Transactions where the wallet is the buyer or the provider, newest first. */
+export async function listTransactionsFor(wallet: string): Promise<CommerceTransaction[]> {
+  const w = wallet.toLowerCase();
+  return (await listTransactions()).filter((tx) => tx.buyerWallet === w || tx.providerWallet === w);
+}
+
+/* ---------------- settlement receipts (hash-chained) ---------------- */
+
+function receiptDoc(txId: string): string {
+  return `commerce-receipt-${txId}`;
+}
+
+export async function getReceipt(txId: string): Promise<CommerceReceipt | null> {
+  const receipt = await persistence().readNamed<CommerceReceipt>(receiptDoc(txId));
+  return receipt && receipt.txId === txId ? receipt : null;
+}
+
+export async function saveReceipt(receipt: CommerceReceipt): Promise<void> {
+  await persistence().writeNamed(receiptDoc(receipt.txId), receipt);
+  await appendIndex(RECEIPTS_INDEX, receipt.txId);
+}
+
+/** The full receipt chain, in order — the audit trail of every settlement. */
+export async function listReceipts(): Promise<CommerceReceipt[]> {
+  const ids = await readIndex(RECEIPTS_INDEX);
+  if (ids.length === 0) return [];
+  const records = await persistence().readManyNamed<CommerceReceipt>(ids.map((id) => receiptDoc(id)));
+  const receipts = records.filter((r): r is CommerceReceipt => Boolean(r && r.txId && typeof r.hash === "string"));
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return receipts.sort((a, b) => (order.get(a.txId) ?? 0) - (order.get(b.txId) ?? 0));
+}
+
 /* ---------------- ids and references ---------------- */
 
 export function newCommerceId(): string {
@@ -200,6 +258,7 @@ const REFERENCE_PREFIX: Record<string, string> = {
   service: "NS-CAP",
   workflow: "NS-WF",
   package: "NS-RS",
+  transaction: "NS-TX",
 };
 
 export function newCommerceReference(kind: keyof typeof REFERENCE_PREFIX): string {

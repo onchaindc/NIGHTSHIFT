@@ -495,26 +495,39 @@ export function BuyerDesk() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-4 pb-16 pt-6 sm:px-6">
-      {/* Header */}
+      {/* Header — scoped per view: the ACP escrow claims belong to the ACP tab
+          only, never above the internal commerce rail */}
       <header className="space-y-2">
         <p className="x-label">Buyer Desk</p>
-        <h1 className="text-[22px] font-semibold leading-tight text-ink sm:text-[26px]">Buy NIGHTSHIFT intelligence on the ACP protocol</h1>
-        <p className="text-[13px] leading-relaxed text-ink-soft">
-          Pick a published service, configure the request, approve the payment from your own wallet, and receive the evidence-backed report.
-          Every step is a real Virtuals ACP action on Base — job creation, escrow funding and release are your signatures, linked on Basescan.
-        </p>
-        {catalogState === "ready" && catalog && (
-          <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-ink-faint">
-            <span className={`rounded-full border px-2 py-0.5 ${catalog.provider.live ? "border-teal/30 bg-teal/5 text-teal" : "border-amber/40 bg-amber-soft/40 text-amber-deep"}`}>
-              {catalog.provider.live ? "provider live" : `provider ${catalog.provider.mode}`}
-            </span>
-            {providerWallet && (
-              <a href={`https://basescan.org/address/${providerWallet}`} target="_blank" rel="noreferrer" className="tabular text-teal hover:underline">
-                provider {providerWallet.slice(0, 6)}…{providerWallet.slice(-4)} ↗
-              </a>
+        {view === "commerce" ? (
+          <>
+            <h1 className="text-[22px] font-semibold leading-tight text-ink sm:text-[26px]">Agent Commerce — Marketplace, Capacity, Workflows, Reseller</h1>
+            <p className="text-[13px] leading-relaxed text-ink-soft">
+              Coordinate work with specialist providers and settle it on the transaction lifecycle. Intro offerings are internal records at $0.01 —
+              nothing charged. Real funding is always labeled for its rail: direct in-app credit transfers or genuine ACP escrow, never a simulated payment.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-[22px] font-semibold leading-tight text-ink sm:text-[26px]">Buy NIGHTSHIFT intelligence on the ACP protocol</h1>
+            <p className="text-[13px] leading-relaxed text-ink-soft">
+              Pick a published service, configure the request, approve the payment from your own wallet, and receive the evidence-backed report.
+              Every step is a real Virtuals ACP action on Base — job creation, escrow funding and release are your signatures, linked on Basescan.
+            </p>
+            {catalogState === "ready" && catalog && (
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-ink-faint">
+                <span className={`rounded-full border px-2 py-0.5 ${catalog.provider.live ? "border-teal/30 bg-teal/5 text-teal" : "border-amber/40 bg-amber-soft/40 text-amber-deep"}`}>
+                  {catalog.provider.live ? "provider live" : `provider ${catalog.provider.mode}`}
+                </span>
+                {providerWallet && (
+                  <a href={`https://basescan.org/address/${providerWallet}`} target="_blank" rel="noreferrer" className="tabular text-teal hover:underline">
+                    provider {providerWallet.slice(0, 6)}…{providerWallet.slice(-4)} ↗
+                  </a>
+                )}
+                <span className="rounded-full border border-edge bg-panel-2 px-2 py-0.5">Base · USDC · you release the escrow</span>
+              </div>
             )}
-            <span className="rounded-full border border-edge bg-panel-2 px-2 py-0.5">Base · USDC · you release the escrow</span>
-          </div>
+          </>
         )}
       </header>
 
