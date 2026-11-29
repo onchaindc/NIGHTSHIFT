@@ -50,6 +50,13 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
 
   const price = micro(miner.min_price_usdc);
   const scored = (miner.scores ?? []).slice(0, 8);
+  // Ask links carry the intent explicitly: a miner-only link forces the user to
+  // guess which intent matches, and the wrong pick routes away from this miner.
+  const askIntents = miner.supported_intents ?? [];
+  const askHref = (intent: string | undefined) =>
+    `/terminal?miner=${encodeURIComponent(miner.slug ?? miner.id)}${
+      intent ? `&intent=${encodeURIComponent(intent)}` : ""
+    }`;
 
   return (
     <article className="mx-auto max-w-5xl px-4 py-12 sm:px-6">
@@ -73,15 +80,26 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
                 <p className="tabular mt-1 text-[17px] font-semibold text-teal">{price}</p>
               </div>
             )}
-            <Link
-              href={`/terminal?miner=${encodeURIComponent(miner.slug ?? miner.id)}`}
-              className="btn-primary !min-h-9 !px-4"
-            >
+            <Link href={askHref(askIntents[0])} className="btn-primary !min-h-9 !px-4">
               Ask this miner
               <ArrowRight size={13} aria-hidden />
             </Link>
           </div>
         </div>
+        {askIntents.length > 1 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-ink-faint">Serves:</span>
+            {askIntents.map((i) => (
+              <Link
+                key={i}
+                href={askHref(i)}
+                className="tabular rounded-full border border-edge bg-panel px-2.5 py-1 text-[11px] text-ink-soft transition-colors hover:border-amber hover:text-amber"
+              >
+                {i} →
+              </Link>
+            ))}
+          </div>
+        )}
         {miner.description && (
           <div className="mt-6 max-w-[72ch] text-[13.5px] leading-relaxed text-ink-soft">
             {miner.description.split("\n").map((p, i) => (
@@ -212,10 +230,7 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
             is signed, and returns the answer with its receipt.
           </p>
         </div>
-        <Link
-          href={`/terminal?miner=${encodeURIComponent(miner.slug ?? miner.id)}`}
-          className="btn-primary !min-h-10 !px-4"
-        >
+        <Link href={askHref(askIntents[0])} className="btn-primary !min-h-10 !px-4">
           Open Terminal
           <ArrowRight size={13} aria-hidden />
         </Link>
