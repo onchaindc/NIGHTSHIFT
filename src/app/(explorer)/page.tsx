@@ -185,6 +185,20 @@ export default async function OverviewPage() {
   const liveOffer = offer.status === "ok" ? offer.payload : null;
   const allOk = miners.status === "ok" && validators.status === "ok" && intents.status === "ok";
 
+  // The network-depth fact no single participant advertises: the widest
+  // specialist's intent coverage, computed from the live catalog. When one
+  // miner covers every kind of question, that IS the network's ceiling — and
+  // the explorer is the surface that shows all of it, not just one miner's
+  // slice.
+  const deepest =
+    miners.status === "ok"
+      ? miners.payload.reduce<{ name: string; count: number } | null>((best, m) => {
+          const count = (m.supported_intents ?? []).length;
+          return !best || count > best.count ? { name: m.name || m.slug, count } : best;
+        }, null)
+      : null;
+  const canonicalIntents = intents.status === "ok" ? intents.payload.filter((i) => i.canonical).length : null;
+
   return (
     <div>
       {/* Hero: story on the left, the running lifecycle on the right */}
@@ -261,6 +275,16 @@ export default async function OverviewPage() {
                 </div>
               ))}
             </div>
+            {deepest && deepest.count > 0 && canonicalIntents !== null && canonicalIntents > 0 && (
+              <p className="mt-5 max-w-[70ch] text-[13px] leading-relaxed text-ink-soft">
+                The deepest single specialist — {deepest.name} — covers {deepest.count.toLocaleString()} of these{" "}
+                {canonicalIntents.toLocaleString()} kinds of question. NIGHTSHIFT is the lens over all of it:{" "}
+                <Link href="/intents" className="text-teal underline decoration-teal/30 underline-offset-2 hover:decoration-teal">
+                  every intent, every miner
+                </Link>
+                .
+              </p>
+            )}
           </div>
         </section>
       )}
