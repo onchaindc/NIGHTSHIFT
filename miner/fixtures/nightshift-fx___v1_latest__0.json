@@ -1,0 +1,13 @@
+{
+ "url": "https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR",
+ "status": 200,
+ "at": "2026-11-29T01:05:36Z",
+ "response": {
+  "amount": 1.0,
+  "base": "USD",
+  "date": "2026-11-27",
+  "rates": {
+   "EUR": 0.91266
+  }
+ }
+}
