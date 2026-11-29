@@ -17,6 +17,7 @@ import {
   buildRecentActivity,
   buildSnapshot,
   buildWorkInProgress,
+  ownRecords,
   runSection,
   runSectionAsync,
   type ActivityRow,
@@ -292,11 +293,20 @@ export default async function OverviewPage() {
 
   // Caller projections preserve the failed/empty distinction: a failed read
   // stays null through the projection, an empty one becomes an empty array.
-  const desk = deskAll
-    ? deskAll.filter((inv) => (operator ? true : address !== null ? inv.owner?.toLowerCase() === address : false))
-    : null;
-  const assurance = assuranceAll ? investigationsForCaller(req, assuranceAll).investigations : null;
-  const tasks = taskAll ? tasksForCaller(req, taskAll).tasks : null;
+  // Every source is then narrowed to the caller's OWN records (ownRecords):
+  // the API projections also carry other wallets' tasks as redacted discovery
+  // views and the demonstration assurance files for everyone — right for
+  // /history's discovery contract, wrong for a personal dashboard, where they
+  // made the snapshot counts identical for every signed-in visitor, including
+  // brand-new wallets with no records of their own. The operator keeps the
+  // global picture: the deployment is theirs.
+  const desk = ownRecords(deskAll, operator, address);
+  const assurance = ownRecords(
+    assuranceAll ? investigationsForCaller(req, assuranceAll).investigations : null,
+    operator,
+    address,
+  );
+  const tasks = ownRecords(taskAll ? tasksForCaller(req, taskAll).tasks : null, operator, address);
 
   const buyerViewsResult = await runSectionAsync(async () => {
     if (!buyerRecords) return null;

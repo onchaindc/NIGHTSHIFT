@@ -175,6 +175,45 @@ describe("marketplace — publish, match, offer, accept", () => {
     if (!again.ok) expect(again.error).toContain("no longer pending");
   });
 
+  it("accepts a published-offering offer for exactly the ACP ids the buyer desk sends", async () => {
+    // Regression (live production): the offer form offered the four intro
+    // COMMERCE bundle ids as offeringRef, but the API validates the ACP
+    // service ids — so EVERY "Published: …" offer died with "offeringRef
+    // must be a published NIGHTSHIFT offering id" and no offer ever landed.
+    // The UI now sends ACP ids; this pins the contract from both sides.
+    const created = await createRequirement(A, {
+      title: "Underwrite a new token listing",
+      category: "listing",
+      detail: "We need listing underwriting evidence before we list the asset.",
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    for (const offering of ACP_OFFERINGS) {
+      const result = await offerOnRequirement({
+        requirementId: created.value.id,
+        providerWallet: B,
+        message: `Will deliver the published ${offering.name} service.`,
+        priceUsdCents: 100,
+        offeringRef: offering.id,
+      });
+      expect(result.ok, `offeringRef ${offering.id} must be accepted`).toBe(true);
+    }
+
+    const commerceBundle = await offerOnRequirement({
+      requirementId: created.value.id,
+      providerWallet: C,
+      message: "Will deliver the intro storefront bundle.",
+      priceUsdCents: 100,
+      offeringRef: "commerce_workflows",
+    });
+    expect(commerceBundle.ok).toBe(false);
+    if (!commerceBundle.ok) {
+      expect(commerceBundle.error).toContain("offeringRef must be a published NIGHTSHIFT offering id");
+      expect(commerceBundle.status).toBe(400);
+    }
+  });
+
   it("closes a requirement for its owner and nobody else", async () => {
     const requirement = (await listRequirements()).find((r) => r.ownerWallet === A && r.status !== "closed")!;
     const stranger = await closeRequirement(requirement.id, B);
