@@ -23,6 +23,7 @@ import { encodeFunctionData } from "viem";
 
 import { ResultView } from "@/components/result-view";
 import { vibrate } from "@/lib/haptics";
+import { fetchEscrowAccount, formatMicroUsd, type EscrowAccount } from "@/lib/telegraph/ledger";
 
 export interface TerminalIntentSummary {
   intent: string;
@@ -136,16 +137,8 @@ const ERC20_APPROVE_ABI = [
  * a raw on-chain view — decides whether the next ask can be paid.
  */
 async function escrowAvailable(nodeUrl: string, address: string): Promise<bigint | null> {
-  try {
-    const res = await fetch(`${nodeUrl}/v1/ledger/account/${encodeURIComponent(address)}`, {
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { available?: unknown };
-    return typeof body.available === "string" && /^\d+$/.test(body.available) ? BigInt(body.available) : null;
-  } catch {
-    return null;
-  }
+  const account = await fetchEscrowAccount(nodeUrl, address);
+  return account?.available ?? null;
 }
 
 async function waitForTransaction(hash: string): Promise<void> {
@@ -269,6 +262,8 @@ export default function TerminalClient({
   const [escrowNotice, setEscrowNotice] = useState<string | null>(null);
   /** Whether the prepaid Telegraph balance already covers the offered ask. */
   const [escrowCovered, setEscrowCovered] = useState<boolean | null>(null);
+  /** The node's own escrow ledger at failure time — balance, unbilled hold, spendable. */
+  const [escrowLedger, setEscrowLedger] = useState<EscrowAccount | null>(null);
 
   // Advanced state
   const [rawJson, setRawJson] = useState("");
@@ -324,6 +319,7 @@ export default function TerminalClient({
       setBodyPlan(null);
       setEscrowNotice(null);
       setEscrowCovered(null);
+      setEscrowLedger(null);
       if (clearAttempt) {
         setAnswer(null);
         setActivitySaved(null);
@@ -724,7 +720,17 @@ export default function TerminalClient({
             return;
           }
           const failureDetail = result.error ?? JSON.stringify(result.body ?? result).slice(0, 300);
-          if (typeof failureDetail === "string" && /insufficient escrow/i.test(failureDetail)) setEscrowCovered(false);
+          if (typeof failureDetail === "string" && /insufficient escrow/i.test(failureDetail)) {
+            setEscrowCovered(false);
+            // Pull the node's own ledger so the failure can show WHY: how much
+            // of the deposit is held against unbilled deliveries, not just
+            // "not enough". Unavailable stays unavailable — never zeros.
+            if (signerWallet) {
+              void fetchEscrowAccount(nodeUrl, signerWallet.address)
+                .then((acct) => acct && setEscrowLedger(acct))
+                .catch(() => {});
+            }
+          }
           vibrate("error");
           setFailure({ heading: "Payment from your wallet failed", detail: failureDetail });
           return;
@@ -748,7 +754,7 @@ export default function TerminalClient({
       clearTimeout(deadline);
       setExecuting(false);
     }
-  }, [challenge, approvedOffer, mode, rawJson, minerId, buildSpec, pushLog, signerWallet, signMessage, signTypedData]);
+  }, [challenge, approvedOffer, mode, rawJson, minerId, buildSpec, pushLog, signerWallet, signMessage, signTypedData, nodeUrl]);
 
   const handleFundEscrow = useCallback(async () => {
     if (!challenge || challenge.payment.scheme !== "escrow" || !signerWallet) return;
@@ -805,7 +811,9 @@ export default function TerminalClient({
         return;
       }
       setEscrowCovered(true);
-      setEscrowNotice(`Added ${Number(after ?? depositAmount) / 1_000_000} test USDC. Paying this ask now…`);
+      setEscrowNotice(
+        `Added test USDC — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Paying this ask now…`,
+      );
       vibrate("payment");
       pushLog("Balance topped up. Signing the payment for this ask…", "good");
       // Funding was the last consent step, and the offer being paid is the one
@@ -1409,9 +1417,35 @@ export default function TerminalClient({
           {/payment/i.test(failure.heading) && (
             <p className="mt-3 text-[12px] leading-relaxed text-ink-soft">
               {challenge?.payment.scheme === "escrow"
-                ? "This ask is paid from your prepaid Telegraph test USDC. Add it once, then pay again — no Base Sepolia balance is needed."
+                ? "This ask is paid from the Telegraph escrow the node tracks for your wallet — not from your wallet's token balance, and no Base Sepolia balance is needed. The node decides spendability on its own ledger."
                 : "A wallet payment is rejected when it has no test USDC for the offered rail. Check the Wallet page, then try the same ask again."}
             </p>
+          )}
+          {challenge?.payment.scheme === "escrow" && escrowLedger && (escrowLedger.balance !== null || escrowLedger.unbilled !== null) && (
+            <div className="mt-3 rounded-lg border border-edge bg-panel-2 px-3.5 py-3">
+              <p className="x-tag">THE NODE&apos;S ESCROW LEDGER</p>
+              <dl className="mt-2 grid gap-x-6 gap-y-1 text-[11.5px] leading-snug sm:grid-cols-3">
+                <div className="flex items-baseline justify-between gap-2 sm:block">
+                  <dt className="text-ink-faint">Deposited so far</dt>
+                  <dd className="tabular mt-0.5 font-semibold text-ink">{formatMicroUsd(escrowLedger.balance) ?? "—"}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 sm:block">
+                  <dt className="text-ink-faint">Held for unbilled deliveries</dt>
+                  <dd className="tabular mt-0.5 font-semibold text-amber">{formatMicroUsd(escrowLedger.unbilled) ?? "—"}</dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 sm:block">
+                  <dt className="text-ink-faint">Spendable right now</dt>
+                  <dd className="tabular mt-0.5 font-semibold text-ink">{formatMicroUsd(escrowLedger.available) ?? "—"}</dd>
+                </div>
+              </dl>
+              {escrowLedger.unbilled !== null && escrowLedger.unbilled > 0n && (
+                <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
+                  The node reserves every delivered-but-unsettled answer against your deposit until its billing settles
+                  it — spendable can read 0.00 while your wallet still holds plenty of test USDC. Adding test USDC to
+                  the escrow below is what unblocks the next ask.
+                </p>
+              )}
+            </div>
           )}
           {challenge?.payment.scheme === "escrow" && signerWallet && escrowCovered !== true && (
             <div className="mt-3 rounded-lg border border-teal/30 bg-teal/5 px-3 py-2.5">
