@@ -129,6 +129,40 @@ export function extractSymbol(text: string): string | null {
   return candidate ?? null;
 }
 
+/** Yahoo fronts the same chart API on query1 and query2; bursting one host
+ *  draws 429s, so requests alternate hosts and retry a bounded number of
+ *  times before the answer degrades to an honest upstream_error. */
+const YAHOO_HOSTS = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"];
+
+async function fetchChartMeta(symbol: string): Promise<Record<string, unknown>> {
+  let lastErr = "unknown";
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const host = YAHOO_HOSTS[attempt % YAHOO_HOSTS.length];
+    try {
+      const res = await fetch(`${host}/v8/finance/chart/${encodeURIComponent(symbol)}`, {
+        headers: { "User-Agent": UA, Accept: "application/json" },
+        signal: AbortSignal.timeout(12_000),
+        cache: "no-store",
+      });
+      if (res.status === 429 || res.status >= 500) {
+        lastErr = `Yahoo HTTP ${res.status}`;
+        await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+        continue;
+      }
+      if (!res.ok) throw new Error(`Yahoo HTTP ${res.status}`);
+      const body = (await res.json()) as { chart?: { result?: Array<{ meta?: Record<string, unknown> }> } };
+      const m = body.chart?.result?.[0]?.meta;
+      if (!m) throw new Error("empty chart result");
+      return m;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("HTTP 404")) throw err; // definitive: no such symbol
+      lastErr = err instanceof Error ? err.message : String(err);
+      await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+    }
+  }
+  throw new Error(lastErr);
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
@@ -149,16 +183,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   let meta: Record<string, unknown>;
   try {
-    const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}`, {
-      headers: { "User-Agent": UA, Accept: "application/json" },
-      signal: AbortSignal.timeout(20_000),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`Yahoo HTTP ${res.status}`);
-    const body = (await res.json()) as { chart?: { result?: Array<{ meta?: Record<string, unknown> }> } };
-    const m = body.chart?.result?.[0]?.meta;
-    if (!m) throw new Error("empty chart result");
-    meta = m;
+    meta = await fetchChartMeta(symbol);
   } catch (err) {
     return NextResponse.json(
       answer({
