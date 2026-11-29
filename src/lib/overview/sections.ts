@@ -79,6 +79,30 @@ const tsOf = (iso: string | number | null | undefined): number => {
   return 0;
 };
 
+/**
+ * The personal dashboard counts ONLY the caller's own records.
+ *
+ * The API projections deliberately hand a wallet user everyone else's tasks as
+ * redacted, discovery-level views (that is /history's discovery contract), but
+ * the Overview is a PERSONAL picture: counting redacted foreign tasks made the
+ * snapshot ("In progress", "Awaiting you", "Completed") show deployment-wide
+ * identical numbers to every signed-in visitor, including brand-new wallets
+ * with no records of their own. The operator keeps the global picture — the
+ * deployment is theirs. A failed read stays null through this helper; an
+ * anonymous caller (no wallet, not operator) has no records at all.
+ */
+export function ownRecords<T extends { owner?: string | null }>(
+  records: T[] | null,
+  operator: boolean,
+  address: string | null,
+): T[] | null {
+  if (records === null) return null;
+  if (operator) return records;
+  if (address === null) return [];
+  const want = address.toLowerCase();
+  return records.filter((r) => (r.owner ?? "").toLowerCase() === want);
+}
+
 /* ------------------------------------------------------------------ */
 /* A. Operational snapshot                                             */
 /* ------------------------------------------------------------------ */
@@ -349,7 +373,10 @@ export function buildRecentActivity(input: OverviewInput): ActivityRow[] {
       href: "/buyer",
       kindLabel: "Commerce",
       title: `${j.offeringId} · ${j.section.replaceAll("_", " ")}`,
-      meta: j.status === "fulfilled" ? `Delivered · ${money(j.priceUsdCents)}` : "Failed",
+      // The intro rail RECORDS the $0.01 price on the receipt — no wallet is
+      // ever charged (no signature, no escrow, no on-chain movement), and the
+      // row says so rather than reading like a payment.
+      meta: j.status === "fulfilled" ? `Delivered · ${money(j.priceUsdCents)} recorded — nothing charged` : "Failed",
       ts: tsOf(j.updatedAt) || tsOf(j.createdAt),
       failed: j.status !== "fulfilled",
     });
