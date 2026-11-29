@@ -111,7 +111,7 @@ describe("MCP initialization and tool discovery", () => {
   it("exposes exactly the nine documented tools", async () => {
     const client = await connect();
     const tools = await client.listTools();
-    const names = tools.tools.map((t) => t.name).sort();
+    const names = tools.tools.map((t: { name: string }) => t.name).sort();
     expect(names).toEqual(
       [
         "nightshift_create_free_investigation",
@@ -133,7 +133,7 @@ describe("MCP initialization and tool discovery", () => {
     for (const tool of tools.tools) {
       expect(tool.description, tool.name).toBeTruthy();
     }
-    const paid = tools.tools.find((t) => t.name === "nightshift_request_intelligence");
+    const paid = tools.tools.find((t: { name: string }) => t.name === "nightshift_request_intelligence");
     expect(paid?.inputSchema).toBeTruthy();
     const spend = (paid?.inputSchema as { properties?: Record<string, { maximum?: number }> }).properties?.spendLimitUsdCents;
     expect(spend?.maximum).toBe(20000);

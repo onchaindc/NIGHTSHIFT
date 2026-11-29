@@ -211,6 +211,14 @@ export default async function MinersPage({
               </Link>
             ))}
           </div>
+          <div className="mt-2 sm:mt-1">
+            <Link
+              href="/intents"
+              className="text-[12px] text-amber underline decoration-amber/40 underline-offset-4 hover:text-amber-soft"
+            >
+              All {intents.payload.length} intents, searchable →
+            </Link>
+          </div>
         </div>
       )}
       {intentSlug && (

@@ -87,6 +87,37 @@ export interface NetworkIntent {
   miner_count: number;
   description?: string;
   canonical?: boolean;
+  /** The node publishes these alongside every intent and the directory now
+   *  surfaces them: the family grouping, the evaluation class, and the
+   *  lifecycle stage. A `registered` lifecycle_state means the intent is
+   *  canonical on chain but not yet actively served — the network's visible
+   *  growth edge, distinct from `active`. */
+  family?: string;
+  class?: string;
+  lifecycle_state?: string;
+}
+
+/**
+ * Lifecycle tallies over the intent registry, using the node's own states.
+ * Unknown or missing states are counted as `unspecified` — never folded into
+ * `active`, so the directory can't make the network look healthier than the
+ * registry actually reports.
+ */
+export function intentLifecycleCounts(intents: NetworkIntent[]): {
+  active: number;
+  registered: number;
+  unspecified: number;
+} {
+  let active = 0;
+  let registered = 0;
+  let unspecified = 0;
+  for (const intent of intents) {
+    const state = intent.lifecycle_state?.toLowerCase();
+    if (state === "active") active++;
+    else if (state === "registered") registered++;
+    else unspecified++;
+  }
+  return { active, registered, unspecified };
 }
 
 export interface LiveChallengeOffer {

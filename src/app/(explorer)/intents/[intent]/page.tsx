@@ -62,8 +62,22 @@ export default async function IntentDetailPage({ params }: { params: Promise<{ i
           <p className="mt-1.5 text-[13.5px] text-ink">{fetchedMiners.status === "ok" ? `${miners.length} cataloged` : "Not available yet"}</p>
         </div>
         <div className="rounded-lg border border-edge bg-panel p-5">
-          <p className="x-label">Canonical registration</p>
-          <p className="mt-1.5 text-[13.5px] text-ink">{entry.canonical ? "Registered on chain" : "Off-chain catalog entry"}</p>
+          <p className="x-label">Registration</p>
+          <p className="mt-1.5 text-[13.5px] text-ink">
+            {entry.canonical ? "Registered on chain" : "Off-chain catalog entry"}
+            {entry.lifecycle_state && (
+              <span className="text-ink-soft">
+                {" "}· {entry.lifecycle_state === "active" ? "active, serving now" : entry.lifecycle_state === "registered" ? "registered, not yet actively served" : entry.lifecycle_state}
+              </span>
+            )}
+          </p>
+          {(entry.family || entry.class) && (
+            <p className="mt-2 text-[12px] text-ink-faint">
+              {[entry.family && `family: ${entry.family}`, entry.class && `class: ${entry.class}`]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
         </div>
       </section>
 
