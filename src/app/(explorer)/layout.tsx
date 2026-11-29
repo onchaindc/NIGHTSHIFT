@@ -17,7 +17,11 @@ export default function ExplorerLayout({ children }: { children: React.ReactNode
   return (
     <div className="flex min-h-dvh flex-col bg-night">
       <ExplorerHeader />
-      <main className="x-page flex-1">{children}</main>
+      {/* #main is the root layout's skip-link target; tabIndex=-1 lets the
+          link hand focus to the content itself, not just the scroll position. */}
+      <main id="main" tabIndex={-1} className="x-page flex-1 focus:outline-none">
+        {children}
+      </main>
       {/* Inside the app the page ends at its own content; the front page closes
           with a slim reference band. */}
       <SiteFooter />

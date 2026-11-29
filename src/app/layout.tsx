@@ -47,11 +47,22 @@ export const metadata: Metadata = {
     title: "See who answers. Know what it costs.",
     description: SITE_DESCRIPTION,
   },
+  // iOS home-screen installs: iOS still reads these meta tags (not the web
+  // manifest) to decide whether Add to Home Screen opens standalone. The
+  // black-translucent status bar keeps the paper/night surfaces flowing under
+  // the system chrome instead of a hard white strip.
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "NIGHTSHIFT",
+  },
 };
 
 // The browser's own chrome (status bar, tab strip on iOS/Android) follows the
 // active theme instead of flashing the platform default over the paper/night
-// surfaces.
+// surfaces. interactiveWidget resizes the viewport when the on-screen
+// keyboard opens, so the terminal's compose box and the fixed tab bar rise
+// above the keyboard instead of being covered by it.
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f7f6f2" },
@@ -59,6 +70,7 @@ export const viewport: Viewport = {
   ],
   width: "device-width",
   initialScale: 1,
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -71,7 +83,17 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
       </head>
-      <body className="min-h-full"><AppPrivyProvider appId={process.env.PRIVY_APP_ID}>{children}</AppPrivyProvider></body>
+      <body className="min-h-full">
+        {/* Keyboard users land here first and can jump straight past the chrome
+            into the page's <main id="main">. Invisible until focused. */}
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:border focus:border-teal focus:bg-panel focus:px-3 focus:py-2 focus:text-[12.5px] focus:font-medium focus:text-ink"
+        >
+          Skip to content
+        </a>
+        <AppPrivyProvider appId={process.env.PRIVY_APP_ID}>{children}</AppPrivyProvider>
+      </body>
     </html>
   );
 }
