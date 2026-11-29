@@ -1,6 +1,23 @@
 {
- "url": "https://nightshift-telegraph.vercel.app/api/miner/cve?query=%7B%27CVE_LOOKUP_CVSS%27%3A+%27What+is+the+CVSS+score+of+CVE-2021-44228%3F%27%2C+%27STOCK_PRICE_US_EQUITY%27%3A+%27What+is+the+current+share+price+of+Apple+%28AAPL%29%3F%27%2C+%27FX_NOW_EUR%27%3A+%27What+is+the+current+EUR%2FUSD+mid-market+rate%3F%27%2C+%27FX_NOW_CAD%27%3A+%27What+is+the+current+USD%2FCAD+mid-market+rate%3F%27%2C+%27FX_NOW_SEK%27%3A+%27What+is+the+current+USD%2FSEK+mid-market+rate%3F%27%7D&cve_id=CVE-2021-44228",
- "status": 404,
- "at": "2026-11-29T01:05:36Z",
- "response_text": "<!DOCTYPE html><html lang=\"en\" class=\"Sms4YG_variable FlyLvG_variable _9qqzyG_variable h-full antialiased\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\"stylesheet\" href=\"/_next/static/immutable/chunks/1tgxyvnfdza34.css\" data-precedence=\"next\"/><link rel=\"preload\" as=\"script\" fetchPriority=\"low\" href=\"/_next/static/immutable/chunks/2oxdoleal01l4.js\"/><script src=\"/_next/static/immutable/chunks/0vm_4v-pq7ynq.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/36h-ymu8w2s-1.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/turbopack-1byz1flvc-bu1.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/2fq7ewdva520t.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/44-r4p9-tluz-.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/1vwxswdvam8h6.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/25tidu9bn-lb-.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/0_e_9iirmr4ii.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/09ol1cjqbbpeg.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/1e201niz2ohyq.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/1sd1ic31_z0ug.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/2xfd-bdtb36tl.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/2009rmnprgxf4.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/0u1-8hz9knp6h.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/406v_pn4ak0pg.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/1w03werbhbeol.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/23afupv48posh.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/3pdemkgzc1j3p.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/330k6gi1il6s4.js\" async=\"\"></script><script src=\"/_next/static/immutable/chunks/1fuf5ur0g3"
+ "url": "https://nightshift-telegraph.vercel.app/api/miner/cve?query=What+is+the+CVSS+score+of+CVE-2021-44228%3F&cve_id=CVE-2021-44228",
+ "status": 200,
+ "at": "2026-11-29T01:11:30Z",
+ "response": {
+  "available": true,
+  "id": "CVE-2021-44228",
+  "score": 10,
+  "base_score": 10,
+  "cvss_score": 10,
+  "severity": "CRITICAL",
+  "vector_string": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+  "metric_source": "CVSS v3.1 (NVD)",
+  "score_v2": 9.3,
+  "published": "2021-12-10T10:15:09.143",
+  "description": "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1) JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints. An attacker who can control log messages or log message parameters can execute arbitrary code loaded from LDAP servers when message lookup substitution is enabled. From log4j 2.15.0, this behavior has been disabled by default. From version 2.16.0 (along with 2.12.2, 2.12.3, and 2.3.1), this functionality has been completely removed. Note that this vulnerability is specific to log4j-core and does not affect log4net, log4cxx, or other Apache Logging Services projects.",
+  "source": "NVD API 2.0 (services.nvd.nist.gov)",
+  "retrieved_at": "2026-11-29T01:11:30.202Z",
+  "verdict": "known_cve",
+  "confidence": 0.99,
+  "reason": "CVE-2021-44228 base score 10 (CRITICAL) read live from NVD CVSS v3.1 (NVD)."
+ }
 }
