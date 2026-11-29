@@ -9,9 +9,10 @@
  *  1. They never touch the published ACP listings (src/lib/acp/offerings.ts,
  *     registered with the external Virtuals marketplace) — commerce offerings
  *     are a separate catalog consumed only by the internal rail.
- *  2. A commerce purchase settles on the internal credit rail: no wallet
- *     signature, no escrow, no mainnet movement is requested. The list price
- *     is recorded honestly, and the settlement note says exactly what happened.
+ *  2. A commerce purchase is recorded on the internal credit rail: no wallet
+ *     signature, no escrow, no mainnet movement, nothing charged. The price is
+ *     recorded honestly and the record note says exactly what happened — the
+ *     word "settled" is never used for it (see docs/agent-commerce-audit.md).
  */
 
 import type { AcpServiceInput } from "@/lib/acp/types";
@@ -103,6 +104,8 @@ export interface MarketplaceRequirement {
   /** Accepted offer and provider-submitted delivery; optional for legacy records. */
   acceptedOfferId?: string | null;
   delivery?: MarketplaceDelivery | null;
+  /** The commerce engine transaction this agreement runs on (set at acceptance). */
+  transactionId?: string | null;
   notes: string[];
   createdAt: string;
   updatedAt: string;
@@ -155,6 +158,8 @@ export interface WorkflowStep {
   offeringRef: string | null;
   /** Marketplace requirement this coordination step is fulfilling, when applicable. */
   requirementId?: string | null;
+  /** The commerce engine transaction funding this step's assigned service, when booked. */
+  transactionId?: string | null;
   investigationId: string | null;
   taskId: string | null;
   status: "pending" | "in_progress" | "awaiting_approval" | "done" | "failed";

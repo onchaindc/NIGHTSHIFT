@@ -2,7 +2,8 @@
  * The four introductory Agent Commerce offerings — the purchasable face of the
  * Marketplace / Capacity / Workflows / Reseller sections inside the Buyer Desk.
  *
- * Introductory pricing is $0.01 USDC per offering. These are NIGHTSHIFT-internal
+ * Introductory pricing is $0.01 (USD, recorded internally) per offering —
+ * USDC is not charged or moved. These are NIGHTSHIFT-internal
  * offerings on the internal credit rail: they are NOT registered with the
  * Virtuals ACP marketplace and never appear in src/lib/acp/offerings.ts. An
  * existing ACP listing is untouched by this file and by anything that imports it.
@@ -15,7 +16,7 @@ import type { CommerceOffering, CommerceSection, MarketplaceCategory } from "./t
 export const INTRO_PRICE_USD_CENTS = 1;
 
 export const INTRO_RAIL_NOTE =
-  "Introductory price — settled internally by NIGHTSHIFT during the intro period. No wallet signature, no escrow, no on-chain movement is requested.";
+  "Introductory price — recorded internally by NIGHTSHIFT during the intro period. This is a record only: no payment, no wallet signature, no escrow, no on-chain movement; nothing is charged.";
 
 const CATEGORIES = MARKETPLACE_CATEGORIES.map((c) => ({ value: c, label: c.replace(/_/g, " ") }));
 
@@ -51,7 +52,7 @@ export const COMMERCE_OFFERINGS: CommerceOffering[] = [
     section: "capacity",
     name: "Capacity — provider listing registration",
     description:
-      "Register what you can deliver, at what price, with what availability. Listings declare their capabilities against NIGHTSHIFT's verified capability matrix and become bookable from the marketplace.",
+      "Register what you can deliver, at what price, with what availability. Listings declare their capabilities against NIGHTSHIFT's verified capability matrix and can be referenced in marketplace offers.",
     priceUsdCents: INTRO_PRICE_USD_CENTS,
     inputs: [
       { name: "name", label: "Service name", kind: "text", required: true, help: "What buyers see on the board, e.g. \"Sanctions screening with source citations\"." },

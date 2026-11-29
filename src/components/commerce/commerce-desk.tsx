@@ -3,12 +3,15 @@
 /**
  * The Agent Commerce desk — the four internal Buyer Desk sections
  * (Marketplace, Capacity, Workflows, Reseller) plus the intro storefront that
- * carries their $0.01 offerings on the internal credit rail.
+ * carries their $0.01 offerings as internal records.
  *
  * Deliberately separate from the ACP purchase journey: the six-stage ACP flow
- * above runs on the REAL Virtuals protocol with the buyer's wallet; commerce
- * purchases settle internally during the intro period and never request a
- * signature. The two rails share the page, not the money.
+ * above runs on the REAL Virtuals protocol with the buyer's wallet; intro
+ * orders are recorded internally during the intro period and never request a
+ * signature. Real funded commerce runs through the shared transaction engine
+ * (see the "Orders" tab): internal records, direct in-app credit transfers or
+ * genuine ACP escrow — each labeled honestly. The two rails share the page,
+ * not the money.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -26,12 +29,14 @@ import { CapacitySection } from "./capacity-section";
 import { WorkflowsSection } from "./workflows-section";
 import { ResellerSection } from "./reseller-section";
 import { CommerceJobs } from "./commerce-jobs";
+import { CommerceTransactions } from "./commerce-transactions";
 
-type Tab = "intro" | CommerceSection;
+type Tab = "intro" | "orders" | CommerceSection;
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "intro", label: "Intro offerings" },
   ...COMMERCE_SECTIONS.map((s) => ({ id: s as Tab, label: COMMERCE_SECTION_LABEL[s] })),
+  { id: "orders", label: "Orders & settlements" },
 ];
 
 export function CommerceDesk({
@@ -85,7 +90,7 @@ export function CommerceDesk({
       });
       const body = (await res.json()) as { job?: CommerceJob; error?: string };
       if (!res.ok || !body.job) {
-        setActionError(body.error ?? `the purchase could not be fulfilled (${res.status})`);
+        setActionError(body.error ?? `the request could not be fulfilled (${res.status})`);
         return;
       }
       setLastFulfilled(body.job);
@@ -131,8 +136,9 @@ export function CommerceDesk({
           ))}
         </div>
         <p className="px-1.5 pt-1.5 text-[11px] leading-relaxed text-ink-faint">
-          Introductory price $0.01 per offering — settled internally by NIGHTSHIFT. No wallet signature, no escrow, no on-chain movement. The published
-          ACP services above are untouched and keep running on the real protocol.
+          Introductory price $0.01 per offering — recorded internally by NIGHTSHIFT: a record only, nothing charged, settled or escrowed. Funded commerce
+          happens on the Orders tab through the transaction engine — internal records, direct in-app credit transfers, or genuine ACP escrow, each labeled
+          for what it is. The published ACP services above are untouched and keep running on the real protocol.
         </p>
       </nav>
 
@@ -209,7 +215,7 @@ export function CommerceDesk({
                         onClick={() => void purchase(o)}
                         className="btn-primary !min-h-9 !text-[12px]"
                       >
-                        {busy === o.id ? "Fulfilling…" : `Purchase for ${formatUsdc(usdcBaseUnits(o.priceUsdCents))}`}
+                        {busy === o.id ? "Fulfilling…" : `Place intro order — $0.01 recorded internally (nothing charged)`}
                       </button>
                       <button type="button" onClick={() => setOpenOffering(null)} className="btn-quiet !min-h-9 !text-[12px]">
                         Cancel
@@ -228,7 +234,7 @@ export function CommerceDesk({
                       disabled={!signedIn}
                       className="btn-quiet w-full !min-h-9 !text-[12px] sm:w-auto"
                     >
-                      {signedIn ? "Configure & purchase" : "Sign in to purchase"}
+                      {signedIn ? "Configure & order" : "Sign in to order"}
                     </button>
                   </FormRow>
                 )}
@@ -247,6 +253,13 @@ export function CommerceDesk({
       {tab === "capacity" && <CapacitySection buyerAddress={buyerAddress} />}
       {tab === "workflows" && <WorkflowsSection buyerAddress={buyerAddress} />}
       {tab === "reseller" && <ResellerSection buyerAddress={buyerAddress} />}
+      {tab === "orders" && (
+        signedIn ? (
+          <CommerceTransactions buyerAddress={buyerAddress} />
+        ) : (
+          <EmptyNote>Sign in with your wallet to see your orders and settlements.</EmptyNote>
+        )
+      )}
     </div>
   );
 }
