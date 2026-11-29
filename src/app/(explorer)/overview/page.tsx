@@ -12,8 +12,10 @@ import { listTasks } from "@/lib/engine/store";
 import { buildBuyerJobView, listBuyerJobs } from "@/lib/acp/buyer";
 import { listCommerceJobs } from "@/lib/commerce/store";
 import { money } from "@/lib/ui/format";
+import { fetchIntents, fetchMiners, fetchValidators } from "@/lib/explorer/network";
 import {
   buildAwaitingBreakdown,
+  buildNetworkDirectory,
   buildNetworkStatus,
   buildQuickAccess,
   buildRecentActivity,
@@ -25,6 +27,7 @@ import {
   runSectionAsync,
   type ActivityRow,
   type AwaitingBreakdown,
+  type NetworkDirectoryData,
   type NetworkItem,
   type QuickAction,
   type SnapshotStat,
@@ -62,6 +65,9 @@ export const dynamic = "force-dynamic";
  */
 
 const STORE_DEADLINE_MS = 20_000;
+/** The node's public catalogs are memoized server-side; the band still bounds
+ *  the whole read so a slow node can never stall the page's first paint. */
+const NETWORK_DEADLINE_MS = 8_000;
 
 const timeOf = (ts: number) =>
   ts > 0 ? new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
@@ -229,6 +235,73 @@ function RecentSection({ rows, failed }: { rows: ActivityRow[]; failed: boolean 
   );
 }
 
+function NetworkBand({ data }: { data: NetworkDirectoryData }) {
+  return (
+    <section id="network" aria-label="The Telegraph network" className="mt-8 scroll-mt-20">
+      <div className="relative overflow-hidden rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5">
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
+          <Link
+            href="/terminal"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-teal bg-teal/5 px-3 py-1.5 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
+          >
+            <Terminal size={12} aria-hidden />
+            Ask the network
+            <ArrowRight size={12} aria-hidden className="transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        </div>
+        <h2 className="mt-2.5 text-[20px] font-semibold leading-tight tracking-tight text-ink">
+          The network behind every answer.
+        </h2>
+        <p className="mt-2 max-w-[64ch] text-[12.5px] leading-relaxed text-ink-soft">
+          The directory of the network this deployment runs on — who answers, what settles, how to integrate. Counts
+          come straight from the node; a directory that cannot be read right now says so instead of showing zero.
+        </p>
+        <ul className="mt-5 grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+          {data.cards.map((c) => (
+            <li key={c.href}>
+              <Link
+                href={c.href}
+                className="group flex h-full flex-col rounded-xl border border-edge bg-panel px-3.5 py-3 transition-colors hover:border-teal/50 hover:bg-panel-3"
+              >
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="text-[13.5px] font-medium text-ink transition-colors group-hover:text-teal">{c.label}</span>
+                  {c.count !== null ? (
+                    <span className="tabular shrink-0 text-[13px] font-semibold text-ink-soft">{c.count.toLocaleString()}</span>
+                  ) : c.why === "failed" ? (
+                    <span className="shrink-0 text-[11px] font-medium text-risk">unavailable</span>
+                  ) : c.why === "none-published" ? (
+                    <span className="shrink-0 text-[10.5px] text-ink-faint">no public roster</span>
+                  ) : null}
+                </span>
+                <span className="mt-1.5 text-[11.5px] leading-snug text-ink-faint">{c.description}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {data.topIntents.length > 0 && (
+          <div className="mt-4">
+            <p className="x-label">MOST-COVERED INTENTS</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {data.topIntents.map((i) => (
+                <Link
+                  key={i.href}
+                  href={i.href}
+                  className="rounded-full border border-edge bg-panel px-3 py-1.5 text-[11.5px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
+                >
+                  {i.name}
+                  <span className="tabular ml-1.5 text-ink-faint">{i.minerCount}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function SpendCard({ summary, unreadable }: { summary: SpendSummary | null; unreadable: boolean }) {
   return (
     <section aria-label="Recorded spend" className="mt-6">
@@ -262,7 +335,7 @@ function SpendCard({ summary, unreadable }: { summary: SpendSummary | null; unre
 function NetworkSection({ items }: { items: NetworkItem[] }) {
   return (
     <section aria-label="Network status" className="mt-6">
-      <SectionHeader label="NETWORK" />
+      <SectionHeader label="DEPLOYMENT RAILS" />
       <ul className="mt-2 grid gap-x-6 gap-y-1.5 rounded-xl border border-edge bg-panel px-4 py-3 sm:grid-cols-2">
         {items.map((n) => (
           <li key={n.label} className="flex items-baseline gap-2 text-[11.5px]">
@@ -370,6 +443,25 @@ export default async function OverviewPage() {
   });
   const buyerViews = buyerViewsResult.ok ? buyerViewsResult.value : null;
 
+  // The network family (miners, intents, validators) reads the node's PUBLIC
+  // catalogs — the same memoized server reads the directory pages use, wrapped
+  // in one bounded read so a slow node can never stall this page. A timeout
+  // renders the band's honest unavailable state, alone; the Outcome shape
+  // keeps a failed catalog distinct from an empty one inside the band.
+  const networkCatalogs = await readBounded(
+    Promise.all([fetchMiners(), fetchIntents(), fetchValidators()]),
+    NETWORK_DEADLINE_MS,
+  );
+  const directory = networkCatalogs
+    ? runSection(() =>
+        buildNetworkDirectory({
+          miners: networkCatalogs[0].status === "ok" ? networkCatalogs[0].payload : null,
+          intents: networkCatalogs[1].status === "ok" ? networkCatalogs[1].payload : null,
+          validators: networkCatalogs[2].status === "ok" ? networkCatalogs[2].payload : null,
+        }),
+      )
+    : null;
+
   const input = {
     desk,
     assurance,
@@ -435,6 +527,25 @@ export default async function OverviewPage() {
       </header>
 
       {snapshot.ok ? <SnapshotStrip stats={snapshot.value} failedNames={failedNames} /> : <FailureNote what="operational snapshot" />}
+
+      {/* The network family moved here from /minds: services are reachable
+          from the overview, with live counts and the honest unavailable state
+          when the node cannot be read. */}
+      {directory && directory.ok ? (
+        <NetworkBand data={directory.value} />
+      ) : (
+        <div className="mt-8 rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5" aria-label="The Telegraph network">
+          <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
+          <p role="status" className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
+            The node&apos;s public catalog could not be read just now, so the miner, intent and validator counts are
+            shown as unavailable rather than zero.{" "}
+            <Link href="/miners" className="font-medium text-teal underline decoration-teal/30 underline-offset-2 hover:no-underline">
+              Try the miner directory directly
+            </Link>{" "}
+            — it retries against the node on its own page.
+          </p>
+        </div>
+      )}
 
       {/* Records are personal: signed out, the page carries no record sections
           at all rather than a peek at someone else's (or fixture) data. */}
