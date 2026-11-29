@@ -10,6 +10,8 @@ import { POST as actionPOST } from "@/app/api/tasks/[id]/action/route";
 import { GET as investigationsGET } from "@/app/api/mind/investigations/route";
 import { GET as statusGET } from "@/app/api/status/route";
 import { POST as sessionPOST, DELETE as sessionDELETE } from "@/app/api/session/route";
+import { GET as watchesGET } from "@/app/api/watches/route";
+import { GET as watchGET } from "@/app/api/watches/[id]/route";
 import { saveTask, resetStore, getTask } from "@/lib/engine/store";
 import { isRedactedTask, publicTaskView } from "@/lib/api/public";
 import {
@@ -339,6 +341,32 @@ describe("authorization parts", () => {
     const header = `other=1; ${OPERATOR_COOKIE}=abc; third=3`;
     expect(operatorCookieFromHeader(header)).toBe("abc");
     expect(operatorCookieFromHeader(null)).toBeUndefined();
+  });
+});
+
+describe("watch configurations are operator-gated", () => {
+  it("refuses the watch list to an anonymous caller (monitoring targets are private)", async () => {
+    const res = await watchesGET(req("/api/watches"));
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("operator-only");
+  });
+
+  it("refuses a single watch config to an anonymous caller", async () => {
+    const res = await watchGET(req("/api/watches/some-id"), { params: Promise.resolve({ id: "some-id" }) });
+    expect(res.status).toBe(401);
+  });
+
+  it("the operator reads the list (an empty store is a 200, not a leak)", async () => {
+    const res = await watchesGET(withBearer("/api/watches"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { watches: unknown[] };
+    expect(body.watches).toEqual([]);
+  });
+
+  it("with the operator, an unknown id is 404 — auth passed before lookup", async () => {
+    const res = await watchGET(withBearer("/api/watches/nope"), { params: Promise.resolve({ id: "nope" }) });
+    expect(res.status).toBe(404);
   });
 });
 
