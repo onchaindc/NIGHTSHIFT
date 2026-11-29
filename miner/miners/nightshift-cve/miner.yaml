@@ -1,0 +1,114 @@
+version: "1"
+kind: miner
+id: 914002
+slug: nightshift-cve
+protocol: generic
+name: Nightshift CVE Intelligence
+description: >
+  CVSS severity for any CVE identifier, read live from the NVD API 2.0 at
+  question time and returned as a shaped, sourced answer: base score, severity
+  rating, CVSS vector, publication date and the English description, with the
+  CVSS v2 score as a secondary fact. Unknown or reserved ids are answered
+  honestly as "not found in NVD" — never guessed. The endpoint takes the
+  question verbatim and recovers the CVE-YYYY-NNNN identifier from it.
+base_url: https://nightshift-telegraph.vercel.app
+
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+
+endpoints:
+  - path: /api/miner/cve
+    external_path: /api/miner/cve
+    method: GET
+    description: >
+      Vulnerability details for a CVE identifier: CVSS base score and severity
+      (v3.1 preferred, v3.0/v2 fallback), vector string, publication date and
+      English description, read live from the NVD API 2.0. For
+      CVE_LOOKUP_CVSS questions send query set to the full question verbatim
+      (for example "What is the CVSS score of CVE-2021-44228?") or cve_id set
+      to the bare identifier. The answer number is at score (aliases
+      base_score and cvss_score carry the same value); available is true only
+      when a CVSS metric exists, and verdict distinguishes known_cve,
+      no_cvss_recorded and not_found_in_nvd.
+    intents: [CVE_LOOKUP_CVSS]
+    params:
+      query:
+        required:
+          - name: query
+            type: string
+            intents: ["*"]
+            description: >
+              The full question in plain language, kept verbatim, for example
+              "What is the CVSS score of CVE-2021-44228?".
+        optional:
+          - name: cve_id
+            type: string
+            intents: ["*"]
+            description: CVE identifier such as CVE-2021-44228.
+
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+    - CVE_LOOKUP_CVSS
+
+output_schema:
+  type: object
+  required: [verdict, confidence, reason, source]
+  properties:
+    available:
+      type: boolean
+      description: True only when a CVSS metric was read for the id.
+    verdict:
+      type: string
+      description: known_cve | no_cvss_recorded | not_found_in_nvd | no_cve_identified | upstream_error.
+    id:
+      type: [string, "null"]
+      description: The canonical CVE id the answer is about.
+    score:
+      type: [number, "null"]
+      description: CVSS base score (v3.1 primary, v3.0 fallback, v2 last resort).
+    base_score:
+      type: [number, "null"]
+      description: Same value as score.
+    cvss_score:
+      type: [number, "null"]
+      description: Same value as score.
+    severity:
+      type: [string, "null"]
+      description: baseSeverity as recorded by NVD, e.g. CRITICAL, HIGH.
+    vector_string:
+      type: [string, "null"]
+      description: Full CVSS vector, e.g. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H.
+    metric_source:
+      type: [string, "null"]
+      description: Which NVD metric version supplied the score.
+    score_v2:
+      type: [number, "null"]
+      description: The CVSS v2 base score when NVD carries one.
+    published:
+      type: [string, "null"]
+      description: NVD publication date, ISO.
+    description:
+      type: [string, "null"]
+      description: English CVE description from NVD.
+    source:
+      type: string
+      description: Always names the upstream (NVD API 2.0).
+    retrieved_at:
+      type: string
+      description: ISO timestamp of the upstream read.
+    confidence:
+      type: number
+      description: 0-1 signal confidence per the signal mapping.
+    reason:
+      type: string
+      description: One-line reason the answer is what it is.
+
+rate_limit_per_sec: 10
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
