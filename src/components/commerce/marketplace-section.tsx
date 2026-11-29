@@ -206,7 +206,9 @@ export function MarketplaceSection({ buyerAddress }: { buyerAddress: string | nu
         return (
           <Panel key={r.id} className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <StateChip tone={STATUS_TONE[r.status] ?? "faint"}>{r.status.replace(/_/g, " ")}</StateChip>
+              <StateChip tone={STATUS_TONE[r.status] ?? "faint"}>
+                {r.status === "delivered" ? "delivery accepted (record only)" : r.status.replace(/_/g, " ")}
+              </StateChip>
               <StateChip tone="faint">{CATEGORY_LABEL[r.category] ?? r.category}</StateChip>
               <span className="tabular text-[11px] text-ink-faint">{r.reference}</span>
               <span className="ml-auto tabular text-[11px] text-ink-faint">
@@ -220,7 +222,13 @@ export function MarketplaceSection({ buyerAddress }: { buyerAddress: string | nu
 
             {r.offers.length > 0 && (
               <div className="space-y-1.5 rounded-lg border border-edge bg-panel-2 px-3 py-2.5">
-                <MicroHeading>Provider offers</MicroHeading>
+                <div className="space-y-1">
+                  <MicroHeading>Provider offers</MicroHeading>
+                  <p className="text-[11px] leading-relaxed text-ink-faint">
+                    The board records decisions only — accepting an offer or a delivery moves no funds, releases no escrow and is not a settlement. Funding
+                    and settlement run on the transaction lifecycle (Orders tab).
+                  </p>
+                </div>
                 {r.offers.map((o) => (
                   <div key={o.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] leading-relaxed">
                     <span className="tabular font-semibold text-ink">{formatUsdc(usdcBaseUnits(o.priceUsdCents))}</span>
@@ -238,7 +246,9 @@ export function MarketplaceSection({ buyerAddress }: { buyerAddress: string | nu
               <div className="space-y-1.5 rounded-lg border border-edge bg-panel-2 px-3 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <MicroHeading>Provider delivery</MicroHeading>
-                  <StateChip tone={r.delivery.status === "accepted" ? "teal" : r.delivery.status === "submitted" ? "amber" : "faint"}>{r.delivery.status}</StateChip>
+                  <StateChip tone={r.delivery.status === "accepted" ? "teal" : r.delivery.status === "submitted" ? "amber" : "faint"}>
+                    {r.delivery.status === "accepted" ? "accepted by buyer (record only)" : r.delivery.status === "rejected" ? "changes requested" : r.delivery.status}
+                  </StateChip>
                 </div>
                 <p className="whitespace-pre-line text-[12px] leading-relaxed text-ink-soft">{r.delivery.note}</p>
                 {r.delivery.artifactUrl && <a href={r.delivery.artifactUrl} target="_blank" rel="noreferrer" className="break-all text-[11.5px] text-teal underline">Open delivery artifact</a>}
@@ -266,10 +276,10 @@ export function MarketplaceSection({ buyerAddress }: { buyerAddress: string | nu
             {isOwner && r.delivery?.status === "submitted" && (
               <FormRow>
                 <button type="button" disabled={busy !== null} onClick={() => void reviewDelivery(r.id, "accept")} className="btn-primary !min-h-8 !text-[11.5px]">
-                  {busy === `review:${r.id}` ? "Reviewing…" : "Accept delivery"}
+                  {busy === `review:${r.id}` ? "Reviewing…" : "Accept delivery (record only)"}
                 </button>
                 <button type="button" disabled={busy !== null} onClick={() => void reviewDelivery(r.id, "reject")} className="btn-quiet !min-h-8 !text-[11.5px]">
-                  Request changes
+                  Dispute — request changes
                 </button>
               </FormRow>
             )}
@@ -337,7 +347,7 @@ export function MarketplaceSection({ buyerAddress }: { buyerAddress: string | nu
                         onClick={() => void act({ action: "accept", requirementId: r.id, offerId: o.id }, `accept:${o.id}`)}
                         className="btn-signal !min-h-8 !text-[11.5px]"
                       >
-                        {busy === `accept:${o.id}` ? "Accepting…" : `Accept ${formatUsdc(usdcBaseUnits(o.priceUsdCents))} offer`}
+                        {busy === `accept:${o.id}` ? "Accepting…" : `Accept offer (${formatUsdc(usdcBaseUnits(o.priceUsdCents))}) — records the decision, opens coordination; no payment`}
                       </button>
                     ))}
                 <button type="button" disabled={busy !== null} onClick={() => void act({ action: "close", requirementId: r.id }, `close:${r.id}`)} className="btn-quiet !min-h-8 !text-[11.5px]">

@@ -434,7 +434,7 @@ describe("reseller — packages are priced from real Capacity listings", () => {
   });
 });
 describe("the internal purchase rail fulfills the four offerings", () => {
-  it("fulfills a marketplace purchase into a live, matched requirement — settled internally", async () => {
+  it("fulfills a marketplace purchase into a live, matched requirement — recorded internally, nothing charged", async () => {
     const result = await fulfillCommercePurchase({
       offeringId: "commerce_marketplace",
       buyerWallet: D,
@@ -452,7 +452,8 @@ describe("the internal purchase rail fulfills the four offerings", () => {
     expect(result.value.status).toBe("fulfilled");
     expect(result.value.deliverable?.artifactReference?.startsWith("NS-MP-")).toBe(true);
     expect(result.value.deliverable?.detail).toContain("live on the board");
-    expect(result.value.settlementNote).toContain("No wallet signature");
+    expect(result.value.settlementNote).toContain("no wallet signature");
+    expect(result.value.settlementNote).toContain("nothing was charged");
   });
 
   it("fulfills a capacity purchase into a listed service", async () => {
