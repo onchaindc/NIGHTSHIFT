@@ -3,52 +3,11 @@ import { Search } from "lucide-react";
 
 import { fetchIntents, fetchMiners, type NetworkMiner } from "@/lib/explorer/network";
 import { ParticipantCard } from "@/components/explorer/participant-card";
-import { NIGHTSHIFT_MINERS, listMinerRuns, type MinerRunRecord } from "@/lib/miner-activity";
-import { readBounded } from "@/lib/api/bounded-read";
 
 export const metadata = { title: "Network" };
 export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 60;
-const RUNS_SHOWN = 30;
-
-function runTime(ts: number): string {
-  return new Date(ts).toLocaleString([], {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-/** One execution line: verdict, confidence, latency, and the question that
- *  produced it. Failed verdicts (upstream_error, *_not_*) render in risk tone. */
-function RunRow({ run }: { run: MinerRunRecord }) {
-  const failed =
-    run.available === false ||
-    (run.verdict ?? "").includes("error") ||
-    (run.verdict ?? "").includes("not_supported");
-  return (
-    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5 text-[12px] leading-snug">
-      <span className="tabular w-[104px] shrink-0 text-ink-faint">{runTime(run.ts)}</span>
-      <span className="font-medium text-ink">{run.slug}</span>
-      <span className="text-ink-faint">·</span>
-      <span className="text-ink-soft">{run.intent.replaceAll("_", " ").toLowerCase()}</span>
-      <span
-        className={`ml-auto shrink-0 font-medium ${failed ? "text-amber" : "text-teal"}`}
-      >
-        {run.verdict ?? "answered"}
-        {typeof run.confidence === "number" ? ` ${run.confidence.toFixed(2)}` : ""}
-      </span>
-      <span className="tabular w-[56px] shrink-0 text-right text-ink-faint">{run.latencyMs}ms</span>
-      {run.question && (
-        <span className="w-full truncate text-[11.5px] text-ink-faint" title={run.question}>
-          “{run.question}”
-        </span>
-      )}
-    </li>
-  );
-}
 
 type MinerSort = "served" | "new" | "recent";
 
@@ -86,10 +45,6 @@ export default async function MinersPage({
 }) {
   const { q = "", intent = "", page = "1", sort = "served" } = await searchParams;
   const sortKey: MinerSort = sort === "new" || sort === "recent" ? sort : "served";
-  // This deployment's own execution log — read bounded, failure carried
-  // separately (null renders the honest "log unavailable" note, never an
-  // empty list pretending no miner ran).
-  const minerRuns = await readBounded(listMinerRuns(RUNS_SHOWN), 8000);
   const [fetched, intents] = await Promise.all([fetchMiners(), fetchIntents()]);
 
   if (fetched.status !== "ok") {
@@ -231,63 +186,6 @@ export default async function MinersPage({
           </button>
         </form>
       </div>
-
-      {/* This deployment's fifteen registered miners and their live execution
-          log — the operational record the catalog numbers above come from. */}
-      <section aria-label="This deployment's miners" className="mt-10 rounded-2xl border border-edge bg-panel/60 px-5 py-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="x-label">THIS DEPLOYMENT — NIGHTSHIFT / CORPTRACE</p>
-          <Link
-            href="/overview"
-            className="text-[12px] text-amber underline decoration-amber/40 underline-offset-4 hover:text-amber-soft"
-          >
-            Full workspace picture →
-          </Link>
-        </div>
-        <ul className="mt-3 grid gap-x-6 gap-y-1.5 text-[12px] leading-snug sm:grid-cols-2 lg:grid-cols-3">
-          {NIGHTSHIFT_MINERS.map((m) => (
-            <li key={m.minerId} className="flex min-w-0 items-baseline gap-2">
-              <span className="tabular shrink-0 text-ink-faint">{m.minerId}</span>
-              <span className="min-w-0 truncate font-medium text-ink" title={m.slug}>
-                {m.slug}
-              </span>
-              <span className="min-w-0 truncate text-ink-faint" title={m.intents.join(", ")}>
-                {m.intents.length} intent{m.intents.length === 1 ? "" : "s"} · {m.upstream}
-              </span>
-            </li>
-          ))}
-        </ul>
-
-        <div className="mt-5 border-t border-edge pt-4">
-          <p className="x-label">RECENT EXECUTIONS — LIVE QUESTIONS THE NETWORK ASKED OUR ENDPOINTS</p>
-          {minerRuns === null ? (
-            <p className="mt-2 text-[12px] leading-relaxed text-ink-faint">
-              The miner activity store is unreachable right now, so no executions are shown — unavailable is never
-              rendered as an empty log.
-            </p>
-          ) : minerRuns.length === 0 ? (
-            <p className="mt-2 text-[12px] leading-relaxed text-ink-faint">
-              No executions recorded yet — the log fills as evaluators and spot-checkers hit the endpoints above.
-            </p>
-          ) : (
-            <>
-              <ul className="mt-2 divide-y divide-edge">
-                {minerRuns.map((r) => (
-                  <RunRow key={r.id} run={r} />
-                ))}
-              </ul>
-              <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
-                Newest {minerRuns.length} of the last 500 executions ·{" "}
-                {NIGHTSHIFT_MINERS.filter((m) => !m.logged).length} proxy miner (
-                {NIGHTSHIFT_MINERS.filter((m) => !m.logged)
-                  .map((m) => m.slug)
-                  .join(", ")}) answers at its upstream and never passes through this app, so it cannot appear in the
-                log.
-              </p>
-            </>
-          )}
-        </div>
-      </section>
 
       {/* Quick intent filters when no explicit filter is chosen */}
       {!intentSlug && (

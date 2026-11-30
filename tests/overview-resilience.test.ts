@@ -219,7 +219,6 @@ const populatedInput = (over: Partial<OverviewInput> = {}): OverviewInput => ({
   buyerViews: [buyerView()],
   commerceJobs: [commerceJob()],
   watches: [],
-  minerRuns: [],
   buyerScoped: true,
   operator: false,
   signedIn: true,
