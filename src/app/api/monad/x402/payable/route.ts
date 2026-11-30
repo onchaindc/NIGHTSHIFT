@@ -18,8 +18,9 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { x402ResourceServer, HTTPFacilitatorClient } from "@x402/core/server";
-import { x402HTTPResourceServer, type HTTPAdapter } from "@x402/core/http";
+import { x402HTTPResourceServer, type HTTPAdapter, decodePaymentResponseHeader } from "@x402/core/http";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
+import { recordLedgerEntry } from "@/lib/monad/ledger";
 import {
   MONAD_FACILITATOR_URL,
   MONAD_PAYABLE_PRICE_ATOMIC,
@@ -163,5 +164,31 @@ export async function GET(req: NextRequest): Promise<Response> {
       { status: 402 },
     );
   }
-  return NextResponse.json(body, { headers: httpServer.createSettlementHeaders(settle as never) });
+  const headerMap = httpServer.createSettlementHeaders(settle as never);
+  // Ledger the EARN (#15): the business just got paid. Anchored to the
+  // settlement tx when the header carries one; bookkeeping never breaks the
+  // sale it describes.
+  try {
+    // The SDK emits the header name uppercase in places — look up both.
+    const header = headerMap["payment-response"] ?? headerMap["PAYMENT-RESPONSE"] ?? null;
+    const settlement = header ? decodePaymentResponseHeader(header) : null;
+    const rec = settlement as Record<string, unknown> | null;
+    const txHash = typeof rec?.transaction === "string" && rec.transaction ? rec.transaction : null;
+    const payer = typeof rec?.payer === "string" ? rec.payer : null;
+    await recordLedgerEntry({
+      kind: "earn",
+      rail: "monad-x402",
+      network: RAIL.chainId === 10143 ? "eip155:10143" : "eip155:143",
+      amountUsdCents: Number(MONAD_PAYABLE_PRICE_ATOMIC) / 10000,
+      txHash,
+      blockNumber: null,
+      counterparty: payer,
+      what: "Sell-side payable resource — live Monad network snapshot sold",
+      at: new Date().toISOString(),
+      source: "settlement-header",
+    });
+  } catch {
+    /* the ledger write failing must not fail the sale */
+  }
+  return NextResponse.json(body, { headers: headerMap });
 }

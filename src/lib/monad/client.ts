@@ -25,6 +25,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm";
 import { decodePaymentResponseHeader } from "@x402/core/http";
+import { recordLedgerEntry } from "@/lib/monad/ledger";
 import { diagnosePaymentRejection, decodeChallenge, type TelegraphChallenge } from "@/lib/telegraph/client";
 import { monadPayerPrivateKey, monadPayerAddress } from "@/lib/monad/network";
 
@@ -159,6 +160,22 @@ export async function monadX402Buy(url: string, opts: MonadBuyOptions = {}): Pro
   } catch {
     body = await res.text().catch(() => "");
   }
+  // Ledger the SPEND (#15): the business just bought intelligence, anchored
+  // to the settlement tx. Bookkeeping never breaks the purchase it describes.
+  void recordLedgerEntry({
+    kind: "spend",
+    rail: "monad-x402",
+    network: offer.network,
+    amountUsdCents: offer.amountUsdCents,
+    txHash: typeof (settlement as Record<string, unknown> | null)?.transaction === "string"
+      ? ((settlement as Record<string, unknown>).transaction as string)
+      : null,
+    blockNumber: null,
+    counterparty: offer.payTo ?? null,
+    what: "Monad x402 purchase",
+    at: new Date().toISOString(),
+    source: "settlement-header",
+  }).catch(() => { /* ledger write failing must not fail the purchase */ });
   return { status: res.status, body, settlement };
 }
 
