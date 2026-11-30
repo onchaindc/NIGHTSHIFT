@@ -40,6 +40,7 @@ import { ExactEvmScheme } from "@x402/evm";
 import { privateKeyToAccount } from "viem/accounts";
 import type { TelegraphAnswer, TelegraphReceipt } from "@/lib/engine/types";
 import { rpcForChainId } from "@/lib/chain/rpc";
+import { normalizedEvmPrivateKey } from "@/lib/chain/keys";
 
 export const DEFAULT_NODE_URL = "https://devnode.telegraphprotocol.com";
 
@@ -457,10 +458,10 @@ export async function tokenBalanceViaPublicRpc(payer: string, asset: string, net
 
 /** The address whose funds every autonomous Minds payment actually spends (the deployment payer key). */
 export function telegraphPayerAddress(): string | null {
-  const key = process.env.TELEGRAPH_EVM_PRIVATE_KEY;
+  const key = normalizedEvmPrivateKey(process.env.TELEGRAPH_EVM_PRIVATE_KEY);
   if (!key) return null;
   try {
-    return privateKeyToAccount(key as `0x${string}`).address;
+    return privateKeyToAccount(key).address;
   } catch {
     return null;
   }
