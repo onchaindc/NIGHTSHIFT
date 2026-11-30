@@ -158,6 +158,12 @@ describe("classifyTxError — the buyer's error language", () => {
 
   it("separates rejected signatures, USDC, network, RPC, revert and job-creation failures", () => {
     expect(classifyTxError({ code: 4001, message: "user rejected transaction" }).code).toBe("user_rejected");
+    // viem's phrasing for a wallet whose ETH cannot cover gas + value — it
+    // classified as `unknown` in live use ("The step did not complete").
+    expect(
+      classifyTxError(new Error("The total cost (gas * gas price + value) of executing this transaction exceeds the balance of the account.")).code,
+    ).toBe("insufficient_gas");
+    expect(classifyTxError(new Error("Insufficient ETH balance: add ETH on Base to sign")).code).toBe("insufficient_gas");
     expect(classifyTxError(new Error("transfer amount exceeds balance 1234")).code).toBe("insufficient_usdc");
     expect(classifyTxError(new Error("transfer amount exceeds allowance")).code).toBe("usdc_allowance");
     expect(classifyTxError(new WalletChainError("wrong_chain", 1, 8453)).code).toBe("wrong_network");

@@ -135,16 +135,52 @@ describe("acp intake recovery (the unpriced-job sweep)", () => {
     expect(tick.notes.some((n) => n.includes("intake recovered by the tick"))).toBe(true);
   });
 
+  it("names the acceptance act's failure on the record when setBudget keeps failing (the empty provider wallet), and keeps retrying", async () => {
+    // setBudget that NEVER succeeds — the live failure: the provider wallet
+    // held 0 ETH on Base, so every acceptance attempt died and six jobs froze
+    // at 'validated' with no trace. The record must carry the reason (the
+    // buyer's desk renders it) while staying unpriced so the sweep retries
+    // once the wallet is funded.
+    class AlwaysFailingSetBudgetTransport extends MockAcpTransport {
+      async setBudget(): Promise<void> {
+        throw new Error("insufficient funds for gas * price + value: the provider wallet holds no ETH on Base");
+      }
+    }
+    const transport = new AlwaysFailingSetBudgetTransport();
+    await transport.start({ onEntry: async (ref, entry) => { await handleAcpEntry(transport, ref, entry); } });
+
+    await transport.buyerJob({ chainId: 8453, jobId: "83105" }, REQUIREMENT).catch(() => {
+      /* the acceptance act crashed — the failure must be on the record */
+    });
+    const stranded = await getAcpJob("8453:83105");
+    expect(stranded?.status).toBe("validated");
+    expect(stranded?.priceUsdCents).toBeNull();
+    expect(stranded?.statusDetail).toContain("setBudget) failed");
+    expect(stranded?.statusDetail).toContain("insufficient funds");
+
+    // The tick retries and the failure detail survives each attempt.
+    const tick = await tickAcpJobs(transport);
+    const afterTick = await getAcpJob("8453:83105");
+    expect(afterTick?.status).toBe("validated");
+    expect(afterTick?.priceUsdCents).toBeNull();
+    expect(afterTick?.statusDetail).toContain("NOT priced");
+    expect(tick.notes.some((n) => n.includes("8453:83105"))).toBe(true);
+  });
+
   it("never re-prices a job the provider already accepted, and leaves refusals terminal", async () => {
     const transport = await startMock();
     await transport.buyerJob({ chainId: 8453, jobId: "83102" }, REQUIREMENT);
     const accepted = await getAcpJob("8453:83102");
     expect(accepted?.status).toBe("accepted");
-    const budgetCalls = transport.callsOf("setBudget").length;
+    // Counted for THIS job only: the store is shared across the file's tests,
+    // and the sweep legitimately retries OTHER unpriced jobs on this mock.
+    const budgetCallsForJob = (jobId: string): number =>
+      transport.callsOf("setBudget").filter((c) => c.ref.jobId === jobId).length;
+    expect(budgetCallsForJob("83102")).toBe(1);
 
     await tickAcpJobs(transport);
     expect((await getAcpJob("8453:83102"))?.status).toBe("accepted");
-    expect(transport.callsOf("setBudget")).toHaveLength(budgetCalls);
+    expect(budgetCallsForJob("83102")).toBe(1);
 
     // A refusal is terminal: the sweep never touches it again.
     await transport.buyerJob({ chainId: 8453, jobId: "83103" }, JSON.stringify({ offering: "nightshift/does-not-exist", inputs: {} }));
