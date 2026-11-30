@@ -107,6 +107,35 @@ export function extractAsset(text: string): string | null {
   return candidate ?? null;
 }
 
+/** Coinbase's keyless spot-price API. Not every asset is listed (BNB is not),
+ *  so this is the first fallback, not the only one. */
+async function fetchCoinbaseSpot(symbol: string): Promise<number> {
+  const res = await fetch(`https://api.coinbase.com/v2/prices/${encodeURIComponent(symbol)}-USD/spot`, {
+    headers: { "User-Agent": UA, Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Coinbase HTTP ${res.status}`);
+  const body = (await res.json()) as { data?: { amount?: string } };
+  const v = Number(body.data?.amount);
+  if (!Number.isFinite(v) || v <= 0) throw new Error("Coinbase returned no price");
+  return v;
+}
+
+/** Binance.US's keyless ticker — carries BNB where Coinbase does not. */
+async function fetchBinanceUsPrice(symbol: string): Promise<number> {
+  const res = await fetch(`https://api.binance.us/api/v3/ticker/price?symbol=${encodeURIComponent(symbol)}USDT`, {
+    headers: { "User-Agent": UA, Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Binance.US HTTP ${res.status}`);
+  const body = (await res.json()) as { price?: string };
+  const v = Number(body.price);
+  if (!Number.isFinite(v) || v <= 0) throw new Error("Binance.US returned no price");
+  return v;
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
@@ -127,18 +156,55 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  let meta: Record<string, unknown>;
+  let meta: Record<string, unknown> | null = null;
+  let fallback: { price: number; source: string; confidence: number } | null = null;
+  const errors: string[] = [];
   try {
     meta = await fetchChartMeta(`${symbol}-USD`);
   } catch (err) {
+    errors.push(`Yahoo: ${err instanceof Error ? err.message : String(err)}`);
+    for (const [name, fn] of [
+      ["Coinbase spot price API", fetchCoinbaseSpot],
+      ["Binance.US ticker API", fetchBinanceUsPrice],
+    ] as const) {
+      try {
+        fallback = { price: await fn(symbol), source: name, confidence: 0.95 };
+        break;
+      } catch (err2) {
+        errors.push(`${name}: ${err2 instanceof Error ? err2.message : String(err2)}`);
+      }
+    }
+    if (!fallback) {
+      const yahooNotFound = errors.some((e) => e.startsWith("Yahoo:") && e.includes("HTTP 404"));
+      return NextResponse.json(
+        answer({
+          verdict: yahooNotFound ? "not_found_on_yahoo" : "upstream_error",
+          symbol,
+          confidence: 0,
+          reason: `All price reads failed (${errors.join("; ")}); no answer is guessed from a failed read.`,
+        }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const settled = fallback;
     return NextResponse.json(
       answer({
-        verdict: err instanceof Error && err.message.includes("HTTP 404") ? "not_found_on_yahoo" : "upstream_error",
-        symbol,
-        confidence: 0,
-        reason: `The Yahoo Finance read failed (${err instanceof Error ? err.message : "unknown"}); no answer is guessed from a failed read.`,
+        available: true,
+        verdict: "quoted",
+        symbol: `${symbol}-USD`,
+        pair: `${symbol}-USD`,
+        price_usd: settled.price,
+        usd_price: settled.price,
+        price: settled.price,
+        current_price: settled.price,
+        last_price: settled.price,
+        currency: "USD",
+        market_time: null,
+        confidence: settled.confidence,
+        source: settled.source,
+        reason: `${symbol} USD price ${settled.price} read live from ${settled.source} (${symbol}-USD, traded 24/7).`,
       }),
-      { status: 200, headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );
   }
 
@@ -149,7 +215,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         verdict: "not_found_on_yahoo",
         symbol,
         confidence: 0.8,
-        reason: `${symbol} has no current USD price on Yahoo Finance right now.`,
+        reason: `${symbol} has no current USD price on any served market right now.`,
       }),
       { headers: { "Cache-Control": "public, s-maxage=60" } },
     );
@@ -162,7 +228,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     answer({
       available: true,
       verdict: "quoted",
-      symbol: (meta.symbol as string) ?? `${symbol}-USD`,
+      symbol: typeof meta.symbol === "string" ? meta.symbol : `${symbol}-USD`,
       pair: `${symbol}-USD`,
       price_usd: value,
       usd_price: value,
@@ -172,7 +238,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       currency: "USD",
       market_time: marketTimeSec !== null ? new Date(marketTimeSec * 1000).toISOString() : null,
       confidence: 0.97,
-      reason: `${symbol} USD price ${value} read live from Yahoo Finance (${symbol}-USD pair, traded 24/7).`,
+      source: "Yahoo Finance chart API (query1/query2.finance.yahoo.com, <SYM>-USD)",
+      reason: `${symbol} USD price ${value} read live from Yahoo Finance (${symbol}-USD, traded 24/7).`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
   );

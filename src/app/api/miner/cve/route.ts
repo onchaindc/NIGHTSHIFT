@@ -67,6 +67,67 @@ export function extractCveId(text: string): string | null {
   return match[0].toUpperCase().replace(/\s|-/g, (ch) => (ch === " " ? "-" : ch));
 }
 
+/** CIRCL's public CVE mirror — the fallback read when NVD throttles the
+ *  deployment (keyless NVD allows ~5 requests per rolling 30 seconds, and a
+ *  spot-check burst with a cold cache can exceed it). CVSS v3 lives at
+ *  `cvss3`, the legacy v2 score at `cvss`. */
+interface CirclCve {
+  id?: string;
+  cvss?: number;
+  cvss3?: number;
+  "cvss-vector"?: string;
+  "cvss3-vector"?: string;
+  summary?: string;
+  Published?: string;
+}
+
+function severityBand(score: number): string {
+  if (score >= 9) return "CRITICAL";
+  if (score >= 7) return "HIGH";
+  if (score >= 4) return "MEDIUM";
+  return "LOW";
+}
+
+async function fetchNvd(id: string): Promise<NvdResponse> {
+  let lastErr = "unknown";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(`${NVD_URL}?cveId=${encodeURIComponent(id)}`, {
+        headers: { "User-Agent": UA, Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      });
+      if (res.status === 403 || res.status === 429 || res.status >= 500) {
+        lastErr = `NVD HTTP ${res.status}`;
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
+      if (!res.ok) throw new Error(`NVD HTTP ${res.status}`);
+      return (await res.json()) as NvdResponse;
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 400));
+    }
+  }
+  throw new Error(lastErr);
+}
+
+async function fetchCircl(id: string): Promise<CirclCve | null> {
+  try {
+    const res = await fetch(`https://cve.circl.lu/cve/${encodeURIComponent(id)}`, {
+      headers: { "User-Agent": UA, Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as CirclCve;
+    if (!body || (typeof body.cvss3 !== "number" && typeof body.cvss !== "number")) return null;
+    return body;
+  } catch {
+    return null;
+  }
+}
+
 function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict" | "confidence" | "reason">): CveMinerAnswer {
   return {
     available: false,
@@ -103,25 +164,50 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  let body: NvdResponse;
+  let body: NvdResponse | null = null;
   try {
-    const res = await fetch(`${NVD_URL}?cveId=${encodeURIComponent(id)}`, {
-      headers: { "User-Agent": UA, Accept: "application/json" },
-      signal: AbortSignal.timeout(20_000),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`NVD HTTP ${res.status}`);
-    body = (await res.json()) as NvdResponse;
+    body = await fetchNvd(id);
   } catch (err) {
+    const nvdErr = err instanceof Error ? err.message : String(err);
+    const circl = await fetchCircl(id);
+    if (!circl) {
+      return NextResponse.json(
+        answer({
+          verdict: "upstream_error",
+          id,
+          confidence: 0,
+          reason: `The NVD lookup failed (${nvdErr}) and the CIRCL mirror had no answer; no answer is guessed from a failed read.`,
+        }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const score3 = typeof circl.cvss3 === "number" ? circl.cvss3 : null;
+    const score2 = typeof circl.cvss === "number" ? circl.cvss : null;
+    const score = score3 ?? score2;
     return NextResponse.json(
       answer({
-        verdict: "upstream_error",
-        id,
-        confidence: 0,
-        reason: `The NVD lookup failed (${err instanceof Error ? err.message : "unknown"}); no answer is guessed from a failed read.`,
+        available: true,
+        verdict: "known_cve",
+        id: circl.id ?? id,
+        score,
+        base_score: score,
+        cvss_score: score,
+        severity: score !== null ? severityBand(score) : null,
+        vector_string: circl["cvss3-vector"] ?? circl["cvss-vector"] ?? null,
+        metric_source: score3 !== null ? "CVSS v3 (CIRCL mirror of NVD)" : "CVSS v2 (CIRCL mirror of NVD)",
+        score_v2: score2,
+        published: circl.Published ?? null,
+        description: circl.summary ?? null,
+        source: "NVD data via the CIRCL CVE mirror (cve.circl.lu)",
+        confidence: 0.95,
+        reason: `${id} base score ${score} read live from the CIRCL CVE mirror (NVD unavailable: ${nvdErr}).`,
       }),
-      { status: 200, headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
     );
+  }
+  if (!body) {
+    // Unreachable: fetchNvd either resolves or throws — kept for type narrowing.
+    throw new Error("NVD response missing");
   }
 
   const record = body.vulnerabilities?.[0]?.cve;
@@ -133,7 +219,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         confidence: 0.9,
         reason: `${id} has no record in the NVD database (reserved, rejected or unknown id) — not found, not zero.`,
       }),
-      { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=86400" } },
+      { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
     );
   }
 
@@ -177,6 +263,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       confidence: 0.99,
       reason: `${id} base score ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}) read live from NVD ${labelSource}.`,
     }),
-    { headers: { "Cache-Control": "public, s-maxage=600, stale-while-revalidate=86400" } },
+    { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
   );
 }
