@@ -478,6 +478,22 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
       await recoverFundedJob(transport, job, notes);
       continue;
     }
+    // SETTLEMENT RECONCILIATION — delivered jobs whose completion event the
+    // stream missed (same failure class as the missed funding event: the SSE
+    // died between the settle transaction and the event's delivery). The
+    // chain is authoritative: a submitted deliverable whose on-chain job
+    // reads COMPLETED is settled — mark it, or the desk shows "awaiting the
+    // evaluator" forever on an escrow that already paid out.
+    if (job.status === "delivered" && !job.settlementSettled) {
+      const onchain = (await transport.readJobOnChain?.(ref2(job))) ?? null;
+      if (onchain && Number(onchain.status) === 3) {
+        job.settlementUsdCents = job.priceUsdCents;
+        job.settlementSettled = true;
+        job.completedAt = new Date().toISOString();
+        await updateJob(job, "completed", "on-chain read: the escrow settled (the completion event was missed by the stream)");
+        continue;
+      }
+    }
     if (!job.investigationId || job.settlementSettled || job.status === "delivered" || job.status === "rejected" || job.status === "expired" || job.status === "failed" || job.status === "rejected_intake") {
       continue;
     }
