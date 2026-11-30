@@ -143,7 +143,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const statedTeam = param(url, ["team"]);
   const lower = query.toLowerCase();
   const wantsResult = /\b(who won|final score|result of|did .* win|what was the score)\b/.test(lower) || !!statedDate;
-  const date = statedDate ? normalizeDate(statedDate) : null;
+  let date = statedDate ? normalizeDate(statedDate) : null;
 
   const league = detectLeague(query, statedLeague);
   if (!league) {
@@ -169,21 +169,43 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const teamNeedle = (statedTeam || "").toLowerCase() || null;
-  const teamFromQuery = teamNeedle ?? ([" chiefs"," eagles"," lakers"," yankees"," arsenal"," liverpool"].some((t) => lower.includes(t.trim())) ? lower : null);
+  const teamNeedle =
+    (statedTeam || "").toLowerCase() ||
+    // Team words in the question ("score of the Chiefs game") — keywords[0]
+    // is the league name, so teams start at index 1 and "NFL score" never
+    // becomes a team needle.
+    (league ? LEAGUES[league.key].keywords.slice(1).find((kw) => lower.includes(kw)) ?? null : null);
   const parsed = events.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
   const matchTeam = (g: NonNullable<ReturnType<typeof readGame>>) =>
     teamNeedle
       ? g.home.toLowerCase().includes(teamNeedle) || g.away.toLowerCase().includes(teamNeedle)
       : false;
   let game = teamNeedle ? parsed.find(matchTeam) : undefined;
+  // "Who won the Arsenal game?" asked on a Monday: today's board may have
+  // other games while the team played yesterday. Retry once with yesterday
+  // before declaring the team not playing.
+  if (!game && teamNeedle && !date && wantsResult) {
+    try {
+      const y = new Date(Date.now() - 86_400_000);
+      const ymd = `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, "0")}${String(y.getUTCDate()).padStart(2, "0")}`;
+      const yEvents = await scoreboard(LEAGUES[league.key].path, ymd);
+      const yParsed = yEvents.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
+      const yGame = yParsed.find(matchTeam);
+      if (yGame) {
+        game = yGame;
+        date = ymd;
+      }
+    } catch {
+      // yesterday's board unavailable; the not_playing verdict below stands
+    }
+  }
   if (!game && !teamNeedle) {
     // Prefer a live game; else a finished one (results); else the next scheduled.
     game = parsed.find((g) => g.state === "in") ?? parsed.find((g) => g.state === "post") ?? parsed[0];
   }
   if (!game) {
-    // Date-based or league-known but team missing.
-    if (teamNeedle || teamFromQuery) {
+    // League known but no game matches the asked team.
+    if (teamNeedle) {
       return NextResponse.json(
         answer({ verdict: "team_not_playing", league: league.label, date, confidence: 0.6, reason: `No ${league.label} game matches that team${date ? ` on ${date}` : " today"} — they may not be playing.` }),
         { headers: jsonHeaders(120, 1800) },
