@@ -1,10 +1,23 @@
 /**
- * Tencent Hunyuan provider adapter (TokenHub, OpenAI-compatible).
+ * Tencent Hunyuan provider adapter (TokenHub direct, or Tencent-pinned via
+ * OpenRouter).
  *
  * A real server-side HTTP client for POST /chat/completions on the
  * OpenAI-compatible TokenHub endpoint. Server-only: the API key is read from
  * the environment at call time and never leaves the server — no route, log,
  * error message or browser bundle ever receives it.
+ *
+ * Two surfaces, selected by HUNYUAN_PROVIDER ("tokenhub" default, "openrouter"):
+ * - TokenHub (direct Tencent MaaS): HUNYUAN_API_KEY, hy4-flash by default.
+ * - OpenRouter: OPENROUTER_API_KEY (HUNYUAN_API_KEY accepted), model
+ *   tencent/hy4 by default. Per the integration spec (Mr Network,
+ *   2026-11-30): the request pins `provider.order = ["Tencent"]` with
+ *   `allow_fallbacks: false` so the model is served by TENCENT and not by an
+ *   OpenRouter fallback pool (the pin is what makes it "real Hunyuan"), and
+ *   `reasoning.enabled = false` — hy4 otherwise spends its whole token budget
+ *   thinking and returns empty content, which this adapter would honestly
+ *   report as "no message content"; the pin turns that failure off at the
+ *   source.
  *
  * Verified against the TokenHub Hunyuan catalogue (tokenhub.com/providers/
  * tencent-hunyuan, read 2026-11-28): chat models hy3, hy4, hy4-flash and
@@ -19,7 +32,7 @@
  * (network error, 429, 5xx), no retry for deterministic 4xx. Structured
  * requests get one corrective retry when the first answer fails schema
  * validation. Every failure is a typed error the callers map honestly; a
- * missing HUNYUAN_API_KEY is a credentials error, never a fake answer.
+ * missing key is a credentials error, never a fake answer.
  */
 
 /** The verified TokenHub Hunyuan model ids (see module doc). */
@@ -31,14 +44,28 @@ export interface HunyuanConfig {
   baseUrl: string;
   timeoutMs: number;
   retryDelayMs: number;
+  /** Which OpenAI-compatible surface the call goes to. */
+  provider: "tokenhub" | "openrouter";
+}
+
+/** Reads HUNYUAN_PROVIDER ("openrouter" selects the OpenRouter surface; default tokenhub). */
+function configuredProvider(): "tokenhub" | "openrouter" {
+  return process.env.HUNYUAN_PROVIDER?.trim().toLowerCase() === "openrouter" ? "openrouter" : "tokenhub";
 }
 
 /** Config is read per call so tests and runtime can change it dynamically. */
 export function hunyuanConfig(): HunyuanConfig | null {
-  const apiKey = process.env.HUNYUAN_API_KEY?.trim();
+  const provider = configuredProvider();
+  const apiKey =
+    provider === "openrouter"
+      ? process.env.OPENROUTER_API_KEY?.trim() || process.env.HUNYUAN_API_KEY?.trim()
+      : process.env.HUNYUAN_API_KEY?.trim();
   if (!apiKey) return null;
-  const model = process.env.HUNYUAN_MODEL?.trim() || "hy4-flash";
-  const baseUrl = (process.env.HUNYUAN_BASE_URL?.trim() || "https://tokenhub-intl.tencentmaas.com/v1").replace(/\/+$/, "");
+  const model = process.env.HUNYUAN_MODEL?.trim() || (provider === "openrouter" ? "tencent/hy4" : "hy4-flash");
+  const baseUrl = (
+    process.env.HUNYUAN_BASE_URL?.trim() ||
+    (provider === "openrouter" ? "https://openrouter.ai/api/v1" : "https://tokenhub-intl.tencentmaas.com/v1")
+  ).replace(/\/+$/, "");
   const timeout = Number(process.env.HUNYUAN_TIMEOUT_MS);
   const retryDelay = Number(process.env.HUNYUAN_RETRY_DELAY_MS);
   return {
@@ -47,12 +74,18 @@ export function hunyuanConfig(): HunyuanConfig | null {
     baseUrl,
     timeoutMs: Number.isFinite(timeout) && timeout >= 1_000 ? timeout : 60_000,
     retryDelayMs: Number.isFinite(retryDelay) && retryDelay >= 0 ? retryDelay : 800,
+    provider,
   };
 }
 
 /** The env keys a live call needs; empty when the provider is usable. */
 export function missingHunyuanCredentials(): string[] {
-  return process.env.HUNYUAN_API_KEY?.trim() ? [] : ["HUNYUAN_API_KEY"];
+  const provider = configuredProvider();
+  const key =
+    provider === "openrouter"
+      ? process.env.OPENROUTER_API_KEY?.trim() || process.env.HUNYUAN_API_KEY?.trim()
+      : process.env.HUNYUAN_API_KEY?.trim();
+  return key ? [] : [provider === "openrouter" ? "OPENROUTER_API_KEY" : "HUNYUAN_API_KEY"];
 }
 
 export class HunyuanError extends Error {
@@ -171,6 +204,12 @@ export async function hunyuanChat(input: HunyuanChatInput): Promise<HunyuanChatR
 
   const startedAt = Date.now();
   const transport = transportForTests ?? defaultTransport();
+  // OpenRouter route only (see module doc): Tencent provider pin + reasoning
+  // disabled. TokenHub is a direct Tencent endpoint — neither field applies.
+  const providerExtras =
+    cfg.provider === "openrouter"
+      ? { provider: { order: ["Tencent"], allow_fallbacks: false }, reasoning: { enabled: false } }
+      : {};
   const body = (jsonMode: boolean) =>
     JSON.stringify({
       model: cfg.model,
@@ -181,6 +220,7 @@ export async function hunyuanChat(input: HunyuanChatInput): Promise<HunyuanChatR
       temperature: input.temperature ?? 0.2,
       max_tokens: input.maxTokens ?? 4096,
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+      ...providerExtras,
     });
 
   let attempts = 0;
