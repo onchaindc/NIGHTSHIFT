@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cached, extractHost, extractIp, getAllow404, getText, jsonHeaders, param } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — THREAT_INTELLIGENCE_INDICATOR.
@@ -119,7 +120,7 @@ async function rdapFacts(host: string): Promise<{ created: string | null; regist
   });
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["indicator", "ip", "domain"]);
@@ -240,3 +241,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-threat", minerId: 914008, intents: ["THREAT_INTELLIGENCE_INDICATOR"] }, handle);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractIp, getJson, jsonHeaders, param, roundNum } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — IP_GEOLOCATION_GENERAL.
@@ -129,7 +130,7 @@ async function fromIpApi(ip: string): Promise<GeoRecord> {
   };
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["ip", "address"]);
@@ -183,3 +184,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 function Net6(s: string): boolean {
   return /^[0-9a-f:]+:[0-9a-f:]+$/i.test(s) && s.includes("::") || (s.match(/:/g)?.length ?? 0) >= 2;
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-ipgeo", minerId: 914010, intents: ["IP_GEOLOCATION_GENERAL"] }, handle);
