@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — CURRENCY_EXCHANGE_CONVERT.
@@ -115,7 +116,7 @@ export function extractPair(text: string): { amount: number; from: string; to: s
   return { amount: Number.isFinite(amount) && amount > 0 ? amount : 1, from, to };
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
   const fromParam = (url.searchParams.get("from_currency") ?? url.searchParams.get("from") ?? url.searchParams.get("base") ?? "")
@@ -203,3 +204,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600" } },
   );
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-fx-convert", minerId: 914005, intents: ["CURRENCY_EXCHANGE_CONVERT"] }, handle);

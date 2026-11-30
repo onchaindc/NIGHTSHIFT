@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { TaskRecord } from "@/lib/engine/types";
+import type { MinerRunRecord } from "@/lib/miner-activity";
 import type { WatchConfig } from "@/lib/watch/types";
 import { dbClose, dbHealth, dbMigrate, dbSql, isDatabaseConfigured, resolveDatabase } from "@/lib/db/client";
 
@@ -56,6 +57,11 @@ export interface Persistence {
   /** Atomic read-modify-write; the LAST mutation wins, none interleave. */
   updateWatch(id: string, mutate: (w: WatchConfig) => void): Promise<WatchConfig | null>;
   clearWatches(): Promise<void>;
+
+  // miner execution log (deployment-scoped, newest first on read)
+  /** Append one execution record; backends bound the store (file: 500 rows). */
+  appendMinerRun(run: MinerRunRecord): Promise<void>;
+  listMinerRuns(limit: number): Promise<MinerRunRecord[]>;
 
   // telegram updates (claims are atomic)
   /** Returns true when THIS call became the owner of the update. */
@@ -284,6 +290,30 @@ class FilePersistence implements Persistence {
     }
   }
 
+  // miner execution log — bounded append-only file store
+  private minerRunsCache: MinerRunRecord[] | null = null;
+  private minerRunFile(): string {
+    return path.join(dataDir(), "miner-runs.json");
+  }
+  private async ensureMinerRunsLoaded(): Promise<MinerRunRecord[]> {
+    if (this.minerRunsCache) return this.minerRunsCache;
+    this.minerRunsCache = await readJsonFile<MinerRunRecord[]>(this.minerRunFile(), []);
+    return this.minerRunsCache;
+  }
+  async appendMinerRun(run: MinerRunRecord): Promise<void> {
+    const rows = await this.ensureMinerRunsLoaded();
+    rows.push(run);
+    // Bounded: keep the newest 500. A log that grows without limit is a
+    // slow write-amplification failure; 500 executions of history is more
+    // than the activity views read.
+    this.minerRunsCache = rows.slice(-500);
+    await atomicWrite(this.minerRunFile(), JSON.stringify(this.minerRunsCache));
+  }
+  async listMinerRuns(limit: number): Promise<MinerRunRecord[]> {
+    const rows = await this.ensureMinerRunsLoaded();
+    return [...rows].sort((a, b) => b.ts - a.ts).slice(0, Math.max(0, limit));
+  }
+
   // telegram updates: in-memory set layered over the persisted file, exactly
   // like the original offsets.ts (claims serialize through a promise chain).
   private async ensureSeenLoaded(): Promise<void> {
@@ -418,6 +448,7 @@ class FilePersistence implements Persistence {
   async resetCaches(): Promise<void> {
     this.tasksCache = null;
     this.watchesCache = null;
+    this.minerRunsCache = null;
     this.seen.clear();
     this.seenLoaded = false;
     this.claimChain = Promise.resolve();
@@ -554,6 +585,22 @@ class PostgresPersistence implements Persistence {
   }
   async clearWatches(): Promise<void> {
     await dbSql()`delete from ns_watches`;
+  }
+
+  // miner execution log — insert + opportunistic prune (bounded history)
+  async appendMinerRun(run: MinerRunRecord): Promise<void> {
+    const client = dbSql();
+    await client`insert into ns_miner_runs (id, ts, slug, data)
+      values (${run.id}, ${run.ts}, ${run.slug}, ${client.json(run as never)})`;
+    // Keep 14 days of history: the log is for "what did the miners do
+    // lately", not an audit archive; the delete is indexed on ts.
+    await client`delete from ns_miner_runs where ts < ${Date.now() - 14 * 86_400_000}`;
+  }
+  async listMinerRuns(limit: number): Promise<MinerRunRecord[]> {
+    const client = dbSql();
+    const bound = Math.max(0, Math.min(500, limit));
+    const rows = await client<Record<string, unknown>[]>`select data from ns_miner_runs order by ts desc limit ${bound}`;
+    return rows.map((r: Record<string, unknown>) => this.decodeJsonbValue(r.data) as MinerRunRecord);
   }
 
   // telegram updates: ATOMIC at-most-once claim (unique pk + insert-if-absent)

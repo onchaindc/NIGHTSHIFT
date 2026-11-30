@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cached, extractPlace, getJson, jsonHeaders, param, roundNum } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — WEATHER_CHECK_TEMPERATURE.
@@ -135,7 +136,7 @@ function capitalizePlace(name: string): string {
   return name.replace(/(^|[\s'-])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["location", "city", "place"]);
@@ -209,3 +210,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-weather", minerId: 914006, intents: ["WEATHER_CHECK_TEMPERATURE"] }, handle);

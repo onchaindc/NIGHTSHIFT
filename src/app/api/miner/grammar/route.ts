@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonHeaders, param, postForm } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — GRAMMAR_SPELL_CHECK_GENERAL.
@@ -88,7 +89,7 @@ function corrected(text: string, matches: LtMatch[]): string {
   return out + text.slice(cursor);
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const text = param(url, ["text", "sentence"]);
@@ -161,3 +162,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-grammar", minerId: 914011, intents: ["GRAMMAR_SPELL_CHECK_GENERAL"] }, handle);

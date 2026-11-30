@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cached, getJson, jsonHeaders, param } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — SPORTS_SCORE_GENERAL + GAME_RESULT_GENERAL.
@@ -135,7 +136,7 @@ function readGame(ev: EspnEvent): { home: string; away: string; homeScore: numbe
   };
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const statedLeague = param(url, ["league"]);
@@ -257,3 +258,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     { headers: jsonHeaders(15, 120) },
   );
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-sports", minerId: 914009, intents: ["SPORTS_SCORE_GENERAL", "GAME_RESULT_GENERAL"] }, handle);

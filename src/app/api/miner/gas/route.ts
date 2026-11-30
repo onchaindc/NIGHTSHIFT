@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonHeaders, param, roundNum, rpc } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — GAS_PRICE_GENERAL.
@@ -76,7 +77,7 @@ function detectChain(query: string, stated: string): { key: string; label: strin
 
 const weiToGwei = (weiHex: string) => roundNum(Number(BigInt(weiHex)) / 1e9);
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["chain", "network"]);
@@ -142,3 +143,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-gas", minerId: 914014, intents: ["GAS_PRICE_GENERAL"] }, handle);
