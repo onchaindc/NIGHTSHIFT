@@ -1,0 +1,126 @@
+version: '1'
+kind: miner
+id: 914014
+slug: nightshift-gas
+protocol: generic
+name: Nightshift Gas Price (chain RPCs via publicnode)
+description: 'Current gas price for Ethereum, Base, Arbitrum One, OP Mainnet, Polygon PoS, BNB Smart Chain,
+  Avalanche C-Chain and Gnosis, read live from each chain''s public node RPC: eth_gasPrice plus eth_feeHistory
+  for the EIP-1559 base and priority fees, converted to gwei. The scored field is gas_price_gwei (gas_gwei
+  mirror), with gas_price_wei and base_fee_gwei beside it. An unknown chain is chain_not_supported, never
+  a guessed number.'
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/gas
+  external_path: /api/miner/gas
+  method: GET
+  description: 'GAS_PRICE_GENERAL: current gas price on a chain, for example "What is the gas price on
+    Base right now?" (chains: ethereum, base, arbitrum, optimism, polygon, bsc, avalanche, gnosis). The
+    gwei number is at gas_price_gwei (gas_gwei carries the same value); gas_price_wei is the raw wei hex,
+    base_fee_gwei and priority_fee_gwei the EIP-1559 components. verdict distinguishes ok, chain_not_supported
+    and upstream_error.'
+  intents:
+  - GAS_PRICE_GENERAL
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. GAS_PRICE_GENERAL: current gas
+          price on a chain, for example "What is the gas price on Base right now?" (chains: ethereum,
+          base, arbitrum, optimism, polygon, bsc, avalanche, gnosis). The gwei number is at gas_price_gwei
+          (gas_gwei carries the same value); gas_price_wei is the raw wei hex, base_fee_gwei and priority_fee_gwei
+          the EIP-1559 components. verdict distinguishes ok, chain_not_supported and upstream_error.'
+      optional:
+      - name: chain
+        type: string
+        intents:
+        - '*'
+        description: Chain name, for example "base".
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - GAS_PRICE_GENERAL
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True only when a live RPC read succeeded.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | chain_not_supported | upstream_error
+      type:
+      - string
+      - 'null'
+    chain:
+      description: Chain label, e.g. Base.
+      type:
+      - string
+      - 'null'
+    gas_price_gwei:
+      description: 'SCORED FIELD: current gas price in gwei.'
+      type:
+      - number
+      - 'null'
+    gas_gwei:
+      description: Same value as gas_price_gwei.
+      type:
+      - number
+      - 'null'
+    gas_price_wei:
+      description: Raw eth_gasPrice result in wei (hex).
+      type:
+      - string
+      - 'null'
+    base_fee_gwei:
+      description: EIP-1559 base fee in gwei, when the chain reports it.
+      type:
+      - number
+      - 'null'
+    base_fee_wei:
+      description: Base fee in wei (hex).
+      type:
+      - string
+      - 'null'
+    priority_fee_gwei:
+      description: 50th-percentile priority fee in gwei, when reported.
+      type:
+      - number
+      - 'null'
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 10
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30

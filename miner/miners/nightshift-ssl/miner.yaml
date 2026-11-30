@@ -1,0 +1,165 @@
+version: '1'
+kind: miner
+id: 914007
+slug: nightshift-ssl
+protocol: generic
+name: Nightshift SSL Certificate Verifier (direct TLS)
+description: 'TLS certificate facts for any hostname, read by opening a real TLS connection to the host
+  at question time — no reputation API, the answer is the certificate itself: chain-validity verdict against
+  the Node.js trust store, issuer, subject, SANs, and notBefore/notAfter with days remaining. The scored
+  fields are valid (boolean), not_after (ISO) and days_remaining (number). A host that serves no TLS is
+  answered unreachable, never guessed.'
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/ssl
+  external_path: /api/miner/ssl
+  method: GET
+  description: 'SSL_VERIFICATION_CERT: is the TLS certificate of a host valid and when does it expire,
+    for example "Is the certificate on github.com valid?". valid/chain_valid/is_valid/certificate_valid
+    carry the chain-verification boolean; not_after/valid_to/expires_at carry the expiry (ISO 8601) and
+    days_remaining its day count; issuer, common_name and subject_alt_names name the certificate. verdict
+    distinguishes ok, unreachable and domain_not_identified.'
+  intents:
+  - SSL_VERIFICATION_CERT
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. SSL_VERIFICATION_CERT: is the
+          TLS certificate of a host valid and when does it expire, for example "Is the certificate on
+          github.com valid?". valid/chain_valid/is_valid/certificate_valid carry the chain-verification
+          boolean; not_after/valid_to/expires_at carry the expiry (ISO 8601) and days_remaining its day
+          count; issuer, common_name and subject_alt_names name the certificate. verdict distinguishes
+          ok, unreachable and domain_not_identified.'
+      optional:
+      - name: domain
+        type: string
+        intents:
+        - '*'
+        description: Hostname to probe, for example "github.com".
+      - name: port
+        type: number
+        intents:
+        - '*'
+        description: TLS port, default 443.
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - SSL_VERIFICATION_CERT
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True only when a live certificate was read.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | unreachable | domain_not_identified
+      type:
+      - string
+      - 'null'
+    domain:
+      description: The probed hostname.
+      type:
+      - string
+      - 'null'
+    valid:
+      description: 'SCORED FIELD: certificate chain verifies and is time-valid.'
+      type:
+      - boolean
+      - 'null'
+    chain_valid:
+      description: Same value as valid.
+      type:
+      - boolean
+      - 'null'
+    is_valid:
+      description: Same value as valid.
+      type:
+      - boolean
+      - 'null'
+    certificate_valid:
+      description: Same value as valid.
+      type:
+      - boolean
+      - 'null'
+    not_after:
+      description: 'SCORED FIELD: certificate expiry, ISO 8601.'
+      type:
+      - string
+      - 'null'
+    valid_to:
+      description: Same value as not_after.
+      type:
+      - string
+      - 'null'
+    expires_at:
+      description: Same value as not_after.
+      type:
+      - string
+      - 'null'
+    days_remaining:
+      description: Days from now until not_after.
+      type:
+      - number
+      - 'null'
+    not_before:
+      description: Certificate start of validity, ISO 8601.
+      type:
+      - string
+      - 'null'
+    issuer:
+      description: Issuing certificate authority.
+      type:
+      - string
+      - 'null'
+    common_name:
+      description: Certificate subject CN.
+      type:
+      - string
+      - 'null'
+    subject_alt_names:
+      type: array
+      description: SAN entries from the leaf certificate.
+    authorization_error:
+      description: Chain-verification error, when verification fails.
+      type:
+      - string
+      - 'null'
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 120
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30

@@ -1,0 +1,127 @@
+version: '1'
+kind: miner
+id: 914013
+slug: nightshift-tvl
+protocol: generic
+name: Nightshift TVL Lookup (DefiLlama)
+description: 'Total value locked for any DeFi protocol, read live from DefiLlama''s keyless API: the protocol
+  is resolved against DefiLlama''s catalog (name/symbol, module-cached 30 minutes) and the number comes
+  from the per-protocol endpoint the whole industry quotes. The scored field is tvl_usd, mirrored under
+  tvl, total_value_locked_usd and total_tvl_usd. Unknown protocols are not_in_catalog, never a guessed
+  figure.'
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/tvl
+  external_path: /api/miner/tvl
+  method: GET
+  description: 'TVL_LOOKUP_GENERAL: total value locked of a DeFi protocol, for example "What is the TVL
+    of Aave?". The dollar number is at tvl_usd (tvl/total_value_locked_usd/total_tvl_usd carry the same
+    value); category and chains describe the protocol. verdict distinguishes ok, protocol_not_identified,
+    not_in_catalog and upstream_error.'
+  intents:
+  - TVL_LOOKUP_GENERAL
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. TVL_LOOKUP_GENERAL: total value
+          locked of a DeFi protocol, for example "What is the TVL of Aave?". The dollar number is at tvl_usd
+          (tvl/total_value_locked_usd/total_tvl_usd carry the same value); category and chains describe
+          the protocol. verdict distinguishes ok, protocol_not_identified, not_in_catalog and upstream_error.'
+      optional:
+      - name: protocol
+        type: string
+        intents:
+        - '*'
+        description: Protocol name, for example "Aave".
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - TVL_LOOKUP_GENERAL
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True only when a live TVL was read.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | protocol_not_identified | not_in_catalog | upstream_error
+      type:
+      - string
+      - 'null'
+    protocol:
+      description: Resolved protocol name.
+      type:
+      - string
+      - 'null'
+    slug:
+      description: DefiLlama slug the number was read from.
+      type:
+      - string
+      - 'null'
+    tvl_usd:
+      description: 'SCORED FIELD: total value locked in USD.'
+      type:
+      - number
+      - 'null'
+    tvl:
+      description: Same value as tvl_usd.
+      type:
+      - number
+      - 'null'
+    total_value_locked_usd:
+      description: Same value as tvl_usd.
+      type:
+      - number
+      - 'null'
+    total_tvl_usd:
+      description: Same value as tvl_usd.
+      type:
+      - number
+      - 'null'
+    category:
+      description: DefiLlama category, e.g. Lending or Dexs.
+      type:
+      - string
+      - 'null'
+    chains:
+      type: array
+      description: Chains the protocol deploys on.
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 120
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30

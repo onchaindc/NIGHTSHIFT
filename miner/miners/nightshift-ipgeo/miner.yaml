@@ -1,0 +1,154 @@
+version: '1'
+kind: miner
+id: 914010
+slug: nightshift-ipgeo
+protocol: generic
+name: Nightshift IP Geolocation (ipwho.is / geojs / ip-api)
+description: Geolocation for any IP address, read live with three keyless sources tried in order (ipwho.is,
+  geojs.io, ip-api.com) so a single source outage never blanks the answer. The scored fields are country,
+  city, latitude and longitude (lat/lon mirrors), plus region, ASN and org. A question with no IP is answered
+  ip_not_identified — the caller's own location would answer a different question and is never returned.
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/ipgeo
+  external_path: /api/miner/ipgeo
+  method: GET
+  description: 'IP_GEOLOCATION_GENERAL: where is this IP located, for example "Where is 8.8.8.8 located?".
+    country/country_code, region, city, latitude/longitude (lat/lon carry the same values), asn and org/isp
+    are the scored fields; source names the geolocation service that answered. verdict distinguishes ok,
+    ip_not_identified and upstream_error.'
+  intents:
+  - IP_GEOLOCATION_GENERAL
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. IP_GEOLOCATION_GENERAL: where
+          is this IP located, for example "Where is 8.8.8.8 located?". country/country_code, region, city,
+          latitude/longitude (lat/lon carry the same values), asn and org/isp are the scored fields; source
+          names the geolocation service that answered. verdict distinguishes ok, ip_not_identified and
+          upstream_error.'
+      optional:
+      - name: ip
+        type: string
+        intents:
+        - '*'
+        description: IPv4/IPv6 address, for example "8.8.8.8".
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - IP_GEOLOCATION_GENERAL
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True only when a live geolocation was read.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | ip_not_identified | upstream_error
+      type:
+      - string
+      - 'null'
+    ip:
+      description: The geolocated address.
+      type:
+      - string
+      - 'null'
+    country:
+      description: 'SCORED FIELD: country name.'
+      type:
+      - string
+      - 'null'
+    country_code:
+      description: ISO 3166 code.
+      type:
+      - string
+      - 'null'
+    region:
+      description: State/region name.
+      type:
+      - string
+      - 'null'
+    city:
+      description: 'SCORED FIELD: city name.'
+      type:
+      - string
+      - 'null'
+    latitude:
+      description: 'SCORED FIELD: latitude in decimal degrees.'
+      type:
+      - number
+      - 'null'
+    longitude:
+      description: 'SCORED FIELD: longitude in decimal degrees.'
+      type:
+      - number
+      - 'null'
+    lat:
+      description: Same value as latitude.
+      type:
+      - number
+      - 'null'
+    lon:
+      description: Same value as longitude.
+      type:
+      - number
+      - 'null'
+    asn:
+      description: Autonomous system number.
+      type:
+      - number
+      - 'null'
+    org:
+      description: Owning organization/ISP.
+      type:
+      - string
+      - 'null'
+    isp:
+      description: Same value as org.
+      type:
+      - string
+      - 'null'
+    source:
+      description: Which geolocation source answered.
+      type:
+      - string
+      - 'null'
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 300
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30

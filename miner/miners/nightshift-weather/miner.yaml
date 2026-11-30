@@ -1,0 +1,135 @@
+version: '1'
+kind: miner
+id: 914006
+slug: nightshift-weather
+protocol: generic
+name: Nightshift Weather (Open-Meteo)
+description: 'Current observed temperature for any named place, read live from Open-Meteo''s keyless APIs:
+  geocoding resolves the place (Open-Meteo geocoder with Nominatim and Photon fallbacks), then the forecast
+  API returns the station-observed temperature. The scored field is temperature_c, mirrored under current_temperature_c,
+  temp_c and temperature, with the Fahrenheit conversion alongside. Unknown places are location_not_found,
+  never a guessed temperature.'
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/weather
+  external_path: /api/miner/weather
+  method: GET
+  description: 'WEATHER_CHECK_TEMPERATURE: current temperature at a place, for example "What is the current
+    temperature in Tokyo?". The answer number in Celsius is at temperature_c (current_temperature_c/temp_c/temperature
+    carry the same value) and temperature_f holds the Fahrenheit conversion; observed_at is the observation
+    time. verdict distinguishes ok, location_not_identified, location_not_found and upstream_error.'
+  intents:
+  - WEATHER_CHECK_TEMPERATURE
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. WEATHER_CHECK_TEMPERATURE: current
+          temperature at a place, for example "What is the current temperature in Tokyo?". The answer
+          number in Celsius is at temperature_c (current_temperature_c/temp_c/temperature carry the same
+          value) and temperature_f holds the Fahrenheit conversion; observed_at is the observation time.
+          verdict distinguishes ok, location_not_identified, location_not_found and upstream_error.'
+      optional:
+      - name: location
+        type: string
+        intents:
+        - '*'
+        description: Place or city name, for example "Tokyo".
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - WEATHER_CHECK_TEMPERATURE
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True only when a live observation was read.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | location_not_identified | location_not_found | upstream_error
+      type:
+      - string
+      - 'null'
+    location:
+      description: Resolved place, as city, region, country.
+      type:
+      - string
+      - 'null'
+    country:
+      description: Country of the resolved place.
+      type:
+      - string
+      - 'null'
+    temperature_c:
+      description: 'SCORED FIELD: current temperature in degrees Celsius.'
+      type:
+      - number
+      - 'null'
+    current_temperature_c:
+      description: Same value as temperature_c.
+      type:
+      - number
+      - 'null'
+    temp_c:
+      description: Same value as temperature_c.
+      type:
+      - number
+      - 'null'
+    temperature:
+      description: Same value as temperature_c.
+      type:
+      - number
+      - 'null'
+    temperature_f:
+      description: Same temperature in degrees Fahrenheit.
+      type:
+      - number
+      - 'null'
+    apparent_temperature_c:
+      description: Feels-like temperature in Celsius.
+      type:
+      - number
+      - 'null'
+    observed_at:
+      description: Observation timestamp from the source.
+      type:
+      - string
+      - 'null'
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 60
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
