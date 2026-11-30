@@ -15,6 +15,8 @@
 
 import { privateKeyToAccount } from "viem/accounts";
 
+import { normalizedEvmPrivateKey } from "@/lib/chain/keys";
+
 /** Canonical CAIP-2 chain names of the two Monad rails. */
 export type MonadNetwork = "eip155:10143" | "eip155:143";
 
@@ -68,9 +70,14 @@ export function monadPayToAddress(): string | null {
  * The payer key for Monad x402 purchases. MONAD_EVM_PRIVATE_KEY is the
  * rail's own name; TELEGRAPH_EVM_PRIVATE_KEY is accepted as a fallback so a
  * deployment that funds one key for all x402 rails does not need two copies.
+ * Both are normalized (0x prefix added when a console pasted the bare hex),
+ * because viem refuses unprefixed keys and that read as "not configured".
  */
 export function monadPayerPrivateKey(): string | null {
-  return process.env.MONAD_EVM_PRIVATE_KEY || process.env.TELEGRAPH_EVM_PRIVATE_KEY || null;
+  return (
+    normalizedEvmPrivateKey(process.env.MONAD_EVM_PRIVATE_KEY) ??
+    normalizedEvmPrivateKey(process.env.TELEGRAPH_EVM_PRIVATE_KEY)
+  );
 }
 
 /** The payer's address, derived from the configured key (no key material is exposed). */

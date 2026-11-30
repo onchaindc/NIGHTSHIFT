@@ -28,6 +28,7 @@
 import { keccak256, toHex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
+import { normalizedEvmPrivateKey } from "@/lib/chain/keys";
 import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm";
 import {
@@ -276,9 +277,10 @@ export function approvedOfferMatches(
 
 /** The configured payer's public address (never any key material). */
 export function payerAddress(): string | null {
-  if (!paidCredentialsConfigured()) return null;
+  const key = normalizedEvmPrivateKey(process.env.TELEGRAPH_EVM_PRIVATE_KEY);
+  if (!key) return null;
   try {
-    return privateKeyToAccount(process.env.TELEGRAPH_EVM_PRIVATE_KEY as `0x${string}`).address;
+    return privateKeyToAccount(key).address;
   } catch {
     return null;
   }
@@ -391,7 +393,11 @@ export async function executeAsk(input: ExecuteInput): Promise<ExecuteOutcome> {
   }
 
   const node = telegraphNodeUrl();
-  const account = privateKeyToAccount(process.env.TELEGRAPH_EVM_PRIVATE_KEY as `0x${string}`);
+  const payerKey = normalizedEvmPrivateKey(process.env.TELEGRAPH_EVM_PRIVATE_KEY);
+  if (!payerKey) {
+    return { kind: "refused", reason: "No usable payer wallet is configured on this deployment (TELEGRAPH_EVM_PRIVATE_KEY missing or malformed); nothing can be signed." };
+  }
+  const account = privateKeyToAccount(payerKey);
   // One signer, registered under every approved rail's chain and every known
   // name form of it (CAIP-2 + v1 aliases): the pinned selector below remains
   // the only gate that decides what gets signed, so extra registrations
