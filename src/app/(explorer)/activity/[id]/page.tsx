@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies, headers } from "next/headers";
 
 import { callerIdentity } from "@/lib/api/auth";
+import { taskOwnedBy } from "@/lib/api/public";
 import { ResultView, resultFromSummary } from "@/components/result-view";
 import { activityOffer, activityTitle, payerOf } from "@/lib/terminal/activity";
 import { getTask } from "@/lib/engine/store";
@@ -99,8 +100,11 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
   // wallet user reads THEIR OWN run in full (this page is where the Overview
   // "work in progress" rows and the activity list point); everyone else gets
   // the discovery-level wall: that a record exists, its kind, its lifecycle
-  // state, when it ran and the aggregate spend. The old check was
-  // operator-only, which walled a wallet user out of their own runs.
+  // state, when it ran and the aggregate spend. Ownership follows the same
+  // rule as the API gate (taskOwnedBy): the owner field, or the wallet the
+  // settlement proof names — terminal asks recorded the payer long before
+  // they wrote an owner, and the owner-only check here locked those wallets
+  // out of their own asks.
   const h = await headers();
   const c = await cookies();
   const req = new Request("http://nightshift.local/", {
@@ -110,7 +114,8 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
     },
   });
   const identity = callerIdentity(req);
-  const ownsTask = identity.kind === "user" && (task.owner ?? "").toLowerCase() === identity.address;
+  const attributedWallet = (task.owner ?? payerOf(task) ?? "").toLowerCase();
+  const ownsTask = identity.kind === "user" && taskOwnedBy(task, identity.address);
   if (identity.kind !== "operator" && !ownsTask) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-24 sm:px-6">
@@ -126,8 +131,10 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
         </p>
         <p className="mt-4 max-w-[60ch] text-[13.5px] leading-relaxed text-ink-soft">
           Investigation objectives, reports, evidence and settlement proofs are private to the record&apos;s
-          owner and the deployment operator, and this record belongs to another wallet. Sign in with the
-          wallet that ran it, or call the API with the operator bearer token.
+          owner and the deployment operator.{" "}
+          {attributedWallet
+            ? "This record was paid from another wallet. Sign in with the wallet that ran it, or call the API with the operator bearer token."
+            : "No wallet attribution is on file for this record, so it stays private to the deployment operator."}
         </p>
         <Link href="/activity" className="btn-quiet mt-6 !min-h-9">
           Back to activity

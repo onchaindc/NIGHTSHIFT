@@ -1,5 +1,6 @@
 import type { TaskRecord } from "@/lib/engine/types";
 import type { Investigation } from "@/lib/assurance/types";
+import { payerOf } from "@/lib/terminal/activity";
 import {
   callerIdentity,
   bearerTokenOf,
@@ -78,6 +79,22 @@ export function readAuthorized(req: Request): boolean {
   return requestAuthorizedFromParts(bearerTokenOf(req), operatorCookieFromHeader(req.headers.get("cookie")));
 }
 
+/**
+ * True when this record belongs to the wallet address.
+ *
+ * Two fields can say so: the explicit `owner` (written by the engine, desk
+ * and assurance paths) and — for terminal asks, which recorded the paying
+ * wallet long before the owner field existed — the payer the settlement
+ * proof names. Checking only `owner` walled every wallet out of its own
+ * asks: the record opened as "belongs to another wallet" even for the
+ * address that signed the payment.
+ */
+export function taskOwnedBy(task: TaskRecord, address: string): boolean {
+  const want = address.toLowerCase();
+  if ((task.owner ?? "").toLowerCase() === want) return true;
+  return (payerOf(task) ?? "").toLowerCase() === want;
+}
+
 /** Present tasks with the right fidelity for the caller's authorization.
  *
  * Identity-aware since multi-user: the operator sees everything; a signed-in
@@ -90,7 +107,7 @@ export function tasksForCaller(req: Request, tasks: TaskRecord[]): { tasks: Task
   if (identity.kind === "user") {
     const address = identity.address;
     return {
-      tasks: tasks.map((t) => (t.owner?.toLowerCase() === address ? t : publicTaskView(t))),
+      tasks: tasks.map((t) => (taskOwnedBy(t, address) ? t : publicTaskView(t))),
       redacted: false,
     };
   }
@@ -101,7 +118,7 @@ export function tasksForCaller(req: Request, tasks: TaskRecord[]): { tasks: Task
 export function taskForCaller(req: Request, task: TaskRecord): { task: TaskRecord; redacted: boolean } {
   const identity = callerIdentity(req);
   if (identity.kind === "operator") return { task, redacted: false };
-  if (identity.kind === "user" && task.owner?.toLowerCase() === identity.address) {
+  if (identity.kind === "user" && taskOwnedBy(task, identity.address)) {
     return { task, redacted: false };
   }
   return { task: publicTaskView(task), redacted: true };
