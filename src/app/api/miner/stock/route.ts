@@ -86,6 +86,7 @@ export interface StockMinerAnswer {
   market_time: string | null;
   source: string;
   retrieved_at: string;
+  answer: string | null;
   confidence: number;
   reason: string;
 }
@@ -106,6 +107,7 @@ function answer(partial: Partial<StockMinerAnswer> & Pick<StockMinerAnswer, "ver
     market_time: null,
     source: "Yahoo Finance chart API (query1.finance.yahoo.com)",
     retrieved_at: new Date().toISOString(),
+    answer: null,
     ...partial,
   };
 }
@@ -243,6 +245,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         confidence: stooq ? 0.94 : 0.93,
         source: stooq ? "Stooq consolidated quote (stooq.com)" : "Nasdaq public quote API (api.nasdaq.com)",
         reason: `${symbol} last price $${price} USD read live from ${via} (Yahoo unavailable).`,
+        answer: `${symbol} is trading at $${price} USD.`,
       }),
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );
@@ -279,7 +282,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       change: previous !== null ? Number((price - previous).toFixed(4)) : null,
       market_time: marketTimeSec !== null ? new Date(marketTimeSec * 1000).toISOString() : null,
       confidence: 0.97,
+      source: "Yahoo Finance chart API (query1/query2.finance.yahoo.com)",
       reason: `${symbol} last price $${price} USD read live from Yahoo Finance (${(meta.fullExchangeName as string) ?? "US listing"}).`,
+      answer: `${symbol} is trading at $${price} USD.`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
   );

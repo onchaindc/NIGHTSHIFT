@@ -54,6 +54,7 @@ export interface CveMinerAnswer {
   score_v2: number | null;
   published: string | null;
   description: string | null;
+  answer: string | null;
   source: string;
   retrieved_at: string;
   confidence: number;
@@ -141,6 +142,7 @@ function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict
     score_v2: null,
     published: null,
     description: null,
+    answer: null,
     source: "NVD API 2.0 (services.nvd.nist.gov)",
     retrieved_at: new Date().toISOString(),
     ...partial,
@@ -201,6 +203,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         source: "NVD data via the CIRCL CVE mirror (cve.circl.lu)",
         confidence: 0.95,
         reason: `${id} base score ${score} read live from the CIRCL CVE mirror (NVD unavailable: ${nvdErr}).`,
+        answer: `The CVSS v3 base score of ${id} is ${score}.`,
       }),
       { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
     );
@@ -262,6 +265,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       description: descriptionEn,
       confidence: 0.99,
       reason: `${id} base score ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}) read live from NVD ${labelSource}.`,
+      answer: `The CVSS v3 base score of ${id} is ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}).`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
   );
