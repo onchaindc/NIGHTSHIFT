@@ -240,3 +240,55 @@ describe("the escrow auto-release (the buyer's funding IS the approval)", () => 
     expect(paid?.spend.spentUsdCents).toBeLessThanOrEqual(LU_PRICE ?? 0);
   });
 });
+
+describe("the settlement reconciliation (a missed job.completed event no longer hides a settled escrow)", () => {
+  it("marks a delivered job completed when the chain shows the escrow settled", async () => {
+    setDeskCapabilityDeps(fakeDeps());
+    const transport = await startMock();
+    const ref: AcpSessionRef = { chainId: 8453, jobId: "83136" };
+    await transport.buyerJob(ref, REQUIREMENT);
+    await transport.buyerFunded(ref);
+    let job = await getAcpJob("8453:83136");
+    // Parked → (chain says funded → released by the escrow auto-release).
+    transport.chainJobs.set("8453:83136", { status: 1, budgetRaw: "10000" });
+    await tickAcpJobs(transport);
+    job = await getAcpJob("8453:83136");
+    expect(job?.status).toBe("executing");
+
+    // The deliverable goes out and the chain settles it — but the ledger
+    // missed the job.completed event and froze at `delivered`.
+    job = await getAcpJob("8453:83136");
+    job!.deliverable = JSON.stringify({ kind: "nightshift.desk.report.v1" });
+    job!.deliveredAt = new Date().toISOString();
+    await saveAcpJob({ ...job!, status: "delivered", statusDetail: "deliverable submitted; awaiting the evaluator" });
+    transport.chainJobs.set("8453:83136", { status: 3, budgetRaw: "10000" });
+
+    await tickAcpJobs(transport);
+    const settled = await getAcpJob("8453:83136");
+    expect(settled?.status).toBe("completed");
+    expect(settled?.settlementSettled).toBe(true);
+    expect(settled?.settlementUsdCents).toBe(LU_PRICE);
+    expect(settled?.completedAt).toBeTruthy();
+  });
+
+  it("leaves a genuinely unsettled delivered job untouched", async () => {
+    const transport = await startMock();
+    const now = new Date().toISOString();
+    await saveAcpJob({
+      key: "8453:83137", chainId: 8453, jobId: "83137",
+      offering: "nightshift/listing-underwriter", clientAddress: "0xbuyer",
+      requirement: (JSON.parse(REQUIREMENT).inputs ?? {}) as Record<string, string>,
+      rawRequirement: REQUIREMENT, status: "delivered",
+      statusDetail: "deliverable submitted; awaiting the evaluator",
+      priceUsdCents: LU_PRICE, executionCostUsdCents: 0, settlementUsdCents: null,
+      settlementSettled: false, investigationId: "inv-83137", taskIds: [],
+      deliverable: '{"kind":"nightshift.desk.report.v1"}',
+      createdAt: now, updatedAt: now, acceptedAt: now, fundedAt: now, deliveredAt: now, completedAt: null,
+    });
+    // No chain entry: the read returns null — the record stays delivered.
+    await tickAcpJobs(transport);
+    const job = await getAcpJob("8453:83137");
+    expect(job?.status).toBe("delivered");
+    expect(job?.settlementSettled).toBe(false);
+  });
+});
