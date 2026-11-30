@@ -22,6 +22,7 @@ import {
   buildSnapshot,
   buildSpendSummary,
   buildWorkInProgress,
+  buildWorkspaceSections,
   ownRecords,
   runSection,
   runSectionAsync,
@@ -30,10 +31,12 @@ import {
   type NetworkDirectoryData,
   type NetworkItem,
   type QuickAction,
+  type SectionPulse,
   type SnapshotStat,
   type SpendSummary,
   type WorkRow,
 } from "@/lib/overview/sections";
+import { listWatches } from "@/lib/watch/store";
 import { WalletSignIn } from "@/components/wallet-sign-in";
 
 export const metadata: Metadata = {
@@ -235,6 +238,61 @@ function RecentSection({ rows, failed }: { rows: ActivityRow[]; failed: boolean 
   );
 }
 
+function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
+  // Every workspace domain on one grid — the overview used to surface only
+  // the desk/assurance/run family, leaving watches, terminal asks, mind
+  // investigations and the index desk invisible on the command centre.
+  // Each card is built from the same store its section page reads; a failed
+  // read shows "unavailable" alone, never zero.
+  return (
+    <section aria-label="Workspace sections" className="mt-8 scroll-mt-16" id="sections">
+      <SectionHeader label="EVERY WORKSPACE SECTION" count={pulses.length} />
+      <p className="mt-1.5 max-w-[72ch] text-[11.5px] leading-relaxed text-ink-faint">
+        One pulse per domain: the counters its store actually holds, the most recent record, and an honest
+        unavailable when a store cannot be read. Wallet-scoped domains say so for the operator identity
+        instead of showing a borrowed zero.
+      </p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {pulses.map((p) => (
+          <li key={`${p.label}-${p.href}`}>
+            <Link
+              href={p.href}
+              className={`group flex h-full flex-col rounded-xl border bg-panel px-3.5 py-3 transition-colors hover:bg-panel-3 ${
+                p.failed ? "border-risk/40" : "border-edge hover:border-teal/50"
+              }`}
+            >
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="text-[13.5px] font-medium text-ink transition-colors group-hover:text-teal">{p.label}</span>
+                {p.failed ? (
+                  <span className="shrink-0 text-[10.5px] font-medium text-risk">unavailable</span>
+                ) : p.walletScoped ? (
+                  <span className="shrink-0 text-[10.5px] text-ink-faint">wallet-scoped</span>
+                ) : null}
+              </span>
+              <span className="mt-1 text-[11.5px] leading-snug text-ink-faint">{p.description}</span>
+              <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                {p.failed
+                  ? null
+                  : p.counts.map((c) => (
+                      <span key={c.label} className="tabular text-[11px] text-ink-soft">
+                        <span className="font-semibold text-ink">{c.count}</span> {c.label}
+                      </span>
+                    ))}
+              </span>
+              {!p.failed && p.latestLabel && (
+                <span className="mt-1.5 flex items-baseline justify-between gap-2 border-t border-edge pt-1.5">
+                  <span className="truncate text-[11px] text-ink-faint">latest: {p.latestLabel}</span>
+                  <span className="tabular shrink-0 text-[10px] text-ink-faint">{timeOf(p.latestTs)}</span>
+                </span>
+              )}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function NetworkBand({ data }: { data: NetworkDirectoryData }) {
   return (
     <section id="network" aria-label="The Telegraph network" className="mt-8 scroll-mt-20">
@@ -411,12 +469,15 @@ export default async function OverviewPage() {
   // Five bounded reads, outcomes carried separately from content. The buyer
   // and commerce stores are wallet-scoped: the operator identity holds no
   // address, so those sources are genuinely absent (distinct from failed).
-  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll] = await Promise.all([
+  // Watches are deployment-level monitors — read for every signed-in view,
+  // labeled as workspace-wide in the pulse grid.
+  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll] = await Promise.all([
     readBounded(listDeskInvestigations(), STORE_DEADLINE_MS),
     readBounded(listInvestigations(), STORE_DEADLINE_MS),
     readBounded(listTasks(), STORE_DEADLINE_MS),
     address !== null ? readBounded(listBuyerJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
     address !== null ? readBounded(listCommerceJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
+    readBounded(listWatches(), STORE_DEADLINE_MS),
   ]);
 
   // Caller projections preserve the failed/empty distinction: a failed read
@@ -468,6 +529,7 @@ export default async function OverviewPage() {
     tasks,
     buyerViews,
     commerceJobs: commerceAll,
+    watches: watchesAll,
     buyerScoped: address !== null,
     operator,
     signedIn,
@@ -477,6 +539,7 @@ export default async function OverviewPage() {
   if (desk === null) failedNames.add("Deal Desk store");
   if (assurance === null) failedNames.add("Assurance store");
   if (tasks === null) failedNames.add("Run store");
+  if (watchesAll === null) failedNames.add("Watches store");
   if (address !== null && buyerViews === null) failedNames.add("Buyer jobs store");
   if (address !== null && commerceAll === null) failedNames.add("Commerce store");
 
@@ -487,6 +550,7 @@ export default async function OverviewPage() {
   const snapshot = runSection(() => buildSnapshot(input));
   const work = runSection(() => buildWorkInProgress(input, Date.now()));
   const recent = runSection(() => buildRecentActivity(input));
+  const workspacePulses = signedIn ? runSection(() => buildWorkspaceSections(input)) : null;
   const network = runSection(() => buildNetworkStatus());
   const quickAccess = runSection(() => buildQuickAccess({ signedIn, operator, desk }));
   // The awaiting breakdown is only rendered beside the list it explains; a
@@ -561,6 +625,15 @@ export default async function OverviewPage() {
           </div>
         </div>
       )}
+
+      {signedIn &&
+        (workspacePulses && workspacePulses.ok ? (
+          <WorkspaceSections pulses={workspacePulses.value} />
+        ) : (
+          <div className="mt-8">
+            <FailureNote what="workspace-section stores" />
+          </div>
+        ))}
 
       {/* Two-sided on desktop: actions left (work, quick access), record and
           context right (spend, outcomes, network). Single column on small

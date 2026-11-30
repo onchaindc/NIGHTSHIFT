@@ -218,6 +218,7 @@ const populatedInput = (over: Partial<OverviewInput> = {}): OverviewInput => ({
   tasks: [legacyTask(), legacyTask({ id: "ov-t-await", state: "awaiting_approval", goal: "PAID intelligence plan", updatedAt: NOW - 60 * 1000 })],
   buyerViews: [buyerView()],
   commerceJobs: [commerceJob()],
+  watches: [],
   buyerScoped: true,
   operator: false,
   signedIn: true,
