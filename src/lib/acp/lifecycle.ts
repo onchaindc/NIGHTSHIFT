@@ -222,8 +222,20 @@ async function intake(transport: AcpTransport, ref: AcpSessionRef, job: AcpJobRe
   await updateJob(job, "validated", `requirement validated against ${offering.id}`);
 
   // The acceptance act: price the job. The buyer funds only against this.
+  // The act is an ON-CHAIN transaction from the provider's own wallet — when
+  // it fails (an empty provider wallet, a signer fault) the record must SAY
+  // so instead of freezing at a silent "validated": the buyer's desk renders
+  // this record's statusDetail, so the reason becomes buyer-visible while the
+  // price stays unset and the tick keeps retrying the act.
   job.priceUsdCents = offering.priceUsdCents;
-  await transport.setBudget(ref, offering.priceUsdCents);
+  try {
+    await transport.setBudget(ref, offering.priceUsdCents);
+  } catch (err) {
+    job.priceUsdCents = null; // not priced until the act actually lands
+    const reason = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").trim().slice(0, 160);
+    await updateJob(job, "validated", `the acceptance act (setBudget) failed — the job is NOT priced yet: ${reason}`);
+    throw err;
+  }
   job.acceptedAt = new Date().toISOString();
   await updateJob(job, "accepted", `priced ${(offering.priceUsdCents / 100).toFixed(2)} USD via setBudget; awaiting the buyer's funding`);
   return job;

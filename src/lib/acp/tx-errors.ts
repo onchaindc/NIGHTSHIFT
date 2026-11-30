@@ -142,7 +142,12 @@ export function classifyTxError(err: unknown): TxErrorView {
   if (code === 4001 || /user rejected|user denied|rejected the request|declined/i.test(raw)) {
     return { code: "user_rejected", technical, ...CATALOG.user_rejected };
   }
-  if (/insufficient funds|not enough.*gas|gas required exceeds allowance|insufficient.*eth/i.test(raw)) {
+  // viem phrases a wallet that cannot cover gas + value as "The total cost …
+  // exceeds the balance of the account" — observed live on the Buyer Desk,
+  // where it classified as `unknown` and the buyer saw "The step did not
+  // complete" instead of the gas answer. Both phrasings are named here; the
+  // bare "exceeds balance" (no article) stays with the USDC transfer error.
+  if (/insufficient funds|not enough.*gas|gas required exceeds allowance|total cost.*exceeds|exceeds the balance|insufficient.*eth/i.test(raw)) {
     return { code: "insufficient_gas", technical, ...CATALOG.insufficient_gas };
   }
   if (/exceeds allowance|insufficient allowance/i.test(raw)) {
