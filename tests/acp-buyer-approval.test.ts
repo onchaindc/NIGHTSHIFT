@@ -7,11 +7,12 @@ import { NextRequest } from "next/server";
 import { POST as actionPOST } from "@/app/api/tasks/[id]/action/route";
 import { saveTask, resetStore } from "@/lib/engine/store";
 import { saveAcpJob } from "@/lib/acp/store";
-import { resetPersistenceForTests } from "@/lib/storage";
+import { resetPersistenceForTests, persistence } from "@/lib/storage";
 import { USER_COOKIE, userSessionCookieValue } from "@/lib/api/auth";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { TaskRecord } from "@/lib/engine/types";
 import type { AcpJobRecord } from "@/lib/acp/types";
+import type { BuyerJobRecord } from "@/lib/acp/buyer";
 
 /**
  * The ACP buyer owns the human-in-the-loop for THEIR job's parked paid run:
@@ -75,7 +76,7 @@ function parkedTask(id: string): TaskRecord {
   };
 }
 
-function acpJob(key: string, taskIds: string[], clientAddress: string): AcpJobRecord {
+function acpJob(key: string, taskIds: string[], clientAddress: string | null): AcpJobRecord {
   const now = new Date().toISOString();
   return {
     key,
@@ -113,6 +114,33 @@ function walletRequest(address: string, id: string, body: Record<string, unknown
   });
 }
 
+/** The buyer's registration record, written the way /api/acp/buyer/jobs does:
+ *  the record and its per-wallet index are the wallet binding that survives
+ *  a provider record that never learned the client address. */
+async function saveBuyerRecord(key: string, address: string, jobId: string): Promise<void> {
+  const now = new Date().toISOString();
+  const record: BuyerJobRecord = {
+    key,
+    chainId: 8453,
+    jobId,
+    offering: "asset_intelligence",
+    clientAddress: address,
+    txHash: null,
+    requirement: {},
+    requirementJson: "{}",
+    requirementSentAt: null,
+    expiresAt: null,
+    allowanceTxHash: null,
+    fundedTxHash: null,
+    completedTxHash: null,
+    notes: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  await persistence().writeNamed(`acp-buyer-job-${key}`, record);
+  await persistence().writeNamed(`acp-buyer-jobs-${address}`, [key]);
+}
+
 describe("POST /api/tasks/:id/action — the ACP buyer releases their own job's run", () => {
   it("the buyer wallet may act on the ownerless task their funded job created", async () => {
     const id = "11111111-1111-4111-8111-000000000001";
@@ -125,6 +153,35 @@ describe("POST /api/tasks/:id/action — the ACP buyer releases their own job's 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { task?: { state: string } };
     expect(body.task?.state).toBe("rejected");
+  });
+
+  it("the buyer record binds the wallet even when the provider record never learned the client address", async () => {
+    // The REAL-chain shape: the watcher's intake entries carry no
+    // clientAddress, so the provider record has null — the wallet binding
+    // lives only in the buyer's own registration record.
+    const id = "11111111-1111-4111-8111-000000000004";
+    await saveTask(parkedTask(id));
+    await saveAcpJob(acpJob("8453:99004", [id], null));
+    await saveBuyerRecord("8453:99004", buyerAccount.address.toLowerCase(), "99004");
+
+    const res = await actionPOST(walletRequest(buyerAccount.address, id, { action: "reject" }), {
+      params: Promise.resolve({ id }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { task?: { state: string } };
+    expect(body.task?.state).toBe("rejected");
+  });
+
+  it("a stranger with no buyer record for the job is refused even against a null-clientAddress provider record", async () => {
+    const id = "11111111-1111-4111-8111-000000000005";
+    await saveTask(parkedTask(id));
+    await saveAcpJob(acpJob("8453:99005", [id], null));
+    await saveBuyerRecord("8453:99005", buyerAccount.address.toLowerCase(), "99005");
+
+    const res = await actionPOST(walletRequest(strangerAccount.address, id, { action: "reject" }), {
+      params: Promise.resolve({ id }),
+    });
+    expect(res.status).toBe(403);
   });
 
   it("a stranger's wallet is refused even though the task has no owner", async () => {

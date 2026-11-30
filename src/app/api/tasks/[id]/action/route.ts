@@ -2,7 +2,9 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { approveTask, rejectTask, defaultDeps } from "@/lib/engine/engine";
 import { getTask } from "@/lib/engine/store";
 import { callerIdentity } from "@/lib/api/auth";
-import { listAcpJobs } from "@/lib/acp/store";
+import { listAcpJobs, getAcpJob } from "@/lib/acp/store";
+import { listBuyerJobs } from "@/lib/acp/buyer";
+import { getDeskInvestigation } from "@/lib/desk/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,16 +13,34 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /** True when `address` is the buyer wallet of the ACP job that created this
- *  task (the job's taskIds include it). Ownership IS the human-in-the-loop:
- *  the buyer paid the escrow, so the buyer releases their own run. */
+ *  task. Ownership IS the human-in-the-loop: the buyer paid the escrow, so
+ *  the buyer releases their own run.
+ *
+ *  Three join paths, because the provider record's clientAddress is only
+ *  set when the intake entry carried one (the real-chain watcher's entries
+ *  do not — the buyer's registration is what binds the wallet):
+ *  1. the wallet's BUYER records (write-bound to the session that registered
+ *     the job) → the provider job → taskIds;
+ *  2. the same, resolved through the investigation's runs (records old
+ *     enough to predate taskIds);
+ *  3. provider records that carry the address directly. */
 async function isAcpBuyerOfTask(taskId: string, address: string): Promise<boolean> {
+  const wanted = address.toLowerCase();
   try {
-    const wanted = address.toLowerCase();
+    for (const buyer of await listBuyerJobs(wanted)) {
+      const job = await getAcpJob(buyer.key);
+      if (!job) continue;
+      if (job.taskIds.includes(taskId)) return true;
+      if (job.investigationId) {
+        const inv = await getDeskInvestigation(job.investigationId);
+        if (inv?.runs.some((r) => r.taskId === taskId)) return true;
+      }
+    }
     for (const job of await listAcpJobs()) {
       if ((job.clientAddress ?? "").toLowerCase() === wanted && job.taskIds.includes(taskId)) return true;
     }
   } catch {
-    // the store read failing must not widen access — deny
+    // a store read failing must not widen access — deny
   }
   return false;
 }
