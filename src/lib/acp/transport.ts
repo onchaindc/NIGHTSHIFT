@@ -47,6 +47,9 @@ export class MockAcpTransport implements AcpTransport {
   readonly openSessions = new Set<string>();
   /** The on-chain description each simulated job was created with. */
   readonly descriptions = new Map<string, string>();
+  /** The on-chain job state each simulated job carries (status + budget),
+   *  read by readJobOnChain — tests set these to simulate funded jobs. */
+  readonly chainJobs = new Map<string, { status: number; budgetRaw: string }>();
 
   async start(handlers: { onEntry: (ref: AcpSessionRef, entry: AcpEntry) => Promise<void> }): Promise<void> {
     this.handlers = handlers;
@@ -89,6 +92,10 @@ export class MockAcpTransport implements AcpTransport {
 
   async jobDescription(ref: AcpSessionRef): Promise<string | null> {
     return this.descriptions.get(`${ref.chainId}:${ref.jobId}`) ?? null;
+  }
+
+  async readJobOnChain(ref: AcpSessionRef): Promise<{ status: number; budgetRaw: string } | null> {
+    return this.chainJobs.get(`${ref.chainId}:${ref.jobId}`) ?? null;
   }
 
   /** Simulated buyer funding the escrow. */
@@ -378,6 +385,20 @@ export async function createRealAcpTransport(cfg: AcpConfig): Promise<AcpTranspo
         },
         "sendMessage",
       );
+    },
+    async readJobOnChain(ref) {
+      // The CHAIN is the recovery authority: a setBudget revert does not say
+      // what the job IS — the contract does. Deterministic, unauthenticated,
+      // available the moment any transaction lands.
+      try {
+        const reader = await onChainReader();
+        const job = await reader.getJob(cfg.chainId, ref.jobId);
+        if (!job) return null;
+        return { status: Number(job.status), budgetRaw: (job.budget ?? 0n).toString() };
+      } catch (err) {
+        lastError = `${new Date().toISOString()} on-chain job read failed for ${keyOf(ref)}: ${(err instanceof Error ? err.message : String(err)).slice(0, 160)}`;
+        return null;
+      }
     },
     async jobDescription(ref) {
       // ON-CHAIN first: the requirement rides the createJob description in the
