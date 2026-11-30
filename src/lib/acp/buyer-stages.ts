@@ -39,6 +39,7 @@ export function journeyStep(stage: BuyerStage, phase: BuyerPhase | null): number
       return 4; // the provider prices the job; the next journey step is payment
     case "awaiting_payment":
       return 4;
+    case "needs_approval":
     case "processing":
     case "expired":
     case "failed":

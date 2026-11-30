@@ -35,7 +35,7 @@ function buyerRecord(over: Partial<BuyerJobRecord> = {}): BuyerJobRecord {
 }
 
 function view(over: Partial<BuyerJobView> = {}): BuyerJobView {
-  return { buyer: buyerRecord(), provider: null, phase: "submitted", phaseLabel: "Job submitted on-chain", action: "none", ...over };
+  return { buyer: buyerRecord(), provider: null, phase: "submitted", phaseLabel: "Job submitted on-chain", action: "none", awaitingTaskId: null, ...over };
 }
 
 describe("HistoryView — empty vs failed vs loaded", () => {

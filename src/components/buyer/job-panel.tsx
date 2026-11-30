@@ -40,6 +40,8 @@ function stageIndex(phase: BuyerPhase): number {
       return 1;
     case "awaiting_payment":
       return 2;
+    case "needs_approval":
+      return 3;
     case "processing":
       return 3;
     case "review_delivery":
@@ -58,7 +60,7 @@ function stageIndex(phase: BuyerPhase): number {
 function phaseTone(phase: BuyerPhase): "working" | "attention" | "done" | "failed" | "stopped" {
   if (phase === "completed") return "done";
   if (phase === "rejected" || phase === "failed" || phase === "rejected_intake" || phase === "expired") return "failed";
-  if (phase === "awaiting_payment" || phase === "review_delivery") return "attention";
+  if (phase === "awaiting_payment" || phase === "review_delivery" || phase === "needs_approval") return "attention";
   if (phase === "submitted" || phase === "reading") return "working";
   return "working";
 }
@@ -80,6 +82,7 @@ export function JobPanel({
   stepNote,
   stall,
   onApprovePayment,
+  onApproveRun,
   onReleaseEscrow,
   actionError,
   children,
@@ -93,6 +96,9 @@ export function JobPanel({
   /** The honest waiting view (elapsed, unusual-wait notice, expiry). */
   stall?: StallView | null;
   onApprovePayment: () => void;
+  /** Releases the parked paid run (POST /api/tasks/:id/action). Present only
+   *  when the run record resolved; absent keeps the honest contact line. */
+  onApproveRun?: () => void;
   onReleaseEscrow: () => void;
   actionError: TxErrorView | null;
   children?: React.ReactNode;
@@ -128,8 +134,16 @@ export function JobPanel({
         return { title: "The request was refused at intake", sub: provider?.statusDetail ?? "Nothing was priced and no funds can be committed. Adjust the request and create a new job." };
       case "awaiting_payment":
         return { title: `Waiting for your payment — ${priceUsdCents !== null ? formatUsdc(BigInt(priceUsdCents) * 10_000n) : "price below"}`, sub: "The provider priced the job on-chain. Funding the escrow releases the investigation." };
+      case "needs_approval":
+        return {
+          title: "The paid run is parked at the approval gate — one tap from you releases it",
+          sub:
+            view.awaitingTaskId !== null
+              ? `${provider?.statusDetail ?? "Your escrow is funded and safe."} Approving starts the paid investigation (ceiling ${priceUsdCents !== null ? formatUsdc(BigInt(priceUsdCents) * 10_000n) : "the escrow amount"} — covered by the escrow you already funded).`
+              : `${provider?.statusDetail ?? "Your escrow is funded and safe."} The run record could not be resolved — contact the operator.`,
+        };
       case "processing":
-        return { title: "Processing the investigation", sub: provider?.statusDetail ?? "Funded — the investigation is running." };
+        return { title: "Processing the investigation", sub: provider?.statusDetail ?? "Approved — the investigation is running." };
       case "review_delivery":
         return { title: "Report delivered — review, then release the escrow", sub: "Read the report below. Releasing is YOUR action: the escrow settles only when you accept on-chain." };
       case "completed":
@@ -201,6 +215,12 @@ export function JobPanel({
               <button type="button" onClick={onApprovePayment} disabled={busy !== null} className="btn-primary !min-h-9">
                 {busy === "fund" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
                 {priceUsdCents !== null ? `Approve payment — fund ${formatUsdc(BigInt(priceUsdCents) * 10_000n)} USDC escrow` : "Approve payment — fund the escrow"}
+              </button>
+            )}
+            {view.action === "approve" && onApproveRun && (
+              <button type="button" onClick={onApproveRun} disabled={busy !== null} className="btn-primary !min-h-9">
+                {busy === "approve-run" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
+                Approve paid run — release the investigation
               </button>
             )}
             {view.action === "review" && chainJob?.status === 2 && (

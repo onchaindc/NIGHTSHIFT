@@ -134,7 +134,8 @@ export type BuyerPhase =
   | "reading" /** provider saw the job and is validating the requirement */
   | "rejected_intake" /** requirement refused — nothing was priced, nothing to fund */
   | "awaiting_payment" /** provider priced the job; the buyer's payment releases it */
-  | "processing" /** funded; investigation opened (operator approval gate may apply) */
+  | "needs_approval" /** funded; the paid run is parked at the human approval gate — the BUYER releases it */
+  | "processing" /** approved; the investigation is running */
   | "review_delivery" /** deliverable submitted — the buyer reviews and releases the escrow */
   | "completed" /** settled on-chain; deliverable final */
   | "rejected" /** deliverable was rejected on-chain */
@@ -151,9 +152,10 @@ export function buyerPhaseOf(provider: AcpJobRecord | null): BuyerPhase {
       return "rejected_intake";
     case "accepted":
       return "awaiting_payment";
+    case "awaiting_approval":
+      return "needs_approval";
     case "funded":
     case "pre_flight":
-    case "awaiting_approval":
     case "executing":
       return "processing";
     case "delivered":
@@ -174,6 +176,7 @@ export const BUYER_PHASE_LABEL: Record<BuyerPhase, string> = {
   reading: "Provider reading the request",
   rejected_intake: "Request refused at intake",
   awaiting_payment: "Waiting for your payment",
+  needs_approval: "Paid run waiting for YOUR approval",
   processing: "Processing the investigation",
   review_delivery: "Report delivered — review & release",
   completed: "Completed & settled",
@@ -183,9 +186,10 @@ export const BUYER_PHASE_LABEL: Record<BuyerPhase, string> = {
 };
 
 /** What the buyer can DO at this phase — no dead ends. */
-export function buyerActionOf(phase: BuyerPhase, job: BuyerJobRecord | null): "fund" | "review" | "none" {
+export function buyerActionOf(phase: BuyerPhase, job: BuyerJobRecord | null): "fund" | "review" | "approve" | "none" {
   if (phase === "awaiting_payment") return "fund";
   if (phase === "review_delivery") return "review";
+  if (phase === "needs_approval") return "approve";
   return "none";
 }
 
@@ -196,12 +200,36 @@ export interface BuyerJobView {
   phase: BuyerPhase;
   phaseLabel: string;
   action: ReturnType<typeof buyerActionOf>;
+  /** The parked paid run waiting for the buyer's approval — set only at the
+   *  needs_approval phase. Null otherwise (and when the run cannot be
+   *  resolved from the investigation file, which the panel says honestly). */
+  awaitingTaskId: string | null;
 }
 
 export async function buildBuyerJobView(buyer: BuyerJobRecord): Promise<BuyerJobView> {
   const provider = await getAcpJob(buyer.key);
   const phase = buyerPhaseOf(provider);
-  return { buyer, provider, phase, phaseLabel: BUYER_PHASE_LABEL[phase], action: buyerActionOf(phase, buyer) };
+  // The parked paid run: the investigation file's intel-mode run still in
+  // awaiting_approval. Resolved here so the panel can act on the exact task.
+  let awaitingTaskId: string | null = null;
+  if (phase === "needs_approval" && provider?.investigationId) {
+    try {
+      const { getDeskInvestigation } = await import("@/lib/desk/store");
+      const inv = await getDeskInvestigation(provider.investigationId);
+      awaitingTaskId =
+        inv?.runs.find((r) => r.mode === "intel" && r.taskState === "awaiting_approval")?.taskId ?? null;
+    } catch {
+      awaitingTaskId = null;
+    }
+  }
+  return {
+    buyer,
+    provider,
+    phase,
+    phaseLabel: BUYER_PHASE_LABEL[phase],
+    action: buyerActionOf(phase, buyer),
+    awaitingTaskId,
+  };
 }
 
 /* ------------------------------------------------------------------ */

@@ -60,7 +60,7 @@ export async function runSectionAsync<T>(build: () => Promise<T>): Promise<Secti
 /* ------------------------------------------------------------------ */
 
 const TASK_RUNNING = new Set(["created", "planning", "executing", "verifying"]);
-const BUYER_OPEN = new Set(["submitted", "reading", "awaiting_payment", "processing", "review_delivery"]);
+const BUYER_OPEN = new Set(["submitted", "reading", "awaiting_payment", "needs_approval", "processing", "review_delivery"]);
 
 export interface OverviewInput {
   /** Caller-projected records. `null` means THE READ FAILED — never an empty store. */
@@ -355,9 +355,11 @@ export function buildWorkInProgress(input: OverviewInput, now: number): WorkRow[
       nextAction:
         v.action === "fund"
           ? "Review the provider price and fund the escrow"
-          : v.action === "review"
-            ? "Review the deliverable and release or reject"
-            : "",
+          : v.action === "approve"
+            ? "Approve the parked paid run — the buyer releases it"
+            : v.action === "review"
+              ? "Review the deliverable and release or reject"
+              : "",
       awaiting: v.action !== "none",
       updatedTs: tsOf(v.buyer.updatedAt) || tsOf(v.buyer.createdAt),
     });
