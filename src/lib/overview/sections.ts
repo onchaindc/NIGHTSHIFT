@@ -20,6 +20,7 @@
  */
 
 import { activityTitle } from "@/lib/terminal/activity";
+import { taskOwnedBy } from "@/lib/api/public";
 // money must come from the shared server-safe module: importing a value from
 // a "use client" module into server code yields an opaque reference that
 // throws when called during SSR (see src/lib/ui/format.ts).
@@ -109,6 +110,21 @@ export function ownRecords<T extends { owner?: string | null }>(
   if (address === null) return [];
   const want = address.toLowerCase();
   return records.filter((r) => (r.owner ?? "").toLowerCase() === want);
+}
+
+/**
+ * Task variant of ownRecords: ownership also follows the payer a terminal
+ * ask recorded. The generic ownRecords checks only the `owner` field, and
+ * terminal asks wrote the paying wallet as terminal.payerAddress long
+ * before they wrote an owner — so the snapshot counted the caller's own
+ * asks as not-theirs and left them out of the personal numbers.
+ */
+export function ownTasks(tasks: TaskRecord[] | null, operator: boolean, address: string | null): TaskRecord[] | null {
+  if (tasks === null) return null;
+  if (operator) return tasks;
+  if (address === null) return [];
+  const want = address.toLowerCase();
+  return tasks.filter((t) => taskOwnedBy(t, want));
 }
 
 /* ------------------------------------------------------------------ */

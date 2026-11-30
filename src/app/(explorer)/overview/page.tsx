@@ -24,6 +24,7 @@ import {
   buildWorkInProgress,
   buildWorkspaceSections,
   ownRecords,
+  ownTasks,
   runSection,
   runSectionAsync,
   type ActivityRow,
@@ -495,7 +496,10 @@ export default async function OverviewPage() {
     operator,
     address,
   );
-  const tasks = ownRecords(taskAll ? tasksForCaller(req, taskAll).tasks : null, operator, address);
+  // Tasks use the payer-aware variant: terminal asks recorded the paying
+  // wallet as terminal.payerAddress (and now as owner too), and the personal
+  // snapshot must count asks signed by THIS wallet as the caller's own.
+  const tasks = ownTasks(taskAll ? tasksForCaller(req, taskAll).tasks : null, operator, address);
 
   const buyerViewsResult = await runSectionAsync(async () => {
     if (!buyerRecords) return null;

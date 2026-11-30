@@ -54,6 +54,11 @@ function baseRecord(p: {
   ts: number;
   error: string | null;
   terminal?: TerminalRunInfo;
+  /** The wallet that paid (or tried to pay) for this ask. Written as the
+   *  record's owner so the ownership gates — which check task.owner — grant
+   *  the payer their own record. Terminal asks were the one write path that
+   *  never set owner, which walled every wallet out of its own asks. */
+  owner?: string;
 }): TaskRecord {
   return {
     id: p.id,
@@ -79,6 +84,7 @@ function baseRecord(p: {
     error: p.error,
     origin: { source: "web" },
     labels: ["terminal"],
+    ...(p.owner ? { owner: p.owner.toLowerCase() } : {}),
     ...(p.terminal ? { terminal: p.terminal } : {}),
   };
 }
@@ -118,7 +124,7 @@ export async function recordTerminalOutcome(
           amountUsdCents: cents,
         }),
       ];
-      const task = baseRecord({ id: `terminal-${outcome.signalHash}`, state: "completed", goal, ts, error: null });
+      const task = baseRecord({ id: `terminal-${outcome.signalHash}`, state: "completed", goal, ts, error: null, owner: payerAddress });
       task.events = events;
       task.spend = {
         limitUsdCents: cents,
@@ -211,7 +217,7 @@ export async function recordTerminalOutcome(
           : []),
       ev(ts, "step_failed", detail, { kind: outcome.kind }),
     ];
-    const task = baseRecord({ id: `terminal-attempt-${randomUUID()}`, state: "failed", goal, ts, error: `${heading}: ${detail}` });
+    const task = baseRecord({ id: `terminal-attempt-${randomUUID()}`, state: "failed", goal, ts, error: `${heading}: ${detail}`, owner: payerAddress });
     task.events = events;
     // A failed attempt still belongs to the wallet that signed it, so it can
     // appear in that wallet's history. No receipt or spend is claimed.
