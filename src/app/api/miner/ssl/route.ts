@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import tls from "node:tls";
 import { extractHost, jsonHeaders, param } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — SSL_VERIFICATION_CERT.
@@ -87,7 +88,7 @@ function readCert(host: string, port: number, timeoutMs = 10_000): Promise<{ cer
   });
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["domain", "host"]);
@@ -157,3 +158,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-ssl", minerId: 914007, intents: ["SSL_VERIFICATION_CERT"] }, handle);

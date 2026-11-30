@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchChartMeta } from "@/lib/yahoo";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — CRYPTO_PRICE_USD.
@@ -138,7 +139,7 @@ async function fetchBinanceUsPrice(symbol: string): Promise<number> {
   return v;
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
   const stated =
@@ -248,3 +249,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
   );
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-crypto", minerId: 914004, intents: ["CRYPTO_PRICE_USD"] }, handle);

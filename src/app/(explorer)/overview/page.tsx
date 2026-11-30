@@ -37,6 +37,7 @@ import {
   type WorkRow,
 } from "@/lib/overview/sections";
 import { listWatches } from "@/lib/watch/store";
+import { listMinerRuns } from "@/lib/miner-activity";
 import { WalletSignIn } from "@/components/wallet-sign-in";
 
 export const metadata: Metadata = {
@@ -471,13 +472,14 @@ export default async function OverviewPage() {
   // address, so those sources are genuinely absent (distinct from failed).
   // Watches are deployment-level monitors — read for every signed-in view,
   // labeled as workspace-wide in the pulse grid.
-  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll] = await Promise.all([
+  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll, minerRunsAll] = await Promise.all([
     readBounded(listDeskInvestigations(), STORE_DEADLINE_MS),
     readBounded(listInvestigations(), STORE_DEADLINE_MS),
     readBounded(listTasks(), STORE_DEADLINE_MS),
     address !== null ? readBounded(listBuyerJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
     address !== null ? readBounded(listCommerceJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
     readBounded(listWatches(), STORE_DEADLINE_MS),
+    readBounded(listMinerRuns(24), STORE_DEADLINE_MS),
   ]);
 
   // Caller projections preserve the failed/empty distinction: a failed read
@@ -530,6 +532,7 @@ export default async function OverviewPage() {
     buyerViews,
     commerceJobs: commerceAll,
     watches: watchesAll,
+    minerRuns: minerRunsAll,
     buyerScoped: address !== null,
     operator,
     signedIn,
@@ -540,6 +543,7 @@ export default async function OverviewPage() {
   if (assurance === null) failedNames.add("Assurance store");
   if (tasks === null) failedNames.add("Run store");
   if (watchesAll === null) failedNames.add("Watches store");
+  if (minerRunsAll === null) failedNames.add("Miner activity store");
   if (address !== null && buyerViews === null) failedNames.add("Buyer jobs store");
   if (address !== null && commerceAll === null) failedNames.add("Commerce store");
 
@@ -560,7 +564,7 @@ export default async function OverviewPage() {
 
   const workSourcesFailed =
     desk === null || tasks === null || assurance === null || (input.buyerScoped && buyerViews === null);
-  const recentSourcesFailed = workSourcesFailed || (input.buyerScoped && commerceAll === null);
+  const recentSourcesFailed = workSourcesFailed || (input.buyerScoped && commerceAll === null) || minerRunsAll === null;
 
   const nothingAtAll =
     signedIn &&

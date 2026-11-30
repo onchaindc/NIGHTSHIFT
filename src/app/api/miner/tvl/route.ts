@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cached, getText, jsonHeaders, param, roundNum } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — TVL_LOOKUP_GENERAL.
@@ -92,7 +93,7 @@ function resolveProtocol(name: string, list: LiteProtocol[]): LiteProtocol | nul
   );
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["protocol", "project"]);
@@ -172,3 +173,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     { headers: jsonHeaders(120, 900) },
   );
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-tvl", minerId: 914013, intents: ["TVL_LOOKUP_GENERAL"] }, handle);

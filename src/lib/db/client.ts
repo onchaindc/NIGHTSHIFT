@@ -371,6 +371,20 @@ export const MIGRATIONS: Array<{ version: number; name: string; statements: stri
        )`,
     ],
   },
+  {
+    version: 2,
+    name: "miner execution log",
+    statements: [
+      `create table if not exists ns_miner_runs (
+         id text primary key,
+         ts bigint not null,
+         slug text not null,
+         data jsonb not null
+       )`,
+      `create index if not exists ns_miner_runs_ts_idx on ns_miner_runs (ts desc)`,
+      `create index if not exists ns_miner_runs_slug_idx on ns_miner_runs (slug)`,
+    ],
+  },
 ];
 
 /**

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getJson, jsonHeaders, param } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — ACADEMIC_SEARCH_GENERAL.
@@ -141,7 +142,7 @@ async function europePmc(topic: string): Promise<Paper[]> {
   }));
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const topic = queryFrom(url);
   if (!topic) {
@@ -198,3 +199,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     { headers: jsonHeaders(600, 3600) },
   );
 }
+
+// Every execution is recorded in the miner activity log; the response the
+// network sees is unchanged whether recording succeeds or fails.
+export const GET = minerRoute({ slug: "nightshift-academic", minerId: 914012, intents: ["ACADEMIC_SEARCH_GENERAL"] }, handle);
