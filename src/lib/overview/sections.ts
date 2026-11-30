@@ -32,7 +32,6 @@ import type { BuyerJobView } from "@/lib/acp/buyer";
 import type { CommerceJob } from "@/lib/commerce/types";
 import type { WatchConfig } from "@/lib/watch/types";
 import { MINDS } from "@/lib/minds/registry";
-import type { MinerRunRecord } from "@/lib/miner-activity";
 import type { NetworkIntent, NetworkMiner, NetworkValidator } from "@/lib/explorer/network";
 
 export type SectionResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -71,8 +70,6 @@ export interface OverviewInput {
   commerceJobs: CommerceJob[] | null;
   /** Deployment-level monitors (operator-managed, no per-wallet owner). */
   watches: WatchConfig[] | null;
-  /** Miner executions served by this deployment (network traffic, never wallet-scoped). */
-  minerRuns: MinerRunRecord[] | null;
   buyerScoped: boolean;
   operator: boolean;
   signedIn: boolean;
@@ -456,23 +453,6 @@ export function buildRecentActivity(input: OverviewInput): ActivityRow[] {
           : `${w.sources.length} source${w.sources.length === 1 ? "" : "s"} configured · never checked yet`,
       ts,
       failed: false,
-    });
-  }
-
-  // Miner executions are deployment-level too: the network called OUR
-  // endpoints. They belong in the same recent feed as everything else the
-  // workspace did, with the verdict as the outcome line.
-  for (const r of input.minerRuns ?? []) {
-    const confidence =
-      typeof r.confidence === "number" ? ` · confidence ${r.confidence.toFixed(2)}` : "";
-    const question = r.question ? ` — “${r.question.slice(0, 90)}”` : "";
-    rows.push({
-      href: "/miners",
-      kindLabel: "Miner",
-      title: `${r.slug} · ${r.intent.replaceAll("_", " ")}`,
-      meta: `${r.verdict ?? "answered"}${confidence} · ${r.latencyMs}ms${question}`,
-      ts: r.ts,
-      failed: r.available === false,
     });
   }
 
