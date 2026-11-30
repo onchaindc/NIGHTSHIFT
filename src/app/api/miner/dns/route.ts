@@ -1,0 +1,162 @@
+import { NextRequest, NextResponse } from "next/server";
+import { extractHost, jsonHeaders, param } from "@/lib/minerx";
+
+/**
+ * Track 1 miner endpoint — DNS_RECORD_LOOKUP_GENERAL.
+ *
+ * "What are the MX records for gmail.com?" → answered by resolving against
+ * the system's recursive resolvers ourselves (node:dns, no third-party API).
+ * A, AAAA, MX, NS, TXT (and CNAME when the host has no A record) are all
+ * read live, with TTLs. A host with no record is "unresolvable" — the one
+ * case where the absence itself is the factual answer.
+ */
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+interface DnsAnswer {
+  available: boolean;
+  verdict: "ok" | "domain_not_identified" | "unresolvable" | "upstream_error";
+  domain: string | null;
+  a: string[];
+  aaaa: string[];
+  mx: { priority: number; exchange: string }[];
+  ns: string[];
+  txt: string[];
+  cname: string | null;
+  ttl_seconds: number | null;
+  record_types: string[];
+  ips: string[];
+  resolved_ips: string[];
+  source: string;
+  retrieved_at: string;
+  answer: string | null;
+  confidence: number;
+  reason: string;
+}
+
+function answer(partial: Partial<DnsAnswer> & Pick<DnsAnswer, "verdict" | "confidence" | "reason">): DnsAnswer {
+  return {
+    available: false,
+    domain: null,
+    a: [],
+    aaaa: [],
+    mx: [],
+    ns: [],
+    txt: [],
+    cname: null,
+    ttl_seconds: null,
+    record_types: [],
+    ips: [],
+    resolved_ips: [],
+    source: "system recursive resolvers via node:dns (A/AAAA/MX/NS/TXT/CNAME, read live)",
+    retrieved_at: new Date().toISOString(),
+    answer: null,
+    ...partial,
+  };
+}
+
+async function safe<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const url = new URL(req.url);
+  const query = param(url, ["query", "q"]);
+  const stated = param(url, ["domain", "host", "name"]);
+  const domain = (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(stated) ? stated.toLowerCase() : null) ?? extractHost(query);
+
+  if (!domain) {
+    return NextResponse.json(
+      answer({ verdict: "domain_not_identified", confidence: 0.01, reason: "No domain name in the question — nothing to resolve." }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
+
+  try {
+    const dns = (await import("node:dns")).promises;
+    const [aT, aaaaRaw, mxRaw, nsRaw, txtRaw, cnameT] = await Promise.all([
+      safe(dns.resolve4(domain, { ttl: true })),
+      safe(dns.resolve6(domain)),
+      safe(dns.resolveMx(domain)),
+      safe(dns.resolveNs(domain)),
+      safe(dns.resolveTxt(domain)),
+      safe(dns.resolveCname(domain)),
+    ]);
+
+    const a = (aT ?? []).map((r) => (typeof r === "string" ? r : r.address));
+    const ttl = (aT ?? []).find((r) => typeof r === "object" && typeof (r as { ttl?: number }).ttl === "number");
+    const aaaa: string[] = aaaaRaw ?? [];
+    const mx: { priority: number; exchange: string }[] = mxRaw ?? [];
+    const ns: string[] = nsRaw ?? [];
+    const txtJoined = (txtRaw ?? []).map((chunks) => chunks.join(""));
+    const cname = cnameT?.[0] ?? null;
+    const types = [
+      a.length ? "A" : null,
+      aaaa.length ? "AAAA" : null,
+      mx.length ? "MX" : null,
+      ns.length ? "NS" : null,
+      txtJoined.length ? "TXT" : null,
+      cname ? "CNAME" : null,
+    ].filter((x): x is string => !!x);
+
+    if (!types.length) {
+      return NextResponse.json(
+        answer({
+          available: true,
+          verdict: "unresolvable",
+          domain,
+          confidence: 0.85,
+          reason: `${domain} returned NXDOMAIN/no records for A, AAAA, MX, NS and TXT — it is not resolving right now.`,
+          answer: `${domain} does not currently resolve: no A, AAAA, MX, NS or TXT records were returned by the resolvers.`,
+        }),
+        { headers: jsonHeaders(30, 300) },
+      );
+    }
+
+    const ipAll = [...a, ...aaaa];
+    const parts: string[] = [];
+    if (a.length) parts.push(`A ${a.join(", ")}`);
+    if (aaaa.length) parts.push(`AAAA ${aaaa.join(", ")}`);
+    if (mx.length) parts.push(`MX ${mx.slice(0, 5).map((r) => `${r.priority} ${r.exchange}`).join(", ")}`);
+    if (ns.length) parts.push(`NS ${ns.slice(0, 5).join(", ")}`);
+    if (cname) parts.push(`CNAME ${cname}`);
+    if (txtJoined.length) parts.push(`TXT "${txtJoined[0].slice(0, 80)}"${txtJoined.length > 1 ? ` (+${txtJoined.length - 1} more)` : ""}`);
+
+    return NextResponse.json(
+      answer({
+        available: true,
+        verdict: "ok",
+        domain,
+        a,
+        aaaa,
+        mx: mx.slice(0, 12).map((r) => ({ priority: r.priority, exchange: r.exchange })),
+        ns,
+        txt: txtJoined.slice(0, 12),
+        cname,
+        ttl_seconds: ttl ? (ttl as { ttl: number }).ttl : null,
+        record_types: types,
+        ips: ipAll,
+        resolved_ips: ipAll,
+        confidence: 0.97,
+        reason: `Resolved live: ${types.join("/")} records present for ${domain}.`,
+        answer: `${domain} resolves with ${parts.join("; ")}.`,
+      }),
+      { headers: jsonHeaders(120, 900) },
+    );
+  } catch (err) {
+    return NextResponse.json(
+      answer({
+        verdict: "upstream_error",
+        domain,
+        confidence: 0,
+        reason: `Resolver failure (${err instanceof Error ? err.message : String(err)}); no answer is guessed.`,
+      }),
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}

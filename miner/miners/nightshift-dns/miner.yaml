@@ -1,0 +1,127 @@
+version: '1'
+kind: miner
+id: 914015
+slug: nightshift-dns
+protocol: generic
+name: Nightshift DNS Records (system resolvers)
+description: DNS records for any domain — A, AAAA, MX, NS, TXT and CNAME — resolved live through the system's
+  recursive resolvers with node:dns, no third-party API. The scored fields are the record arrays themselves
+  (a, aaaa, mx, ns, txt), plus ips/resolved_ips and the first record's ttl_seconds. A host with no records
+  is answered unresolvable — the one case where absence is the factual answer.
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/dns
+  external_path: /api/miner/dns
+  method: GET
+  description: 'DNS_RECORD_LOOKUP_GENERAL: DNS records of a domain, for example "What are the MX records
+    for gmail.com?". a, aaaa, mx, ns and txt hold the record arrays, ips/resolved_ips the flattened addresses,
+    cname any alias, and record_types the types present. verdict distinguishes ok, domain_not_identified,
+    unresolvable and upstream_error.'
+  intents:
+  - DNS_RECORD_LOOKUP_GENERAL
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. DNS_RECORD_LOOKUP_GENERAL: DNS
+          records of a domain, for example "What are the MX records for gmail.com?". a, aaaa, mx, ns and
+          txt hold the record arrays, ips/resolved_ips the flattened addresses, cname any alias, and record_types
+          the types present. verdict distinguishes ok, domain_not_identified, unresolvable and upstream_error.'
+      optional:
+      - name: domain
+        type: string
+        intents:
+        - '*'
+        description: Domain name, for example "gmail.com".
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - DNS_RECORD_LOOKUP_GENERAL
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True when at least one record type resolved.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | domain_not_identified | unresolvable | upstream_error
+      type:
+      - string
+      - 'null'
+    domain:
+      description: The resolved domain.
+      type:
+      - string
+      - 'null'
+    a:
+      type: array
+      description: 'SCORED FIELD: IPv4 addresses.'
+    aaaa:
+      type: array
+      description: IPv6 addresses.
+    mx:
+      type: array
+      description: Mail exchanges as priority + exchange.
+    ns:
+      type: array
+      description: Authoritative nameservers.
+    txt:
+      type: array
+      description: TXT records, chunks joined.
+    cname:
+      description: Canonical name alias, when present.
+      type:
+      - string
+      - 'null'
+    ttl_seconds:
+      description: TTL of the A record, when reported.
+      type:
+      - number
+      - 'null'
+    record_types:
+      type: array
+      description: Which record types are present.
+    ips:
+      type: array
+      description: All A + AAAA addresses flattened.
+    resolved_ips:
+      type: array
+      description: Same list as ips.
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 120
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30

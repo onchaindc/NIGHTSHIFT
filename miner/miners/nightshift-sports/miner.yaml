@@ -1,0 +1,161 @@
+version: '1'
+kind: miner
+id: 914009
+slug: nightshift-sports
+protocol: generic
+name: Nightshift Sports Scores (ESPN)
+description: Live and final scores for NFL, NBA, MLB, NHL, NCAA football and basketball, Premier League
+  and MLS, read live from ESPN's keyless public scoreboard API. The league is detected from the question,
+  a team name picks the game, and an optional date selects a day. Scores live in home_score/away_score
+  (score carries them as a string), the winner is named for finished games, and the status/clock is included
+  for live ones. Unknown teams are answered as not playing, never guessed.
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/sports
+  external_path: /api/miner/sports
+  method: GET
+  description: 'SPORTS_SCORE_GENERAL: current or final score of a game, for example "What is the NFL score
+    right now?" or "What is the score of the Lakers game?". GAME_RESULT_GENERAL: who won, for example
+    "Who won the NBA game last night?" — pass date (YYYYMMDD) for a specific day. The numbers are at home_score/away_score
+    (score is the away-home string), status carries the game clock/detail and winner/loser name the teams
+    for finished games. verdict distinguishes ok, league_not_identified, no_games, team_not_playing and
+    upstream_error.'
+  intents:
+  - SPORTS_SCORE_GENERAL
+  - GAME_RESULT_GENERAL
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. SPORTS_SCORE_GENERAL: current
+          or final score of a game, for example "What is the NFL score right now?" or "What is the score
+          of the Lakers game?". GAME_RESULT_GENERAL: who won, for example "Who won the NBA game last night?"
+          — pass date (YYYYMMDD) for a specific day. The numbers are at home_score/away_score (score is
+          the away-home string), status carries the game clock/detail and winner/loser name the teams
+          for finished games. verdict distinguishes ok, league_not_identified, no_games, team_not_playing
+          and upstream_error.'
+      optional:
+      - name: league
+        type: string
+        intents:
+        - '*'
+        description: League key, for example "nfl" (nfl, nba, mlb, nhl, ncaaf, ncaab, epl, mls).
+      - name: team
+        type: string
+        intents:
+        - '*'
+        description: Team name filter, for example "Chiefs".
+      - name: date
+        type: string
+        intents:
+        - '*'
+        description: Game date as YYYYMMDD or YYYY-MM-DD, for example "20261129".
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - SPORTS_SCORE_GENERAL
+  - GAME_RESULT_GENERAL
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True only when a game was found on the scoreboard.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | league_not_identified | no_games | team_not_playing | upstream_error
+      type:
+      - string
+      - 'null'
+    league:
+      description: League label, e.g. NFL.
+      type:
+      - string
+      - 'null'
+    home_team:
+      description: Home team display name.
+      type:
+      - string
+      - 'null'
+    away_team:
+      description: Away team display name.
+      type:
+      - string
+      - 'null'
+    home_score:
+      description: 'SCORED FIELD: home team''s score.'
+      type:
+      - number
+      - 'null'
+    away_score:
+      description: 'SCORED FIELD: away team''s score.'
+      type:
+      - number
+      - 'null'
+    score:
+      description: Score as an away-home string, e.g. "24-17".
+      type:
+      - string
+      - 'null'
+    status:
+      description: 'Game state: scheduled detail, live clock, or final.'
+      type:
+      - string
+      - 'null'
+    winner:
+      description: Winning team for finished games.
+      type:
+      - string
+      - 'null'
+    loser:
+      description: Losing team for finished games.
+      type:
+      - string
+      - 'null'
+    game_time:
+      description: Scheduled/observed game time, ISO 8601.
+      type:
+      - string
+      - 'null'
+    venue:
+      description: Venue name when reported.
+      type:
+      - string
+      - 'null'
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 15
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30

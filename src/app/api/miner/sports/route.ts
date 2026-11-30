@@ -1,0 +1,237 @@
+import { NextRequest, NextResponse } from "next/server";
+import { cached, getJson, jsonHeaders, param } from "@/lib/minerx";
+
+/**
+ * Track 1 miner endpoint — SPORTS_SCORE_GENERAL + GAME_RESULT_GENERAL.
+ *
+ * "What's the score of the Chiefs game?" / "who won the NBA game last night?"
+ * → ESPN's keyless public scoreboard API, read live at question time. League
+ * comes from the question (or an explicit `league` param); a team name picks
+ * the game; `date` (YYYYMMDD or YYYY-MM-DD) selects a day for game results.
+ * Live games report the current score and clock; finished games report the
+ * final score and winner. Unknown teams/leagues are "not identified", never
+ * guessed.
+ */
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+const LEAGUES: Record<string, { path: string; label: string; keywords: string[] }> = {
+  nfl: { path: "football/nfl", label: "NFL", keywords: ["nfl", "chiefs", "eagles", "cowboys", "patriots", "packers", "49ers", "raiders", "bills", "dolphins", "jets", "giants", "steelers", "ravens", "bengals", "browns", "broncos", "chargers", "rams", "seahawks", "49ers", "bears", "lions", "vikings", "falcons", "saints", "buccaneers", "panthers", "cardinals", "titans", "colts", "texans", "jaguars", "commanders", "football"] },
+  nba: { path: "basketball/nba", label: "NBA", keywords: ["nba", "lakers", "celtics", "warriors", "bulls", "knicks", "heat", "suns", "bucks", "nuggets", "mavericks", "clippers", "grizzlies", "cavaliers", "cavs", "raptors", "hawks", "hornets", "jazz", "kings", "spurs", "rockets", "trail blazers", "blazers", "pelicans", "pistons", "pacers", "magic", "wizards", "nets", "sixers", "76ers", "thunder", "timberwolves"] },
+  mlb: { path: "baseball/mlb", label: "MLB", keywords: ["mlb", "baseball", "yankees", "red sox", "dodgers", "mets", "cubs", "braves", "astros", "phillies", "orioles", "rangers", "guardians", "mariners", "rays", "blue jays", "twins", "padres", "brewers", "cardinals", "rockies", "marlins", "pirates", "reds", "royals", "tigers", "white sox", "athletics", "nationals"] },
+  nhl: { path: "hockey/nhl", label: "NHL", keywords: ["nhl", "hockey", "bruins", "rangers", "maple leafs", "leafs", "canadiens", "oilers", "flames", "penguins", "blackhawks", "red wings", "devils", "islanders", "sabres", "senators", "lightning", "panthers", "hurricanes", "capitals", "flyers", "stars", "avalanche", "wild", "jets", "kraken", "golden knights", "sharks", "ducks", "kings hockey", "predators", "blue jackets", "canucks", "utah hockey"] },
+  ncaaf: { path: "football/college-football", label: "NCAA Football", keywords: ["ncaaf", "college football", "ncaa football"] },
+  ncaab: { path: "basketball/mens-college-basketball", label: "NCAA Basketball", keywords: ["ncaab", "ncaa basketball", "college basketball", "march madness"] },
+  epl: { path: "soccer/eng.1", label: "Premier League", keywords: ["premier league", "epl", "arsenal", "chelsea", "liverpool", "manchester city", "manchester united", "man city", "man united", "tottenham", "spurs fc", "newcastle", "aston villa", "brighton", "everton", "fulham", "wolves", "west ham", "crystal palace", "brentford", "nottingham forest", "bournemouth", "leeds", "burnley", "sunderland"] },
+  mls: { path: "soccer/usa.1", label: "MLS", keywords: ["mls", "inter miami", "lafc", "la galaxy", "seattle sounders", "atlanta united", "austin fc", "columbus crew", "la fc"] },
+};
+
+interface EspnCompetitor { homeAway?: string; team?: { displayName?: string; abbreviation?: string }; score?: string }
+interface EspnEvent {
+  date?: string;
+  name?: string;
+  shortName?: string;
+  competitions?: {
+    competitors?: EspnCompetitor[];
+    status?: { type?: { state?: string; detail?: string; shortDetail?: string } };
+    displayClock?: string;
+    venue?: { fullName?: string };
+  }[];
+}
+
+interface SportsAnswer {
+  available: boolean;
+  verdict: "ok" | "league_not_identified" | "no_games" | "team_not_playing" | "upstream_error";
+  intent_hint: "SPORTS_SCORE_GENERAL" | "GAME_RESULT_GENERAL";
+  league: string | null;
+  date: string | null;
+  home_team: string | null;
+  away_team: string | null;
+  home_score: number | null;
+  away_score: number | null;
+  score: string | null;
+  status: string | null;
+  winner: string | null;
+  loser: string | null;
+  game_time: string | null;
+  venue: string | null;
+  source: string;
+  retrieved_at: string;
+  answer: string | null;
+  confidence: number;
+  reason: string;
+}
+
+function answer(partial: Partial<SportsAnswer> & Pick<SportsAnswer, "verdict" | "confidence" | "reason">): SportsAnswer {
+  return {
+    available: false,
+    intent_hint: "SPORTS_SCORE_GENERAL",
+    league: null,
+    date: null,
+    home_team: null,
+    away_team: null,
+    home_score: null,
+    away_score: null,
+    score: null,
+    status: null,
+    winner: null,
+    loser: null,
+    game_time: null,
+    venue: null,
+    source: "ESPN public scoreboard API (site.api.espn.com, keyless)",
+    retrieved_at: new Date().toISOString(),
+    answer: null,
+    ...partial,
+  };
+}
+
+function detectLeague(query: string, stated: string): { key: string; label: string } | null {
+  if (stated) {
+    const k = Object.keys(LEAGUES).find((k) => k === stated.toLowerCase() || LEAGUES[k].label.toLowerCase() === stated.toLowerCase());
+    if (k) return { key: k, label: LEAGUES[k].label };
+  }
+  const lower = query.toLowerCase();
+  // League names first, then team keywords.
+  for (const [key, def] of Object.entries(LEAGUES)) {
+    if (def.keywords.slice(0, 2).some((kw) => lower.includes(kw))) return { key, label: def.label };
+  }
+  for (const [key, def] of Object.entries(LEAGUES)) {
+    if (def.keywords.some((kw) => lower.includes(kw))) return { key, label: def.label };
+  }
+  return null;
+}
+
+function normalizeDate(d: string): string | null {
+  const m = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(d.trim());
+  return m ? `${m[1]}${m[2]}${m[3]}` : null;
+}
+
+async function scoreboard(path: string, date: string | null): Promise<EspnEvent[]> {
+  return cached(`espn:${path}:${date ?? "now"}`, 30_000, async () => {
+    const qs = date ? `?dates=${date}` : "";
+    const body = await getJson<{ events?: EspnEvent[] }>(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard${qs}`);
+    return body.events ?? [];
+  });
+}
+
+function readGame(ev: EspnEvent): { home: string; away: string; homeScore: number | null; awayScore: number | null; state: string; detail: string; clock: string | null; venue: string | null; date: string | null } | null {
+  const comp = ev.competitions?.[0];
+  const comps = comp?.competitors ?? [];
+  const home = comps.find((c) => c.homeAway === "home") ?? comps[1];
+  const away = comps.find((c) => c.homeAway === "away") ?? comps[0];
+  if (!home?.team?.displayName || !away?.team?.displayName) return null;
+  const num = (s?: string) => (s !== undefined && s !== null && s !== "" && Number.isFinite(Number(s)) ? Number(s) : null);
+  return {
+    home: home.team.displayName,
+    away: away.team.displayName,
+    homeScore: num(home.score),
+    awayScore: num(away.score),
+    state: comp?.status?.type?.state ?? "unknown",
+    detail: comp?.status?.type?.shortDetail ?? comp?.status?.type?.detail ?? "",
+    clock: comp?.displayClock ?? null,
+    venue: comp?.venue?.fullName ?? null,
+    date: ev.date ?? null,
+  };
+}
+
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const url = new URL(req.url);
+  const query = param(url, ["query", "q"]);
+  const statedLeague = param(url, ["league"]);
+  const statedDate = param(url, ["date", "game_date"]);
+  const statedTeam = param(url, ["team"]);
+  const lower = query.toLowerCase();
+  const wantsResult = /\b(who won|final score|result of|did .* win|what was the score)\b/.test(lower) || !!statedDate;
+  const date = statedDate ? normalizeDate(statedDate) : null;
+
+  const league = detectLeague(query, statedLeague);
+  if (!league) {
+    return NextResponse.json(
+      answer({ verdict: "league_not_identified", confidence: 0.01, reason: "No recognizable sport/league (NFL, NBA, MLB, NHL, NCAAF, NCAAB, Premier League, MLS) in the question — no score is guessed." }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
+
+  let events: EspnEvent[];
+  try {
+    events = await scoreboard(LEAGUES[league.key].path, date);
+  } catch (err) {
+    return NextResponse.json(
+      answer({ verdict: "upstream_error", league: league.label, date, confidence: 0, reason: `Scoreboard read failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed.` }),
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (!events.length) {
+    return NextResponse.json(
+      answer({ verdict: "no_games", league: league.label, date, confidence: 0.7, reason: `No ${league.label} games scheduled${date ? ` on ${date}` : " right now"}.` }),
+      { headers: jsonHeaders(120, 1800) },
+    );
+  }
+
+  const teamNeedle = (statedTeam || "").toLowerCase() || null;
+  const teamFromQuery = teamNeedle ?? ([" chiefs"," eagles"," lakers"," yankees"," arsenal"," liverpool"].some((t) => lower.includes(t.trim())) ? lower : null);
+  const parsed = events.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
+  const matchTeam = (g: NonNullable<ReturnType<typeof readGame>>) =>
+    teamNeedle
+      ? g.home.toLowerCase().includes(teamNeedle) || g.away.toLowerCase().includes(teamNeedle)
+      : false;
+  let game = teamNeedle ? parsed.find(matchTeam) : undefined;
+  if (!game && !teamNeedle) {
+    // Prefer a live game; else a finished one (results); else the next scheduled.
+    game = parsed.find((g) => g.state === "in") ?? parsed.find((g) => g.state === "post") ?? parsed[0];
+  }
+  if (!game) {
+    // Date-based or league-known but team missing.
+    if (teamNeedle || teamFromQuery) {
+      return NextResponse.json(
+        answer({ verdict: "team_not_playing", league: league.label, date, confidence: 0.6, reason: `No ${league.label} game matches that team${date ? ` on ${date}` : " today"} — they may not be playing.` }),
+        { headers: jsonHeaders(120, 1800) },
+      );
+    }
+    game = parsed[0];
+  }
+
+  const live = game.state === "in";
+  const finished = game.state === "post";
+  const scheduled = game.state === "pre";
+  const scoreStr = game.homeScore !== null && game.awayScore !== null ? `${game.awayScore}-${game.homeScore}` : null;
+  const winner =
+    finished && game.homeScore !== null && game.awayScore !== null && game.homeScore !== game.awayScore
+      ? game.homeScore > game.awayScore
+        ? game.home
+        : game.away
+      : null;
+  const loser = winner ? (winner === game.home ? game.away : game.home) : null;
+  const statusText = scheduled ? `scheduled ${game.detail || game.date || ""}`.trim() : game.detail || game.state;
+
+  let ans: string;
+  if (scheduled) ans = `${game.away} @ ${game.home} — ${league.label} game scheduled for ${game.date?.slice(0, 16).replace("T", " ") ?? game.detail}.`;
+  else if (live) ans = `${league.label} live: ${game.away} ${game.awayScore} – ${game.homeScore} ${game.home} (${game.detail}${game.clock ? `, ${game.clock}` : ""}).`;
+  else if (finished && winner) ans = `Final: ${winner} defeated ${loser}, ${game.awayScore}–${game.homeScore}${game.away === winner ? ` (${game.away} away)` : ""} — ${league.label}.`;
+  else ans = `${game.away} ${game.awayScore ?? "?"} – ${game.homeScore ?? "?"} ${game.home} (${statusText}) — ${league.label}.`;
+
+  return NextResponse.json(
+    answer({
+      available: true,
+      verdict: "ok",
+      intent_hint: wantsResult ? "GAME_RESULT_GENERAL" : "SPORTS_SCORE_GENERAL",
+      league: league.label,
+      date,
+      home_team: game.home,
+      away_team: game.away,
+      home_score: game.homeScore,
+      away_score: game.awayScore,
+      score: scoreStr,
+      status: statusText,
+      winner,
+      loser,
+      game_time: game.date,
+      venue: game.venue,
+      confidence: finished || live ? 0.96 : 0.8,
+      reason: `Read live from ESPN scoreboard for ${league.label}${date ? ` on ${date}` : ""}${teamNeedle ? `, team filter "${teamNeedle}"` : ""}.`,
+      answer: ans,
+    }),
+    { headers: jsonHeaders(15, 120) },
+  );
+}

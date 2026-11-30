@@ -1,0 +1,132 @@
+version: '1'
+kind: miner
+id: 914011
+slug: nightshift-grammar
+protocol: generic
+name: Nightshift Grammar & Spell Check (LanguageTool)
+description: 'Grammar and spelling correction from LanguageTool''s public API — a real rule-based engine,
+  not an LLM guess: every issue carries its rule category, a human message and concrete replacement(s),
+  and corrected_text applies each non-overlapping first suggestion. The scored fields are has_errors (boolean)
+  and error_count (number), with the full issues array beside them. Supports 30+ languages.'
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/grammar
+  external_path: /api/miner/grammar
+  method: GET
+  description: 'GRAMMAR_SPELL_CHECK_GENERAL: check a sentence for grammar and spelling errors, for example
+    "Check this sentence: I has went to the store.". has_errors is the scored boolean, error_count/issue_count/issues_found
+    the scored number, corrected_text the corrected sentence, and issues[] lists every rule hit with message
+    and suggestion. verdict distinguishes ok, text_not_provided and upstream_error.'
+  intents:
+  - GRAMMAR_SPELL_CHECK_GENERAL
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. GRAMMAR_SPELL_CHECK_GENERAL:
+          check a sentence for grammar and spelling errors, for example "Check this sentence: I has went
+          to the store.". has_errors is the scored boolean, error_count/issue_count/issues_found the scored
+          number, corrected_text the corrected sentence, and issues[] lists every rule hit with message
+          and suggestion. verdict distinguishes ok, text_not_provided and upstream_error.'
+      optional:
+      - name: text
+        type: string
+        intents:
+        - '*'
+        description: The sentence to check.
+      - name: language
+        type: string
+        intents:
+        - '*'
+        description: BCP-47 code, for example "en-US" (default en-US).
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - GRAMMAR_SPELL_CHECK_GENERAL
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True only when the engine returned a verdict.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: ok | text_not_provided | upstream_error
+      type:
+      - string
+      - 'null'
+    language:
+      description: Language code used for the check.
+      type:
+      - string
+      - 'null'
+    has_errors:
+      description: 'SCORED FIELD: true when at least one rule fired.'
+      type:
+      - boolean
+      - 'null'
+    error_count:
+      description: 'SCORED FIELD: number of issues found.'
+      type:
+      - number
+      - 'null'
+    issue_count:
+      description: Same value as error_count.
+      type:
+      - number
+      - 'null'
+    issues_found:
+      description: Same value as error_count.
+      type:
+      - number
+      - 'null'
+    spelling_error_count:
+      description: Issues in the TYPOS category.
+      type:
+      - number
+      - 'null'
+    corrected_text:
+      description: Text with each non-overlapping first suggestion applied.
+      type:
+      - string
+      - 'null'
+    issues:
+      type: array
+      description: 'Every issue: offset, length, original, message, suggestion, rule_id, category.'
+    answer:
+      description: One-sentence natural-language summary.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 2000 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 2000
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 300
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
