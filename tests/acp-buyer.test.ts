@@ -122,7 +122,7 @@ describe("buyer phases map from the provider's real lifecycle", () => {
     expect(buyerPhaseOf(providerRecord("rejected_intake"))).toBe("rejected_intake");
     expect(buyerPhaseOf(providerRecord("accepted", { priceUsdCents: 200 }))).toBe("awaiting_payment");
     expect(buyerPhaseOf(providerRecord("funded"))).toBe("processing");
-    expect(buyerPhaseOf(providerRecord("awaiting_approval"))).toBe("processing");
+    expect(buyerPhaseOf(providerRecord("awaiting_approval"))).toBe("needs_approval");
     expect(buyerPhaseOf(providerRecord("executing"))).toBe("processing");
     expect(buyerPhaseOf(providerRecord("delivered"))).toBe("review_delivery");
     expect(buyerPhaseOf(providerRecord("completed"))).toBe("completed");
@@ -132,14 +132,15 @@ describe("buyer phases map from the provider's real lifecycle", () => {
   });
 
   it("every phase has a buyer-facing label", () => {
-    for (const phase of ["submitted", "reading", "rejected_intake", "awaiting_payment", "processing", "review_delivery", "completed", "rejected", "expired", "failed"] as const) {
+    for (const phase of ["submitted", "reading", "rejected_intake", "awaiting_payment", "needs_approval", "processing", "review_delivery", "completed", "rejected", "expired", "failed"] as const) {
       expect(BUYER_PHASE_LABEL[phase].length).toBeGreaterThan(3);
     }
   });
 
-  it("actions follow the money: nothing to fund before a price, nothing to release before delivery", () => {
+  it("actions follow the money: nothing to fund before a price, nothing to release before delivery, the buyer approves their own parked run", () => {
     expect(buyerActionOf("submitted", null)).toBe("none"); // waiting for the provider's price — funding early would fail
     expect(buyerActionOf("awaiting_payment", null)).toBe("fund");
+    expect(buyerActionOf("needs_approval", null)).toBe("approve");
     expect(buyerActionOf("review_delivery", null)).toBe("review");
     expect(buyerActionOf("completed", null)).toBe("none");
     expect(buyerActionOf("rejected_intake", null)).toBe("none");

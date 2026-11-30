@@ -459,6 +459,40 @@ export function BuyerDesk() {
     }
   }
 
+  /** Releases the parked paid run — the buyer's own human-approval action.
+   *  A plain API call, NO signature: the wallet session IS the authority
+   *  (the server checks the caller is the job's buyer). Nothing to sign. */
+  async function approveRun() {
+    if (!active?.awaitingTaskId) return;
+    setBusy("approve-run");
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/tasks/${active.awaitingTaskId}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "approve" }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? `status ${res.status}`);
+      }
+      await loadJobs();
+    } catch (err) {
+      setActionError({
+        code: "unknown",
+        title: "The paid run could not be approved",
+        explanation: err instanceof Error ? err.message : "The approval request failed.",
+        actions: [
+          "Check you are signed in with the wallet that funded this job",
+          "Retry in a moment — the desk keeps polling",
+        ],
+        technical: null,
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function openJob(key: string) {
     setActiveKey(key);
     setActionError(null);
@@ -657,6 +691,7 @@ export function BuyerDesk() {
             stall={stall}
             actionError={actionError}
             onApprovePayment={() => void approvePayment()}
+            onApproveRun={active.awaitingTaskId ? () => void approveRun() : undefined}
             onReleaseEscrow={() => void releaseEscrow()}
           >
             {room.length > 0 && (
