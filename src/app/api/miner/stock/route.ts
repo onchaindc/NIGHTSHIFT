@@ -154,6 +154,24 @@ async function fetchStooqClose(symbol: string): Promise<{ close: number; when: s
   return { close, when };
 }
 
+/** Nasdaq's public quote API — the third read when both Yahoo and Stooq fail.
+ *  Serves NYSE listings too (assetclass=stocks covers the consolidated tape). */
+async function fetchNasdaqQuote(symbol: string): Promise<{ last: number; when: string | null }> {
+  const res = await fetch(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info?assetclass=stocks`, {
+    headers: { "User-Agent": UA, Accept: "application/json" },
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Nasdaq HTTP ${res.status}`);
+  const body = (await res.json()) as {
+    data?: { primaryData?: { lastSalePrice?: string; lastTradeTimestamp?: string } } | null;
+  };
+  const raw = body.data?.primaryData?.lastSalePrice ?? "";
+  const last = Number(String(raw).replace(/[$,]/g, ""));
+  if (!Number.isFinite(last) || last <= 0) throw new Error("Nasdaq returned no last sale price");
+  return { last, when: body.data?.primaryData?.lastTradeTimestamp ?? null };
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
@@ -174,42 +192,57 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   let meta: Record<string, unknown> | null = null;
   let stooq: { close: number; when: string | null } | null = null;
+  let nasdaq: { last: number; when: string | null } | null = null;
   let yahooErr = "unknown";
   try {
     meta = await fetchChartMeta(symbol);
   } catch (err) {
     yahooErr = err instanceof Error ? err.message : String(err);
+    let stooqErr = "not attempted";
     try {
       stooq = await fetchStooqClose(symbol);
     } catch (err2) {
-      const stooqErr = err2 instanceof Error ? err2.message : String(err2);
+      stooqErr = err2 instanceof Error ? err2.message : String(err2);
+    }
+    let nasdaqErr = "not attempted";
+    if (!stooq) {
+      try {
+        nasdaq = await fetchNasdaqQuote(symbol);
+      } catch (err3) {
+        nasdaqErr = err3 instanceof Error ? err3.message : String(err3);
+      }
+    }
+    if (!stooq && !nasdaq) {
       return NextResponse.json(
         answer({
-          verdict: yahooErr.includes("HTTP 404") && stooqErr.includes("HTTP 404")
+          verdict: yahooErr.includes("HTTP 404") && stooqErr.includes("HTTP 404") && nasdaqErr.includes("HTTP 404")
             ? "not_found_on_yahoo"
             : "upstream_error",
           symbol,
           confidence: 0,
-          reason: `Both quote reads failed (Yahoo: ${yahooErr}; Stooq: ${stooqErr}); no answer is guessed from a failed read.`,
+          reason: `All quote reads failed (Yahoo: ${yahooErr}; Stooq: ${stooqErr}; Nasdaq: ${nasdaqErr}); no answer is guessed from a failed read.`,
         }),
         { status: 200, headers: { "Cache-Control": "no-store" } },
       );
     }
+    const price = stooq ? stooq.close : nasdaq!.last;
+    const via = stooq ? "Stooq's consolidated quote" : "Nasdaq's public quote API";
     return NextResponse.json(
       answer({
         available: true,
         verdict: "quoted",
         symbol,
-        price_usd: stooq.close,
-        price: stooq.close,
-        regular_market_price: stooq.close,
-        last_price: stooq.close,
-        current_price: stooq.close,
+        price_usd: price,
+        price,
+        regular_market_price: price,
+        last_price: price,
+        current_price: price,
         currency: "USD",
-        exchange: "Stooq consolidated US quote",
-        market_time: stooq.when,
-        confidence: 0.94,
-        reason: `${symbol} last price $${stooq.close} USD read live from Stooq's consolidated quote (Yahoo unavailable).`,
+        exchange: stooq ? "Stooq consolidated US quote" : "Nasdaq consolidated tape",
+        market_time: stooq ? stooq.when : nasdaq!.when,
+        confidence: stooq ? 0.94 : 0.93,
+        source: stooq ? "Stooq consolidated quote (stooq.com)" : "Nasdaq public quote API (api.nasdaq.com)",
+        reason: `${symbol} last price $${price} USD read live from ${via} (Yahoo unavailable).`,
       }),
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );
