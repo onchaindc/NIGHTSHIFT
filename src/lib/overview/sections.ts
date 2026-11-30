@@ -30,6 +30,8 @@ import type { Investigation } from "@/lib/assurance/types";
 import type { TaskRecord } from "@/lib/engine/types";
 import type { BuyerJobView } from "@/lib/acp/buyer";
 import type { CommerceJob } from "@/lib/commerce/types";
+import type { WatchConfig } from "@/lib/watch/types";
+import { MINDS } from "@/lib/minds/registry";
 import type { NetworkIntent, NetworkMiner, NetworkValidator } from "@/lib/explorer/network";
 
 export type SectionResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -66,6 +68,8 @@ export interface OverviewInput {
   tasks: TaskRecord[] | null;
   buyerViews: BuyerJobView[] | null;
   commerceJobs: CommerceJob[] | null;
+  /** Deployment-level monitors (operator-managed, no per-wallet owner). */
+  watches: WatchConfig[] | null;
   buyerScoped: boolean;
   operator: boolean;
   signedIn: boolean;
@@ -79,6 +83,9 @@ const tsOf = (iso: string | number | null | undefined): number => {
   }
   return 0;
 };
+
+const timeOf = (ts: number) =>
+  ts > 0 ? new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
 /**
  * The personal dashboard counts ONLY the caller's own records.
@@ -428,8 +435,228 @@ export function buildRecentActivity(input: OverviewInput): ActivityRow[] {
       failed: j.status !== "fulfilled",
     });
   }
+  // Watches are deployment-level monitors; a configured or re-checked watch
+  // is a real workspace event even though it is not a per-wallet record.
+  for (const w of input.watches ?? []) {
+    const lastSummary = Object.values(w.fingerprints ?? {}).find((f) => f.summary)?.summary;
+    const checked = w.lastCheckedAt ?? 0;
+    const ts = Math.max(w.updatedAt || 0, w.createdAt || 0, checked);
+    rows.push({
+      href: "/console",
+      kindLabel: "Watch",
+      title: `${w.name} · ${w.protocol}`,
+      meta:
+        checked > 0
+          ? lastSummary
+            ? `Last check ${timeOf(checked)} · latest change: ${lastSummary}`
+            : `Last check ${timeOf(checked)} · no change recorded`
+          : `${w.sources.length} source${w.sources.length === 1 ? "" : "s"} configured · never checked yet`,
+      ts,
+      failed: false,
+    });
+  }
 
   return rows.sort((a, b) => b.ts - a.ts).slice(0, 12);
+}
+
+/* ------------------------------------------------------------------ */
+/* C2. Workspace sections — every domain, one grid                     */
+/* ------------------------------------------------------------------ */
+
+export interface PulseCount {
+  label: string;
+  /** null renders an honest dash: the domain has no such counter. */
+  count: number;
+}
+
+export interface SectionPulse {
+  href: string;
+  label: string;
+  description: string;
+  counts: PulseCount[];
+  /** Title of the most recent record in the domain, when one exists. */
+  latestLabel: string | null;
+  latestTs: number;
+  /** True when the source read FAILED (render unavailable, risk tone). */
+  failed: boolean;
+  /** True when the domain exists only for wallet sessions (operator sees the
+   *  honest "wallet-scoped" note rather than a zero). */
+  walletScoped: boolean;
+}
+
+const TASK_JOB_LABEL: Record<NonNullable<TaskRecord["jobType"]>, string> = {
+  goal: "Run",
+  protocol_watch: "Watch check",
+  terminal_request: "Terminal ask",
+  mind_investigation: "Mind investigation",
+  index_desk: "Index desk",
+  capability_run: "Capability run",
+};
+
+/**
+ * One pulse per workspace domain — the Overview used to surface only the
+ * Deal Desk / Assurance / run family, which made the watches, terminal asks,
+ * mind investigations, index-desk work and the minds catalogue invisible on
+ * the page that claims to be the operational picture. Every domain here is
+ * built from the SAME stores the section pages read; nothing is estimated.
+ * A failed read marks its pulse failed alone; a wallet-scoped domain says so
+ * for the operator identity instead of rendering a fake zero.
+ */
+export function buildWorkspaceSections(input: OverviewInput): SectionPulse[] {
+  const tasks = input.tasks ?? [];
+  const byJob = (jt: TaskRecord["jobType"]) => tasks.filter((t) => (t.jobType ?? "goal") === jt);
+  const latestOf = (rows: Array<{ title: string; ts: number }>): { label: string | null; ts: number } => {
+    const top = rows.sort((a, b) => b.ts - a.ts)[0];
+    return { label: top?.title ?? null, ts: top?.ts ?? 0 };
+  };
+  const taskTitle = (t: TaskRecord) => (t.goal ? activityTitle(t) : `${TASK_JOB_LABEL[t.jobType ?? "goal"]} ${t.id.slice(0, 8)}`);
+
+  // Runs family.
+  const running = tasks.filter((t) => TASK_RUNNING.has(t.state));
+  const awaiting = tasks.filter((t) => t.state === "awaiting_approval");
+  const runLatest = latestOf(tasks.filter((t) => TASK_RUNNING.has(t.state) || t.state === "completed").map((t) => ({ title: taskTitle(t), ts: tsOf(t.updatedAt) || tsOf(t.createdAt) })));
+
+  // Desk + assurance.
+  const desk = input.desk ?? [];
+  const assurance = input.assurance ?? [];
+  const deskLatest = latestOf(desk.map((d) => ({ title: `${d.reference} · ${deskSubjectLine(d)}`, ts: tsOf(d.updatedAt) || tsOf(d.createdAt) })));
+  const assuranceLatest = latestOf(assurance.map((a) => ({ title: `${a.reference} · ${a.counterparty?.legalName || "counterparty not recorded"}`, ts: tsOf(a.updatedAt) || tsOf(a.createdAt) })));
+
+  // Buyer + commerce (wallet-scoped).
+  const buyerViews = input.buyerScoped ? input.buyerViews ?? [] : null;
+  const commerce = input.buyerScoped ? input.commerceJobs ?? [] : null;
+  const buyerLatest = buyerViews
+    ? latestOf(buyerViews.map((v) => ({ title: `${v.buyer.offering} · ${v.buyer.key}`, ts: tsOf(v.buyer.updatedAt) || tsOf(v.buyer.createdAt) })))
+    : { label: null, ts: 0 };
+  const commerceLatest = commerce
+    ? latestOf(commerce.map((j) => ({ title: `${j.offeringId} · ${j.section.replaceAll("_", " ")}`, ts: tsOf(j.updatedAt) || tsOf(j.createdAt) })))
+    : { label: null, ts: 0 };
+
+  // Watches (deployment-level), terminal asks, mind investigations, minds catalogue.
+  const watches = input.watches ?? [];
+  const watchLatest = latestOf(watches.map((w) => ({ title: `${w.name} · ${w.protocol}`, ts: Math.max(w.updatedAt || 0, w.createdAt || 0) })));
+  const terminalAsks = byJob("terminal_request");
+  const terminalLatest = latestOf(terminalAsks.map((t) => ({ title: taskTitle(t), ts: tsOf(t.updatedAt) || tsOf(t.createdAt) })));
+  const mindInvestigations = byJob("mind_investigation");
+  const mindRunLatest = latestOf(mindInvestigations.map((t) => ({ title: taskTitle(t), ts: tsOf(t.updatedAt) || tsOf(t.createdAt) })));
+  const indexDesk = byJob("index_desk");
+  const indexLatest = latestOf(indexDesk.map((t) => ({ title: taskTitle(t), ts: tsOf(t.updatedAt) || tsOf(t.createdAt) })));
+  const mindsAvailable = MINDS.filter((m) => m.status === "available").length;
+
+  return [
+    {
+      href: "/activity",
+      label: "Runs",
+      description: "Engine runs: goals planned, executed and verified with recorded spend.",
+      counts: [
+        { label: "executing", count: running.length },
+        { label: "awaiting approval", count: awaiting.length },
+        { label: "completed", count: tasks.filter((t) => t.state === "completed").length },
+      ],
+      latestLabel: runLatest.label,
+      latestTs: runLatest.ts,
+      failed: input.tasks === null,
+      walletScoped: false,
+    },
+    {
+      href: "/desk",
+      label: "Deal Desk",
+      description: "Specialised investigations with guided forms and evidence reports.",
+      counts: [
+        { label: "investigating", count: desk.filter((d) => d.status === "collecting").length },
+        { label: "reported", count: desk.filter((d) => d.status === "reported").length },
+      ],
+      latestLabel: deskLatest.label,
+      latestTs: deskLatest.ts,
+      failed: input.desk === null,
+      walletScoped: false,
+    },
+    {
+      href: "/assurance",
+      label: "Assurance",
+      description: "Settlement-grade transaction files with recorded decisions.",
+      counts: [
+        { label: "verifying", count: assurance.filter((a) => a.status === "collecting").length },
+        { label: "decided", count: assurance.filter((a) => a.decision !== null).length },
+        { label: "hold/escalate", count: assurance.filter((a) => a.decision?.outcome === "HOLD" || a.decision?.outcome === "ESCALATE").length },
+      ],
+      latestLabel: assuranceLatest.label,
+      latestTs: assuranceLatest.ts,
+      failed: input.assurance === null,
+      walletScoped: false,
+    },
+    {
+      href: "/terminal",
+      label: "Terminal",
+      description: "Guided and raw asks straight into the engine, recorded like every run.",
+      counts: [{ label: "asks recorded", count: terminalAsks.length }],
+      latestLabel: terminalLatest.label,
+      latestTs: terminalLatest.ts,
+      failed: input.tasks === null,
+      walletScoped: false,
+    },
+    {
+      href: "/buyer",
+      label: "Buyer jobs",
+      description: "Agent-commerce jobs: fund the escrow, review the delivery, release or reject.",
+      counts: [
+        { label: "open", count: buyerViews ? buyerViews.filter((v) => BUYER_OPEN.has(v.phase)).length : 0 },
+        { label: "completed", count: buyerViews ? buyerViews.filter((v) => v.phase === "completed").length : 0 },
+      ],
+      latestLabel: buyerLatest.label,
+      latestTs: buyerLatest.ts,
+      failed: input.buyerScoped && input.buyerViews === null,
+      walletScoped: !input.buyerScoped,
+    },
+    {
+      href: "/buyer",
+      label: "Commerce",
+      description: "The intro rail's recorded receipts — priced, never charged.",
+      counts: [{ label: "receipts", count: commerce ? commerce.length : 0 }],
+      latestLabel: commerceLatest.label,
+      latestTs: commerceLatest.ts,
+      failed: input.buyerScoped && input.commerceJobs === null,
+      walletScoped: !input.buyerScoped,
+    },
+    {
+      href: "/console",
+      label: "Watches",
+      description: "Deployment monitors that poll protocol sources and report changes.",
+      counts: [
+        { label: "configured", count: watches.length },
+        { label: "sources", count: watches.reduce((n, w) => n + w.sources.length, 0) },
+        { label: "checked", count: watches.filter((w) => w.lastCheckedAt !== null).length },
+      ],
+      latestLabel: watchLatest.label,
+      latestTs: watchLatest.ts,
+      failed: input.watches === null,
+      walletScoped: false,
+    },
+    {
+      href: "/minds",
+      label: "Minds",
+      description: "Specialist intelligence capabilities with honest development status.",
+      counts: [
+        { label: "available", count: mindsAvailable },
+        { label: "in catalogue", count: MINDS.length },
+        { label: "investigations", count: mindInvestigations.length },
+      ],
+      latestLabel: mindRunLatest.label,
+      latestTs: mindRunLatest.ts,
+      failed: input.tasks === null,
+      walletScoped: false,
+    },
+    {
+      href: "/intelligence",
+      label: "Index desk",
+      description: "Index construction and methodology diligence workspaces.",
+      counts: [{ label: "records", count: indexDesk.length }],
+      latestLabel: indexLatest.label,
+      latestTs: indexLatest.ts,
+      failed: input.tasks === null,
+      walletScoped: false,
+    },
+  ];
 }
 
 /* ------------------------------------------------------------------ */
@@ -622,6 +849,16 @@ export function buildQuickAccess(input: {
     href: "/history",
     label: "Full run history",
     detail: "Every ask and file the stores hold, newest first.",
+  });
+  actions.push({
+    href: "/terminal",
+    label: "Ask from the Terminal",
+    detail: "Guided or raw JSON, recorded like every run.",
+  });
+  actions.push({
+    href: "/minds",
+    label: "Run a Mind investigation",
+    detail: "Specialist diligence capabilities on the same engine.",
   });
   if (input.operator) {
     actions.push({
