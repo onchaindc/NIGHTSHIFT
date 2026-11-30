@@ -1,0 +1,42 @@
+{
+ "url": "https://nightshift-telegraph.vercel.app/api/miner/grammar?query=Check+this+sentence%3A+I+has+went+to+the+store.&language=en-US",
+ "status": 200,
+ "at": "2026-11-30T06:26:10Z",
+ "response": {
+  "available": true,
+  "language": "en-US",
+  "text_length": 45,
+  "has_errors": true,
+  "error_count": 2,
+  "issue_count": 2,
+  "issues_found": 2,
+  "spelling_error_count": 0,
+  "corrected_text": "Check this sentence: I have gone to the store.",
+  "issues": [
+   {
+    "offset": 23,
+    "length": 3,
+    "original": "has",
+    "message": "The pronoun \u2018I\u2019 must be used with a non-third-person form of a verb.",
+    "suggestion": "have",
+    "rule_id": "NON3PRS_VERB",
+    "category": "GRAMMAR"
+   },
+   {
+    "offset": 27,
+    "length": 4,
+    "original": "went",
+    "message": "It appears that the past participle should be used here.",
+    "suggestion": "gone",
+    "rule_id": "HAVE_PART_AGREEMENT",
+    "category": "GRAMMAR"
+   }
+  ],
+  "source": "LanguageTool public API (api.languagetool.org/v2/check, keyless)",
+  "retrieved_at": "2026-11-30T06:26:10.662Z",
+  "answer": "2 issues found: \"has\" \u2192 \"have\" (GRAMMAR: The pronoun \u2018I\u2019 must be used with a non-third-person form of a verb.); \"went\" \u2192 \"gone\" (GRAMMAR: It appears that the past participle should be used here.). Corrected: Check this sentence: I have gone to the store.",
+  "verdict": "ok",
+  "confidence": 0.94,
+  "reason": "LanguageTool (en-US) fired 2 rules on 45 characters; corrected text applies each non-overlapping first suggestion."
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "url": "https://nightshift-telegraph.vercel.app/api/miner/ipgeo?query=Where+is+8.8.8.8+located%3F&ip=8.8.8.8",
+ "status": 200,
+ "at": "2026-11-30T06:26:10Z",
+ "response": {
+  "available": true,
+  "ip": "8.8.8.8",
+  "country": "United States",
+  "country_code": "US",
+  "region": "California",
+  "city": "San Jose",
+  "latitude": 37.3393939,
+  "longitude": -121.8949553,
+  "lat": 37.339394,
+  "lon": -121.894955,
+  "asn": 15169,
+  "org": "Google LLC",
+  "isp": "Google LLC",
+  "source": "ipwho.is",
+  "retrieved_at": "2026-11-30T06:26:09.978Z",
+  "answer": "8.8.8.8 is located in San Jose, California, United States (US), AS15169 (Google LLC), coordinates 37.339394, -121.894955.",
+  "verdict": "ok",
+  "confidence": 0.93,
+  "reason": "Geolocation read live from ipwho.is for 8.8.8.8."
+ }
+}

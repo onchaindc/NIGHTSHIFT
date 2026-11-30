@@ -1,0 +1,23 @@
+{
+ "url": "https://nightshift-telegraph.vercel.app/api/miner/weather?query=What+is+the+current+temperature+in+Tokyo%3F&location=Tokyo",
+ "status": 200,
+ "at": "2026-11-30T06:26:08Z",
+ "response": {
+  "available": true,
+  "location": "Tokyo, Tokyo, Japan",
+  "country": "Japan",
+  "temperature_c": 13.7,
+  "current_temperature_c": 13.7,
+  "temp_c": 13.7,
+  "temperature": 13.7,
+  "temperature_f": 56.66,
+  "apparent_temperature_c": 12.2,
+  "observed_at": "2026-11-30T06:15",
+  "source": "Open-Meteo (geocoding-api.open-meteo.com + api.open-meteo.com, keyless)",
+  "retrieved_at": "2026-11-30T06:26:08.563Z",
+  "answer": "It is currently 13.7\u00b0C (56.66\u00b0F) in Tokyo, Tokyo, Japan.",
+  "verdict": "ok",
+  "confidence": 0.97,
+  "reason": "Temperature 13.7\u00b0C read live from Open-Meteo for Tokyo, Tokyo, Japan (observed 2026-11-30T06:15 UTC-offset-local time)."
+ }
+}
