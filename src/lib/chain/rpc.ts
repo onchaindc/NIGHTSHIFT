@@ -17,12 +17,14 @@ export const PUBLIC_CHAIN_RPCS: Record<string, string> = {
   polygon: "https://polygon-bor-rpc.publicnode.com",
   "base-sepolia": "https://sepolia.base.org",
   "ethereum-sepolia": "https://ethereum-sepolia-rpc.publicnode.com",
+  "monad-testnet": "https://testnet-rpc.monad.xyz",
 };
 
 /** eip155:<id> (as x402 receipts and challenges name the chain) -> public RPC. */
 const CHAIN_ID_RPCS: Record<string, string> = {
   "11155111": PUBLIC_CHAIN_RPCS["ethereum-sepolia"],
   "84532": DEFAULT_BASE_SEPOLIA_RPC,
+  "10143": PUBLIC_CHAIN_RPCS["monad-testnet"],
 };
 
 /** The public RPC that can actually read a settlement on the chain a receipt
