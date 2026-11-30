@@ -19,6 +19,8 @@
  *                               recorded as completed (never before delivery)
  */
 
+import { after } from "next/server";
+
 import { parseCreateDeskBody, deskSubjectLine } from "@/lib/desk/create";
 import { saveDeskInvestigation, getDeskInvestigation } from "@/lib/desk/store";
 import { createDeskRun, syncDeskInvestigation, reportDeskInvestigation } from "@/lib/desk/orchestrate";
@@ -462,6 +464,20 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
       await recoverUnpricedJob(transport, job, notes);
       continue;
     }
+    // FUNDED-JOB RECOVERY — the priced-job sweep. `job.funded` is an SSE
+    // event: when the stream dies between the buyer's funding transaction and
+    // the event's delivery (a serverless freeze, a redeploy, the SDK's session
+    // hydration skipping the room), the record stays `accepted` with the price
+    // set but NO investigation, while the buyer's escrow sits funded on-chain.
+    // Nothing retried this shape: the intake sweep above only covers UNpriced
+    // jobs, and the open-job loop skips every record without an
+    // investigationId — four production jobs froze here for hours. The chain
+    // is the truth: a priced record whose on-chain status reads FUNDED opens
+    // its investigation NOW, whatever the event stream did.
+    if (job.priceUsdCents && !job.investigationId && (job.status === "accepted" || job.status === "funded")) {
+      await recoverFundedJob(transport, job, notes);
+      continue;
+    }
     if (!job.investigationId || job.settlementSettled || job.status === "delivered" || job.status === "rejected" || job.status === "expired" || job.status === "failed" || job.status === "rejected_intake") {
       continue;
     }
@@ -495,7 +511,25 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
       continue;
     }
 
-    if (paidState === "awaiting_approval") {
+    if (paidState === "awaiting_approval" && paidTask) {
+      // THE ESCROW IS THE APPROVAL. The paid run parked at the human gate with
+      // a ceiling EQUAL to the buyer's committed escrow was a dead end in
+      // practice: the buyer-release gate added the desk button, but every job
+      // funded before (and every buyer who never finds the button) froze here
+      // until expiry. The gate's own rule — "the wallet that funded the escrow
+      // IS the human-in-the-loop" — means the human act ALREADY HAPPENED: the
+      // funding transaction. When the CHAIN confirms the escrow is funded,
+      // release the run exactly as the buyer's own approve would: the same
+      // approveTask, the engine's ceiling enforcement unchanged, and
+      // approveTask is idempotent under concurrent releases (it re-reads the
+      // task and refuses to start a plan twice). A job NOT funded on-chain
+      // keeps the honest parked record.
+      const onchain = (await transport.readJobOnChain?.(ref2(job))) ?? null;
+      if (onchain && Number(onchain.status) === 1) {
+        await updateJob(job, "executing", `escrow funded on-chain — the paid run ${paidTask.id} is released automatically (the buyer's funding is the approval); ceiling ${((job.priceUsdCents ?? 0) / 100).toFixed(2)} USD`);
+        releasePaidRun(paidTask.id, notes, job.key);
+        continue;
+      }
       await updateJob(job, "awaiting_approval", `paid run parked at the human approval gate (ceiling ${(job.priceUsdCents ?? 0) / 100} USD) — a NIGHTSHIFT operator must release it`);
       continue;
     }
@@ -553,6 +587,53 @@ async function recoverUnpricedJob(transport: AcpTransport, stale: AcpJobRecord, 
   } catch (err) {
     notes.push(`${stale.key}: intake recovery failed (${(err instanceof Error ? err.message : String(err)).slice(0, 140)})`);
   }
+}
+
+/**
+ * Retry a job whose funding event never landed: priced in the ledger, no
+ * investigation, escrow funded on-chain. The on-chain read is the guard — an
+ * RPC failure or an un-funded job changes nothing and the next tick retries.
+ */
+async function recoverFundedJob(transport: AcpTransport, stale: AcpJobRecord, notes: string[]): Promise<void> {
+  try {
+    const fresh = await getAcpJob(stale.key);
+    if (!fresh || fresh.investigationId || !fresh.priceUsdCents || (fresh.status !== "accepted" && fresh.status !== "funded")) return;
+    const onchain = (await transport.readJobOnChain?.(ref2(fresh))) ?? null;
+    if (!onchain || Number(onchain.status) !== 1) return; // chain says not funded — nothing to open
+    fresh.fundedAt = fresh.fundedAt ?? new Date().toISOString();
+    await updateJob(fresh, "accepted", "on-chain read: the job is FUNDED but the funding event was missed by the stream — opening the investigation");
+    await startInvestigation(transport, fresh);
+    const after = (await getAcpJob(stale.key))?.status ?? fresh.status;
+    notes.push(`${stale.key}: funded-job recovery opened the investigation (now ${after})`);
+  } catch (err) {
+    notes.push(`${stale.key}: funded-job recovery failed (${(err instanceof Error ? err.message : String(err)).slice(0, 140)})`);
+  }
+}
+
+/**
+ * Release a parked paid run against its funded escrow — the same approveTask
+ * the buyer's desk button and the operator's action route use. The run must
+ * NOT bind the tick: approveTask awaits the WHOLE plan (evidence purchases,
+ * verification), and the tick may serve many jobs in one sweep. The release
+ * is registered with `after()` so serverless background continuation tracks
+ * it (the buyer's nudge sweep runs the tick inside after() already); outside
+ * a request scope it degrades to a tracked-catch promise — the task record
+ * persists state as it goes either way, and the next tick follows it.
+ */
+function releasePaidRun(taskId: string, notes: string[], label: string): void {
+  const release = (async () => {
+    const { approveTask, defaultDeps } = await import("@/lib/engine/engine");
+    return approveTask(taskId, defaultDeps());
+  })();
+  try {
+    // Request scope (route handler or an after() callback): hand the run to
+    // the framework's background continuation.
+    after(() => release);
+  } catch {
+    /* no request scope (tests, boot) — the promise runs on its own */
+  }
+  release.catch((err) => console.error(`escrow auto-release failed for ${label} (${taskId}):`, err instanceof Error ? err.message : err));
+  notes.push(`${label}: paid run ${taskId} released against the funded escrow`);
 }
 
 /** Absorb any new evidence from completed runs without touching spend (a read-side sync). */
