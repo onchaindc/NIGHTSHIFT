@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 
 import { userAddressFromRequest } from "@/lib/api/auth";
 import {
@@ -8,6 +8,7 @@ import {
   registerBuyerJob,
   updateBuyerJob,
 } from "@/lib/acp/buyer";
+import { nudgeAcpSweep } from "@/lib/acp/runtime";
 import { acpConfig } from "@/lib/acp/transport";
 
 export const runtime = "nodejs";
@@ -44,6 +45,18 @@ export async function GET(req: NextRequest) {
   }
   const jobs = await listBuyerJobs(address);
   const views = await Promise.all(jobs.map((j) => buildBuyerJobView(j)));
+  // THE FLOW DRIVER: an unpriced job (submitted/reading) means the provider
+  // never priced it — on serverless the SSE stream is down between requests
+  // and the tick cron runs once a day, so without this the desk would sit at
+  // "NIGHTSHIFT is reading your request" until the job expired on-chain. The
+  // buyer's own poll nudges a bounded intake-recovery sweep inside after():
+  // throttled to one attempt per window per instance, never in the response
+  // path, and the response below answers instantly from the store as before.
+  if (views.some((v) => v.phase === "submitted" || v.phase === "reading")) {
+    after(async () => {
+      await nudgeAcpSweep();
+    });
+  }
   return NextResponse.json({ jobs: views, total: views.length, address });
 }
 
@@ -75,6 +88,11 @@ export async function POST(req: NextRequest) {
       expiresAt: typeof body.expiresAt === "string" ? body.expiresAt : null,
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    // The job is seconds old: nudge the sweep right away so pricing does not
+    // wait for the next poll cycle (same throttle, same after() discipline).
+    after(async () => {
+      await nudgeAcpSweep();
+    });
     return NextResponse.json({ job: result.view });
   }
 

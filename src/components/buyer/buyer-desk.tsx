@@ -379,7 +379,19 @@ export function BuyerDesk() {
             body: JSON.stringify({ action: "update", key: body.job!.buyer.key, note: "requirement also posted to the job room" }),
           });
         } catch {
-          /* recorded honestly: the description carries the requirement */
+          // Recorded honestly instead of vanishing: a failed room post used
+          // to be invisible, and a job whose room stayed empty was invisible
+          // to the provider's session hydration too. The on-chain description
+          // carries the requirement, so pricing does not depend on this.
+          try {
+            await fetch("/api/acp/buyer/jobs", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "update", key: body.job!.buyer.key, note: "job room post failed — the requirement rides the on-chain description" }),
+            });
+          } catch {
+            /* the note is best-effort; nothing here can block the purchase */
+          }
         }
       })();
     } catch (err) {

@@ -18,10 +18,19 @@
  *     connection.
  */
 
+import { createPublicClient, http } from "viem";
 import { base } from "viem/chains";
 import type * as AcpSdk from "@virtuals-protocol/acp-node-v2";
+// Runtime (non-type) SDK imports for the session-less acts and the on-chain
+// job read: the same client-safe dist subpaths the buyer rail uses.
+import { EvmAcpClient } from "@virtuals-protocol/acp-node-v2/dist/clients/evmAcpClient.js";
+import { ACP_CONTRACT_ADDRESSES } from "@virtuals-protocol/acp-node-v2/dist/core/constants.js";
+import { createEvmNetworkContext } from "@virtuals-protocol/acp-node-v2/dist/core/chains.js";
 
 import type { AcpEntry, AcpSessionRef, AcpTransport } from "./types";
+
+/** Public Base RPC — reads only; no signing ever happens on this path. */
+const BASE_RPC_URL = "https://mainnet.base.org";
 
 export interface MockCall {
   op: "setBudget" | "submit" | "sendMessage";
@@ -209,6 +218,94 @@ export async function createRealAcpTransport(cfg: AcpConfig): Promise<AcpTranspo
     return session;
   }
 
+  /**
+   * A session-bound act with a session-less fallback. Sessions die with the
+   * process that received their SSE entry — a tick or cron running in a fresh
+   * instance has the persisted job record but NO live session, and every
+   * provider action (price, deliver, message) previously died on
+   * `requireSession` with "no live ACP session bound". The agent's own client
+   * prepares and sends the same transaction from `{ chainId, jobId }` alone,
+   * so the fallback is the identical act the session would have performed
+   * (setBudget → internalSetBudget, submit → internalSubmit, message →
+   * agent.sendMessage). A duplicate setBudget sends the same amount again —
+   * the on-chain budget is overwritten with the same value, which is benign;
+   * a stranded job is not.
+   */
+  async function withSessionFallback<T>(
+    ref: AcpSessionRef,
+    viaSession: (session: AcpSdk.JobSession) => Promise<T>,
+    sessionLess: () => Promise<T>,
+    act: string,
+  ): Promise<T> {
+    const session = sessions.get(keyOf(ref));
+    if (session) {
+      try {
+        return await viaSession(session);
+      } catch (err) {
+        lastError = `${new Date().toISOString()} ${act} via session failed, retrying session-less: ${(err instanceof Error ? err.message : String(err)).slice(0, 160)}`;
+      }
+    }
+    return await sessionLess();
+  }
+
+  /**
+   * The ON-CHAIN job read. The off-chain API (`session.fetchJob` →
+   * `api.getJob`) races its own indexer: for a job created straight on-chain
+   * by an unregistered buyer wallet it can return nothing — or a job with an
+   * empty description — for a long time (in practice: forever for wallets the
+   * backend never associates). The requirement rides the createJob
+   * description in the CONTRACT, so read it from the chain: deterministic,
+   * unauthenticated, and available the moment the transaction lands.
+   */
+  let chainReader: Promise<EvmAcpClient> | null = null;
+  function onChainReader(): Promise<EvmAcpClient> {
+    if (!chainReader) {
+      chainReader = (async () => {
+        const contract = ACP_CONTRACT_ADDRESSES[cfg.chainId];
+        if (!contract) throw new Error(`no ACP contract address for chain ${cfg.chainId}`);
+        return await EvmAcpClient.create({
+          contractAddresses: { [cfg.chainId]: contract },
+          provider: readOnlyAdapter() as unknown as Parameters<typeof EvmAcpClient.create>[0]["provider"],
+        });
+      })();
+      // A failed construction must not poison every later read: drop the
+      // memoized rejection so the next caller retries the build.
+      chainReader.catch(() => {
+        chainReader = null;
+      });
+    }
+    return chainReader;
+  }
+
+  /** Read-only adapter: only readContract (and getBlockNumber) are exercised
+   *  (EvmAcpClient.getJob). Every signing member refuses — this adapter must
+   *  never sign anything. */
+  function readOnlyAdapter() {
+    const client = () => createPublicClient({ chain: base, transport: http(BASE_RPC_URL) });
+    const refuse = (what: string) => () => Promise.reject(new Error(`the ACP chain-reader is read-only; ${what} refused`));
+    return {
+      providerName: "nightshift-acp-chain-reader",
+      getAddress: async () => cfg.walletAddress as `0x${string}`,
+      getSupportedChainIds: async () => [cfg.chainId],
+      getNetworkContext: async () => createEvmNetworkContext(cfg.chainId),
+      sendTransaction: refuse("sendTransaction"),
+      sendCalls: refuse("sendCalls"),
+      getTransactionReceipt: refuse("getTransactionReceipt"),
+      readContract: async (chainId: number, params: { address: string; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] }) => {
+        return await client().readContract({
+          address: params.address as `0x${string}`,
+          abi: params.abi as Parameters<ReturnType<typeof client>["readContract"]>[0]["abi"],
+          functionName: params.functionName as never,
+          args: (params.args ?? []) as never,
+        });
+      },
+      getLogs: refuse("getLogs"),
+      getBlockNumber: async () => await client().getBlockNumber(),
+      signMessage: refuse("signMessage"),
+      signTypedData: refuse("signTypedData"),
+    };
+  }
+
   return {
     mode: "real",
     async start(next) {
@@ -246,20 +343,61 @@ export async function createRealAcpTransport(cfg: AcpConfig): Promise<AcpTranspo
     },
     async setBudget(ref, amountUsdCents) {
       // Priced acceptance: the provider names the budget in USDC on Base.
-      await requireSession(ref).setBudget(sdk.AssetToken.usdc(amountUsdCents / 100, ref.chainId));
+      // Session-less capable — a tick in a fresh instance has no live session,
+      // and stranding the acceptance on that was the unpriced-job failure.
+      const amount = sdk.AssetToken.usdc(amountUsdCents / 100, ref.chainId);
+      await withSessionFallback<void>(
+        ref,
+        (session) => session.setBudget(amount),
+        async () => {
+          await agent.internalSetBudget(ref.chainId, { jobId: ref.jobId, amount });
+        },
+        "setBudget",
+      );
     },
     async submit(ref, deliverable) {
-      await requireSession(ref).submit(deliverable);
+      await withSessionFallback<void>(
+        ref,
+        async (session) => {
+          await session.submit(deliverable);
+        },
+        async () => {
+          await agent.internalSubmit(ref.chainId, { jobId: ref.jobId, deliverable });
+        },
+        "submit",
+      );
     },
     async sendMessage(ref, content) {
-      await requireSession(ref).sendMessage(content);
+      await withSessionFallback<void>(
+        ref,
+        async (session) => {
+          await session.sendMessage(content);
+        },
+        async () => {
+          await agent.sendMessage(ref.chainId, ref.jobId, content);
+        },
+        "sendMessage",
+      );
     },
     async jobDescription(ref) {
+      // ON-CHAIN first: the requirement rides the createJob description in the
+      // contract — deterministic and available the moment the tx lands, for
+      // any buyer wallet, from any process. The session/API read remains as
+      // the fallback for chains or shapes the contract read cannot serve.
       try {
-        const job = await requireSession(ref).fetchJob();
+        const reader = await onChainReader();
+        const job = await reader.getJob(ref.chainId, ref.jobId);
+        if (job?.description) return job.description;
+      } catch (err) {
+        lastError = `${new Date().toISOString()} on-chain description read failed for ${keyOf(ref)}: ${(err instanceof Error ? err.message : String(err)).slice(0, 160)}`;
+      }
+      try {
+        const session = sessions.get(keyOf(ref));
+        if (!session) return null;
+        const job = await session.fetchJob();
         return job?.description ?? null;
       } catch {
-        return null; // the description path is best-effort; the message path remains primary
+        return null; // both paths empty — the sweep retries; no exception here
       }
     },
     diagnostics() {

@@ -243,6 +243,43 @@ export async function runAcpTick(): Promise<{ advanced: number; submitted: strin
   return result;
 }
 
+/**
+ * The BUYER'S NUDGE — a bounded sweep fired by the buyer's own jobs poll when
+ * one of their jobs is unpriced (phase "submitted"/"reading"). This is what
+ * makes the flow actually flow on serverless: the SSE stream dies between
+ * requests, the tick cron runs once a day, so a job priced only "eventually"
+ * meant the desk sat at "NIGHTSHIFT is reading your request" for hours. With
+ * the nudge, the buyer's 5 s poll drives intake recovery within seconds of
+ * them watching the desk — every attempt is throttled to one per window per
+ * instance, runs inside `after()` (never in the request path), and
+ * ensureAcpRuntime's start-dedupe plus the 45 s boot race keep a cold sweep
+ * from stacking.
+ */
+const SWEEP_NUDGE_MIN_INTERVAL_MS = 45_000;
+let lastNudgeAttemptAt = 0;
+
+export function sweepNudgeDue(now: number = Date.now()): boolean {
+  if (now - lastNudgeAttemptAt < SWEEP_NUDGE_MIN_INTERVAL_MS) return false;
+  lastNudgeAttemptAt = now;
+  return true;
+}
+
+export async function nudgeAcpSweep(): Promise<{ ran: boolean; advanced?: number; notes?: string[]; reason?: string }> {
+  if (!sweepNudgeDue()) return { ran: false, reason: "throttled" };
+  try {
+    const transport = await ensureAcpRuntime();
+    if (!transport) return { ran: false, reason: startNote };
+    const result = await runAcpTick();
+    if (result.notes.length) {
+      console.log(`ACP sweep nudge: ${result.notes.join("; ")}`);
+    }
+    return { ran: true, advanced: result.advanced, notes: result.notes };
+  } catch (err) {
+    console.error("ACP sweep nudge failed:", err instanceof Error ? err.message : err);
+    return { ran: false, reason: err instanceof Error ? err.message.slice(0, 160) : "nudge failed" };
+  }
+}
+
 /** How stale the persisted stream observation may get before a status call
  *  is allowed to boot (or re-boot) the transport from the route bundle —
  *  a serverless instance can die between stream events, and a record that
