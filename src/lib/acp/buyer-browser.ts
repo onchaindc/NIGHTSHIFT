@@ -41,6 +41,7 @@ import type { TransactionReceipt } from "viem";
 // for the regression contract.
 import { BASE_CHAIN_ID, ensureWalletChain, WalletChainError } from "./wallet-chain";
 import { classifyTxError } from "./tx-errors";
+import { singleRoomCache } from "./room-cache";
 
 export { BASE_CHAIN_ID, ensureWalletChain, readWalletChainId, chainLabel, WalletChainError } from "./wallet-chain";
 export { classifyTxError } from "./tx-errors";
@@ -235,7 +236,7 @@ export interface BuyerRail {
   fund(jobId: string, expectedBudgetBaseUnits: bigint): Promise<string>;
   /** Release the escrow: the buyer accepts the deliverable on-chain. */
   complete(jobId: string, reason: string): Promise<string>;
-  /** Authenticated job-room access (signed with the buyer's wallet). */
+  /** Authenticated job-room access — ONE signature per session (see room-cache.ts). */
   openJobRoom(): Promise<JobRoomRail>;
 }
 
@@ -283,6 +284,52 @@ export async function createBuyerRail(input: {
   const client = await EvmAcpClient.create({ contractAddresses: { [input.chainId]: contract }, provider: adapter });
   const usdc = usdcAddress(input.chainId);
   const lower = input.address.toLowerCase();
+
+  // ONE live job room per rail (see room-cache.ts for the storm this
+  // fixes): the desk asks for the room on every jobs poll, and a fresh
+  // transport per ask would sign a fresh `acp-auth` challenge each time —
+  // the Privy sign-message popup storm. The cache hands back the same
+  // room, whose token the SDK reuses until it genuinely nears expiry; a
+  // dismissed signature backs off instead of re-prompting on every poll.
+  const roomCache = singleRoomCache<JobRoomRail>(async () => {
+    // The same SDK transports the provider agent uses, driven by the
+    // BUYER's signature: signMessage comes from the browser wallet.
+    const [{ AcpApiClient }, { SseTransport }] = await Promise.all([
+      import("@virtuals-protocol/acp-node-v2/dist/events/acpApiClient.js"),
+      import("@virtuals-protocol/acp-node-v2/dist/events/sseTransport.js"),
+    ]);
+    const transport = new SseTransport();
+    const api = new AcpApiClient();
+    const ctx = {
+      agentAddresses: { evm: lower },
+      contractAddresses: { [input.chainId]: contract },
+      providerSupportedChainIds: [input.chainId],
+      getClientForChain: () => client,
+      signMessage: (chainId: number, message: string) => adapter.signMessage(chainId, message),
+    };
+    // Both clients authenticate by signing the challenge with the buyer's
+    // wallet; the chat transport opens its SSE stream for live room entries.
+    transport.setContext(ctx as never);
+    api.setContext(ctx as never);
+    await transport.connect(undefined, ["chat"]);
+
+    return {
+      async postMessage(jobId: string, content: string, contentType = "requirement") {
+        await transport.postMessage(input.chainId, jobId, content, contentType);
+      },
+      async getHistory(jobId: string): Promise<RoomEntry[]> {
+        const entries = await transport.getHistory(input.chainId, jobId);
+        return (entries ?? []).map((e) => ({
+          kind: e.kind,
+          event: e.kind === "system" ? { type: String((e as { event?: { type?: string } }).event?.type) } : undefined,
+          contentType: e.kind === "message" ? (e as { contentType?: string }).contentType : undefined,
+          content: e.kind === "message" ? (e as { content?: string }).content : undefined,
+          from: e.kind === "message" ? (e as { from?: string }).from : undefined,
+          timestamp: (e as { timestamp?: number }).timestamp,
+        }));
+      },
+    };
+  });
 
   return {
     address: lower,
@@ -366,43 +413,7 @@ export async function createBuyerRail(input: {
     },
 
     async openJobRoom(): Promise<JobRoomRail> {
-      // The same SDK transports the provider agent uses, driven by the
-      // BUYER's signature: signMessage comes from the browser wallet.
-      const [{ AcpApiClient }, { SseTransport }] = await Promise.all([
-        import("@virtuals-protocol/acp-node-v2/dist/events/acpApiClient.js"),
-        import("@virtuals-protocol/acp-node-v2/dist/events/sseTransport.js"),
-      ]);
-      const transport = new SseTransport();
-      const api = new AcpApiClient();
-      const ctx = {
-        agentAddresses: { evm: lower },
-        contractAddresses: { [input.chainId]: contract },
-        providerSupportedChainIds: [input.chainId],
-        getClientForChain: () => client,
-        signMessage: (chainId: number, message: string) => adapter.signMessage(chainId, message),
-      };
-      // Both clients authenticate by signing the challenge with the buyer's
-      // wallet; the chat transport opens its SSE stream for live room entries.
-      transport.setContext(ctx as never);
-      api.setContext(ctx as never);
-      await transport.connect(undefined, ["chat"]);
-
-      return {
-        async postMessage(jobId: string, content: string, contentType = "requirement") {
-          await transport.postMessage(input.chainId, jobId, content, contentType);
-        },
-        async getHistory(jobId: string): Promise<RoomEntry[]> {
-          const entries = await transport.getHistory(input.chainId, jobId);
-          return (entries ?? []).map((e) => ({
-            kind: e.kind,
-            event: e.kind === "system" ? { type: String((e as { event?: { type?: string } }).event?.type) } : undefined,
-            contentType: e.kind === "message" ? (e as { contentType?: string }).contentType : undefined,
-            content: e.kind === "message" ? (e as { content?: string }).content : undefined,
-            from: e.kind === "message" ? (e as { from?: string }).from : undefined,
-            timestamp: (e as { timestamp?: number }).timestamp,
-          }));
-        },
-      };
+      return roomCache.get();
     },
   };
 }
