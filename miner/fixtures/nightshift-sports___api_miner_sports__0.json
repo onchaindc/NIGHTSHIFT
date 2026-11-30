@@ -1,0 +1,27 @@
+{
+ "url": "https://nightshift-telegraph.vercel.app/api/miner/sports?query=What+is+the+NFL+score+right+now%3F&league=nfl&team=Chiefs&date=20261129",
+ "status": 200,
+ "at": "2026-11-30T06:26:09Z",
+ "response": {
+  "available": false,
+  "intent_hint": "SPORTS_SCORE_GENERAL",
+  "league": "NFL",
+  "date": "20261129",
+  "home_team": null,
+  "away_team": null,
+  "home_score": null,
+  "away_score": null,
+  "score": null,
+  "status": null,
+  "winner": null,
+  "loser": null,
+  "game_time": null,
+  "venue": null,
+  "source": "ESPN public scoreboard API (site.api.espn.com, keyless)",
+  "retrieved_at": "2026-11-30T06:26:09.680Z",
+  "answer": null,
+  "verdict": "team_not_playing",
+  "confidence": 0.6,
+  "reason": "No NFL game matches that team on 20261129 \u2014 they may not be playing."
+ }
+}
