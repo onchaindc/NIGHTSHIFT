@@ -158,6 +158,43 @@ NIGHTSHIFT exposes a stateless Streamable HTTP MCP server at `/api/mcp`. The ser
 
 OpenClaw and Hermes can use the included Agent Skill at `skills/nightshift-telegraph/SKILL.md`. Configure the MCP client with the NIGHTSHIFT endpoint and an operator bearer token through the client's secure environment/configuration. Do not place tokens in skill files, prompts, or logs. Paid intelligence requests remain approval-gated; the MCP surface does not provide an automatic payment-approval tool.
 
+### Test the MCP server yourself (no token needed)
+
+The server is live on the production deployment and the whole surface is
+exerciseable with one command:
+
+```bash
+NIGHTSHIFT_MCP_URL=https://nightshift-telegraph.vercel.app/api/mcp node scripts/mcp-smoke.mjs
+```
+
+Ten assertions run against the real endpoint: the initialize handshake, the
+nine-tool list, live node reads (136 intents, the miner catalog), a REAL free
+investigation executed end-to-end, and the three honesty gates — evidence is
+refused for anonymous callers (private to owner + operator), paid requests
+are refused without a wallet, and no automatic payment approval exists. Last
+production run: **10/10 PASS**. Pass `NIGHTSHIFT_API_TOKEN` to also exercise
+the operator-clearance path (paid request creation at the approval gate).
+
+### Connect any MCP client (Cursor, Claude Desktop, Codex, …)
+
+The endpoint is plain Streamable HTTP — point the client's MCP config at it:
+
+```json
+{
+  "mcpServers": {
+    "nightshift-telegraph": {
+      "url": "https://nightshift-telegraph.vercel.app/api/mcp",
+      "headers": { "Authorization": "Bearer <NIGHTSHIFT_API_TOKEN>" }
+    }
+  }
+}
+```
+
+Without the token the discovery surface (intents, miners, minds, coverage)
+and free investigations work immediately — a newcomer gets real value with
+zero setup, which is the discoverability story: paste the URL into any MCP
+client and the nine tools appear.
+
 ## Independent task verification
 
 The task verifier independently evaluates task evidence rather than trusting a provider's `verification.verified` field. It checks signal hashes and node records, answer-to-signal correspondence, Mind facts, chain receipts, and ledger reconciliation. Contradictions can produce `failed`; missing, unresolved, or analysis-only evidence cannot be promoted to `verified` and may produce `unverified`. The report preserves gaps and the basis for its verdict.
