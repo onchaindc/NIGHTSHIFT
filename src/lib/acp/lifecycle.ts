@@ -172,13 +172,21 @@ async function maybeIntakeFromDescription(transport: AcpTransport, ref: AcpSessi
     return; // no description reachable — wait for the message path
   }
   if (!description) return;
+  // The try bounds ONLY the payload check: a description that is not a
+  // requirement payload is honestly "nothing to do". A genuine intake failure
+  // (a setBudget crash, a store write error) must PROPAGATE — this catch used
+  // to swallow those too, silently stranding a validated-but-unpriced job
+  // with no record of the failed acceptance act. The tick's recovery sweep
+  // now retries intake, so a propagated error is visible and recoverable
+  // instead of invisible and permanent.
+  let parsed: Record<string, unknown> | null = null;
   try {
-    const parsed = JSON.parse(description) as Record<string, unknown>;
-    if (parsed && typeof parsed.offering === "string") {
-      await intake(transport, ref, job, description);
-    }
+    parsed = JSON.parse(description) as Record<string, unknown>;
   } catch {
-    /* the description is not a requirement payload — nothing to do */
+    return; // the description is not JSON — nothing to do
+  }
+  if (parsed && typeof parsed.offering === "string") {
+    await intake(transport, ref, job, description);
   }
 }
 
@@ -332,8 +340,8 @@ export function buildDeliverable(inv: DeskInvestigation, tasks: TaskRecord[]): D
 
 /**
  * Advance every open job: follow the investigation's runs and, when the
- * report exists, submit the deliverable through the transport. Never
- * approves anything, never spends anything.
+ * report exists, submit the deliverable through the transport. Also recover
+ * UNPRICED jobs. Never approves anything, never spends anything.
  */
 export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: number; submitted: string[]; notes: string[] }> {
   const { listAcpJobs } = await import("./store");
@@ -343,6 +351,20 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
   let advanced = 0;
 
   for (const job of jobs) {
+    // INTAKE RECOVERY — the unpriced-job sweep. The provider's first intake
+    // is a one-shot read racing the requirement's arrival: the on-chain
+    // description may not be readable yet at the job.created instant, and the
+    // room message may never arrive (an unregistered buyer wallet, a declined
+    // signature, a frozen serverless instance). A miss used to strand the job
+    // at "received"/"validated" FOREVER — nothing retried: the tick skipped
+    // every job without an investigation, the SDK's session hydration skips
+    // empty rooms, and the cron runs once a day. The buyer's desk sat at
+    // "reading" until on-chain expiry. The tick now retries intake until the
+    // job is priced or refused at intake.
+    if (!job.investigationId && !job.priceUsdCents && (job.status === "received" || job.status === "validated")) {
+      await recoverUnpricedJob(transport, job, notes);
+      continue;
+    }
     if (!job.investigationId || job.settlementSettled || job.status === "delivered" || job.status === "rejected" || job.status === "expired" || job.status === "failed" || job.status === "rejected_intake") {
       continue;
     }
@@ -403,6 +425,37 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
     await saveAcpJob(job);
   }
   return { advanced, submitted, notes };
+}
+
+/**
+ * Retry a stranded job's intake: validate the requirement and price the job
+ * (or refuse it at intake). Idempotent and race-guarded — a live SSE instance
+ * may be pricing the same job right now, so the record is re-read from the
+ * store immediately before acting, and a job that has moved on is left alone.
+ * A validated-but-unpriced record (a previous setBudget that threw before the
+ * acceptance act was recorded) re-runs the full intake from its saved
+ * requirement; a received job re-reads the requirement — on-chain description
+ * first, room message otherwise (both handled inside intake's callers).
+ */
+async function recoverUnpricedJob(transport: AcpTransport, stale: AcpJobRecord, notes: string[]): Promise<void> {
+  try {
+    const fresh = await getAcpJob(stale.key);
+    if (!fresh || fresh.priceUsdCents || (fresh.status !== "received" && fresh.status !== "validated")) return;
+    const before = fresh.status;
+    if (fresh.rawRequirement) {
+      // The requirement already arrived once; the acceptance act is what
+      // never landed. Re-run the full intake from the saved requirement.
+      await intake(transport, ref2(fresh), fresh, fresh.rawRequirement);
+    } else {
+      await maybeIntakeFromDescription(transport, ref2(fresh), fresh);
+    }
+    const after = (await getAcpJob(stale.key))?.status ?? fresh.status;
+    if (after !== before) {
+      notes.push(`${stale.key}: intake recovered by the tick (${before} → ${after})`);
+    }
+  } catch (err) {
+    notes.push(`${stale.key}: intake recovery failed (${(err instanceof Error ? err.message : String(err)).slice(0, 140)})`);
+  }
 }
 
 /** Absorb any new evidence from completed runs without touching spend (a read-side sync). */
