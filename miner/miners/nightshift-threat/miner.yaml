@@ -1,0 +1,151 @@
+version: '1'
+kind: miner
+id: 914008
+slug: nightshift-threat
+protocol: generic
+name: Nightshift Threat Intelligence (GreyNoise + DNS/RDAP)
+description: 'Threat assessment for an IP address or domain, read live: IPv4/IPv6 indicators go to GreyNoise''s
+  keyless community API (internet-scanning history, known-benign RIOT list, classification and tags);
+  domains get factual live reads — DNS resolution plus RDAP registration age, the classic phishing-window
+  signal. Every claim names its source; an unobserved IP is reported as not observed, never declared clean.'
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  website: https://nightshift-telegraph.vercel.app
+  repository: https://github.com/onchaindc/NIGHTSHIFT/tree/main/miner
+endpoints:
+- path: /api/miner/threat
+  external_path: /api/miner/threat
+  method: GET
+  description: 'THREAT_INTELLIGENCE_INDICATOR: is this IP or domain a threat, for example "Is 1.2.3.4
+    a threat?" or "check github.com". For IPs the scored fields are noise, riot, classification and tags
+    (GreyNoise); for domains resolved_ips, domain_created_at and domain_age_days (live DNS + RDAP). verdict
+    distinguishes reported_malicious, known_benign, not_observed, active_domain, unresolvable and indicator_not_identified.'
+  intents:
+  - THREAT_INTELLIGENCE_INDICATOR
+  params:
+    query:
+      required:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question in plain language, kept verbatim. THREAT_INTELLIGENCE_INDICATOR:
+          is this IP or domain a threat, for example "Is 1.2.3.4 a threat?" or "check github.com". For
+          IPs the scored fields are noise, riot, classification and tags (GreyNoise); for domains resolved_ips,
+          domain_created_at and domain_age_days (live DNS + RDAP). verdict distinguishes reported_malicious,
+          known_benign, not_observed, active_domain, unresolvable and indicator_not_identified.'
+      optional:
+      - name: indicator
+        type: string
+        intents:
+        - '*'
+        description: The indicator, for example "1.2.3.4" or "github.com".
+      - name: ip
+        type: string
+        intents:
+        - '*'
+        description: IPv4/IPv6 address, for example "8.8.8.8".
+      - name: domain
+        type: string
+        intents:
+        - '*'
+        description: Domain name, for example "github.com".
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: verdict
+    reason_field: reason
+  supported_intents:
+  - THREAT_INTELLIGENCE_INDICATOR
+output_schema:
+  type: object
+  required:
+  - verdict
+  - confidence
+  - reason
+  - source
+  properties:
+    available:
+      description: True when the indicator was assessed against live sources.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: reported_malicious | known_benign | not_observed | active_domain | unresolvable | indicator_not_identified
+        | upstream_error
+      type:
+      - string
+      - 'null'
+    indicator:
+      description: The assessed IP or domain.
+      type:
+      - string
+      - 'null'
+    type:
+      description: ip | domain.
+      type:
+      - string
+      - 'null'
+    noise:
+      description: 'GreyNoise: observed scanning the internet.'
+      type:
+      - boolean
+      - 'null'
+    riot:
+      description: 'GreyNoise RIOT: known-benign infrastructure.'
+      type:
+      - boolean
+      - 'null'
+    classification:
+      description: GreyNoise classification (benign/malicious/suspicious).
+      type:
+      - string
+      - 'null'
+    name:
+      description: GreyNoise actor/organization name.
+      type:
+      - string
+      - 'null'
+    tags:
+      type: array
+      description: GreyNoise tags for the indicator.
+    resolved_ips:
+      type: array
+      description: Live DNS A/AAAA records for a domain.
+    domain_created_at:
+      description: RDAP registration date, ISO 8601.
+      type:
+      - string
+      - 'null'
+    domain_age_days:
+      description: Days since registration — young domains are the phishing-window signal.
+      type:
+      - number
+      - 'null'
+    registrar:
+      description: RDAP registrar of record.
+      type:
+      - string
+      - 'null'
+    answer:
+      description: One-sentence natural-language answer.
+      type:
+      - string
+      - 'null'
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The verbatim question; over 300 characters is rejected.
+  param: query
+  property: length
+  operator: lte
+  value_num: 300
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client; the resolver caches at the edge.
+  property: rate
+  operator: lte
+  value_num: 8
+  window_seconds: 1
+cache_ttl_sec: 300
+rate_limit_per_sec: 8
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
