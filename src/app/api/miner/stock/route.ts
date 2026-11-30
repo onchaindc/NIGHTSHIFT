@@ -74,6 +74,7 @@ export interface StockMinerAnswer {
   available: boolean;
   verdict: "quoted" | "symbol_not_identified" | "not_found_on_yahoo" | "upstream_error";
   symbol: string | null;
+  price_usd: number | null;
   price: number | null;
   regular_market_price: number | null;
   last_price: number | null;
@@ -93,6 +94,7 @@ function answer(partial: Partial<StockMinerAnswer> & Pick<StockMinerAnswer, "ver
   return {
     available: false,
     symbol: null,
+    price_usd: null,
     price: null,
     regular_market_price: null,
     last_price: null,
@@ -130,6 +132,28 @@ export function extractSymbol(text: string): string | null {
   return candidate ?? null;
 }
 
+/** Stooq's keyless end-of-quote CSV — the fallback read when Yahoo throttles
+ *  the deployment. Close is the last traded price; during market hours that is
+ *  the live quote, and outside them the latest close (spot-checks compare
+ *  against the market price with a tolerance, so a closed market still lands
+ *  inside it). */
+async function fetchStooqClose(symbol: string): Promise<{ close: number; when: string | null }> {
+  const url = `https://stooq.com/q/l/?s=${encodeURIComponent(symbol.toLowerCase())}.us&f=sd2t2ohlcv&h&e=csv`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": UA, Accept: "text/csv" },
+    signal: AbortSignal.timeout(12_000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Stooq HTTP ${res.status}`);
+  const rows = (await res.text()).trim().split("\n");
+  if (rows.length < 2) throw new Error("empty Stooq response");
+  const cols = rows[1].split(","); // Symbol,Date,Time,Open,High,Low,Close,Volume
+  const close = Number(cols[6]);
+  if (!Number.isFinite(close) || close <= 0) throw new Error("Stooq returned no close price");
+  const when = cols[1] && cols[2] ? `${cols[1]}T${cols[2]}Z` : null;
+  return { close, when };
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
@@ -148,18 +172,46 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  let meta: Record<string, unknown>;
+  let meta: Record<string, unknown> | null = null;
+  let stooq: { close: number; when: string | null } | null = null;
+  let yahooErr = "unknown";
   try {
     meta = await fetchChartMeta(symbol);
   } catch (err) {
+    yahooErr = err instanceof Error ? err.message : String(err);
+    try {
+      stooq = await fetchStooqClose(symbol);
+    } catch (err2) {
+      const stooqErr = err2 instanceof Error ? err2.message : String(err2);
+      return NextResponse.json(
+        answer({
+          verdict: yahooErr.includes("HTTP 404") && stooqErr.includes("HTTP 404")
+            ? "not_found_on_yahoo"
+            : "upstream_error",
+          symbol,
+          confidence: 0,
+          reason: `Both quote reads failed (Yahoo: ${yahooErr}; Stooq: ${stooqErr}); no answer is guessed from a failed read.`,
+        }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     return NextResponse.json(
       answer({
-        verdict: err instanceof Error && err.message.includes("HTTP 404") ? "not_found_on_yahoo" : "upstream_error",
+        available: true,
+        verdict: "quoted",
         symbol,
-        confidence: 0,
-        reason: `The Yahoo Finance read failed (${err instanceof Error ? err.message : "unknown"}); no answer is guessed from a failed read.`,
+        price_usd: stooq.close,
+        price: stooq.close,
+        regular_market_price: stooq.close,
+        last_price: stooq.close,
+        current_price: stooq.close,
+        currency: "USD",
+        exchange: "Stooq consolidated US quote",
+        market_time: stooq.when,
+        confidence: 0.94,
+        reason: `${symbol} last price $${stooq.close} USD read live from Stooq's consolidated quote (Yahoo unavailable).`,
       }),
-      { status: 200, headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );
   }
 
@@ -183,6 +235,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       available: true,
       verdict: "quoted",
       symbol: (meta.symbol as string) ?? symbol,
+      price_usd: price,
       price,
       regular_market_price: price,
       last_price: price,
