@@ -98,61 +98,93 @@ async function updateJob(job: AcpJobRecord, status: AcpJobRecord["status"], deta
  * One ACP entry, processed against the job record. Idempotent per key: a
  * redelivered event lands on the same record and never creates a second
  * investigation or a second price.
+ *
+ * SERIALIZED per job key. The live transport fires handlers without awaiting
+ * them (`handlers.onEntry(ref, entry).catch(...)`) and the SSE delivers a
+ * job's entries back-to-back — `job.created` (which reads the on-chain
+ * description and may run the whole intake) and the requirement message.
+ * Concurrent handlers read the same unpriced record, BOTH pass the intake
+ * guard, and race the acceptance act AND the store's atomic writes: one
+ * setBudget lands, the duplicate reverts on-chain (WrongStatus) and its
+ * stale copy clobbers the accepted/funded record — erasing the
+ * investigation link while the buyer's escrow sits funded. The second entry
+ * now waits for the first to settle, then re-reads the record: the guard
+ * sees the price set and no-ops. Cross-process duplicates (the tick's
+ * recovery vs a live handler) are healed by the on-chain WrongStatus
+ * recovery inside intake's catch.
  */
+const entriesInFlight = new Map<string, Promise<AcpJobRecord>>();
+
 export async function handleAcpEntry(
   transport: AcpTransport,
   ref: AcpSessionRef,
   entry: AcpEntry,
 ): Promise<AcpJobRecord> {
   const key = acpJobKey(ref);
-  const job = (await getAcpJob(key)) ?? newJob(ref, entry.clientAddress ?? null);
-  if (entry.clientAddress && !job.clientAddress) job.clientAddress = entry.clientAddress;
+  const prev = entriesInFlight.get(key);
+  if (prev) {
+    try {
+      await prev;
+    } catch {
+      /* the previous handler recorded its failure on the job — proceed */
+    }
+  }
+  const run = (async () => {
+    const job = (await getAcpJob(key)) ?? newJob(ref, entry.clientAddress ?? null);
+    if (entry.clientAddress && !job.clientAddress) job.clientAddress = entry.clientAddress;
 
-  if (entry.kind === "system" && entry.event) {
-    switch (entry.event.type) {
-      case "job.created":
-        // First sight: keep the record; the requirement follows — either as a
-        // job-room message (registered agent wallets) or, failing that, from
-        // the job's own on-chain description (any wallet can transact).
-        if (job.status === "received") {
-          await updateJob(job, "received", "job.created observed; waiting for the requirement");
-          await maybeIntakeFromDescription(transport, ref, job);
-        }
-        break;
-      case "budget.set":
-        break; // our own act, echoed
-      case "job.funded":
-        if (job.status === "accepted") {
-          job.fundedAt = new Date().toISOString();
-          await startInvestigation(transport, job);
-        }
-        break;
-      case "job.submitted":
-        if (job.status === "delivered") await updateJob(job, "delivered", "deliverable submitted on-chain; awaiting the evaluator");
-        break;
-      case "job.completed":
-        if (job.deliverable) {
-          job.settlementUsdCents = job.priceUsdCents;
-          job.settlementSettled = true;
-          job.completedAt = new Date().toISOString();
-          await updateJob(job, "completed", "evaluator approved — ACP escrow settled");
-        }
-        break;
-      case "job.rejected":
-        if (job.deliverable) await updateJob(job, "rejected", "evaluator rejected the deliverable");
-        break;
-      case "job.expired":
-        if (!job.settlementSettled) await updateJob(job, "expired", "the job expired before settlement");
-        break;
+    if (entry.kind === "system" && entry.event) {
+      switch (entry.event.type) {
+        case "job.created":
+          // First sight: keep the record; the requirement follows — either as a
+          // job-room message (registered agent wallets) or, failing that, from
+          // the job's own on-chain description (any wallet can transact).
+          if (job.status === "received") {
+            await updateJob(job, "received", "job.created observed; waiting for the requirement");
+            await maybeIntakeFromDescription(transport, ref, job);
+          }
+          break;
+        case "budget.set":
+          break; // our own act, echoed
+        case "job.funded":
+          if (job.status === "accepted") {
+            job.fundedAt = new Date().toISOString();
+            await startInvestigation(transport, job);
+          }
+          break;
+        case "job.submitted":
+          if (job.status === "delivered") await updateJob(job, "delivered", "deliverable submitted on-chain; awaiting the evaluator");
+          break;
+        case "job.completed":
+          if (job.deliverable) {
+            job.settlementUsdCents = job.priceUsdCents;
+            job.settlementSettled = true;
+            job.completedAt = new Date().toISOString();
+            await updateJob(job, "completed", "evaluator approved — ACP escrow settled");
+          }
+          break;
+        case "job.rejected":
+          if (job.deliverable) await updateJob(job, "rejected", "evaluator rejected the deliverable");
+          break;
+        case "job.expired":
+          if (!job.settlementSettled) await updateJob(job, "expired", "the job expired before settlement");
+          break;
+      }
+      return job;
+    }
+
+    // A message: the first requirement on an unpriced job is the intake.
+    if (entry.kind === "message" && entry.content && !job.priceUsdCents && (job.status === "received" || job.status === "validated")) {
+      return intake(transport, ref, job, entry.content);
     }
     return job;
+  })();
+  entriesInFlight.set(key, run);
+  try {
+    return await run;
+  } finally {
+    if (entriesInFlight.get(key) === run) entriesInFlight.delete(key);
   }
-
-  // A message: the first requirement on an unpriced job is the intake.
-  if (entry.kind === "message" && entry.content && !job.priceUsdCents && (job.status === "received" || job.status === "validated")) {
-    return intake(transport, ref, job, entry.content);
-  }
-  return job;
 }
 
 /**
@@ -190,8 +222,35 @@ async function maybeIntakeFromDescription(transport: AcpTransport, ref: AcpSessi
   }
 }
 
-/** Intake: parse and validate the requirement; price (accept) or refuse. */
+/** Intake: parse and validate the requirement; price (accept) or refuse.
+ *
+ *  ONE intake per job per process: the job's requirement can arrive TWICE —
+ *  the job.created entry reads the on-chain description and the room message
+ *  carries it — and both pass the unpriced guard, racing the acceptance act.
+ *  Two concurrent setBudgets: one lands, the other reverts on-chain
+ *  (WrongStatus — the job is already priced and may even be FUNDED) and its
+ *  stale copy CLOBBERS the accepted/funded record, erasing the investigation
+ *  link while the buyer's escrow sits on-chain. The in-flight set makes the
+ *  second caller yield to the first; anything the first missed is healed by
+ *  the on-chain recovery in the catch below.
+ */
+const intakesInFlight = new Set<string>();
+
 async function intake(transport: AcpTransport, ref: AcpSessionRef, job: AcpJobRecord, raw: string): Promise<AcpJobRecord> {
+  const key = acpJobKey(ref);
+  if (intakesInFlight.has(key)) {
+    // A live intake is already driving this job — return what it landed.
+    return (await getAcpJob(key)) ?? job;
+  }
+  intakesInFlight.add(key);
+  try {
+    return await runIntake(transport, ref, job, raw);
+  } finally {
+    intakesInFlight.delete(key);
+  }
+}
+
+async function runIntake(transport: AcpTransport, ref: AcpSessionRef, job: AcpJobRecord, raw: string): Promise<AcpJobRecord> {
   job.rawRequirement = raw.slice(0, 4000);
   let parsed: Record<string, unknown> = {};
   try {
@@ -231,8 +290,34 @@ async function intake(transport: AcpTransport, ref: AcpSessionRef, job: AcpJobRe
   try {
     await transport.setBudget(ref, offering.priceUsdCents);
   } catch (err) {
-    job.priceUsdCents = null; // not priced until the act actually lands
     const reason = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").trim().slice(0, 160);
+    // A setBudget revert is NOT always a pricing failure. A duplicate intake
+    // (or a recovery sweep racing the live SSE handler) re-runs the act on a
+    // job that was ALREADY priced — the contract rejects it with WrongStatus
+    // while the budget sits set on-chain, and a FUNDED job holds the buyer's
+    // escrow. The CHAIN is the truth, so read it: a set budget means the job
+    // is priced; FUNDED means it is paid and its investigation must open NOW.
+    let onchain: { status: number; budgetRaw: string } | null = null;
+    try {
+      onchain = (await transport.readJobOnChain?.(ref)) ?? null;
+    } catch {
+      onchain = null; // chain read unavailable — keep the honest failure path
+    }
+    const budgetSet = onchain ? BigInt(onchain.budgetRaw) > 0n : false;
+    const statusNum = onchain ? Number(onchain.status) : -1;
+    if (budgetSet && (statusNum === 0 || statusNum === 1)) {
+      job.priceUsdCents = offering.priceUsdCents;
+      job.acceptedAt = job.acceptedAt ?? new Date().toISOString();
+      if (statusNum === 1) {
+        job.fundedAt = job.fundedAt ?? new Date().toISOString();
+        await updateJob(job, "accepted", `on-chain read: the job is already FUNDED with the budget set (a duplicate intake raced the acceptance act: ${reason}); opening the investigation`);
+        await startInvestigation(transport, job);
+        return job;
+      }
+      await updateJob(job, "accepted", `on-chain read: the budget is already set on-chain (a duplicate intake raced the acceptance act: ${reason}); awaiting the buyer's funding`);
+      return job;
+    }
+    job.priceUsdCents = null; // not priced until the act actually lands
     await updateJob(job, "validated", `the acceptance act (setBudget) failed — the job is NOT priced yet: ${reason}`);
     throw err;
   }

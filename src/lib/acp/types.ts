@@ -94,6 +94,13 @@ export interface AcpTransport {
    *  for wallets registered as agents — any wallet can transact on-chain).
    *  Optional: the mock always provides it; real fetches the live job. */
   jobDescription?(ref: AcpSessionRef): Promise<string | null>;
+  /** The job's ON-CHAIN truth — contract status and the set budget — read
+   *  directly from the ACP contract. Recovery decisions need the chain, not
+   *  the store: a setBudget that "fails" because a duplicate intake raced
+   *  the first one reverts with on-chain WrongStatus while the job is in
+   *  fact already priced (and possibly FUNDED, holding the buyer's escrow).
+   *  Optional: the mock simulates it for tests; real reads the contract. */
+  readJobOnChain?(ref: AcpSessionRef): Promise<{ status: number; budgetRaw: string } | null>;
   /** Live-transport diagnostics: SSE stream state and the last handler error.
    *  The mock reports connected: null — there is no connection to be honest about. */
   diagnostics?(): { connected: boolean | null; lastError: string | null };
