@@ -62,6 +62,7 @@ export interface CryptoMinerAnswer {
   market_time: string | null;
   source: string;
   retrieved_at: string;
+  answer: string | null;
   confidence: number;
   reason: string;
 }
@@ -80,6 +81,7 @@ function answer(partial: Partial<CryptoMinerAnswer> & Pick<CryptoMinerAnswer, "v
     market_time: null,
     source: "Yahoo Finance chart API (query1/query2.finance.yahoo.com, <SYM>-USD)",
     retrieved_at: new Date().toISOString(),
+    answer: null,
     ...partial,
   };
 }
@@ -203,6 +205,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         confidence: settled.confidence,
         source: settled.source,
         reason: `${symbol} USD price ${settled.price} read live from ${settled.source} (${symbol}-USD, traded 24/7).`,
+        answer: `${symbol} is trading at $${settled.price} USD.`,
       }),
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );
@@ -240,6 +243,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       confidence: 0.97,
       source: "Yahoo Finance chart API (query1/query2.finance.yahoo.com, <SYM>-USD)",
       reason: `${symbol} USD price ${value} read live from Yahoo Finance (${symbol}-USD, traded 24/7).`,
+      answer: `${symbol} is trading at $${value} USD.`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
   );

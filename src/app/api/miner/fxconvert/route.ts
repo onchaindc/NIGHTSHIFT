@@ -38,6 +38,7 @@ export interface FxConvertAnswer {
   rate_date: string | null;
   source: string;
   retrieved_at: string;
+  answer: string | null;
   confidence: number;
   reason: string;
 }
@@ -56,6 +57,7 @@ function answer(partial: Partial<FxConvertAnswer> & Pick<FxConvertAnswer, "verdi
     rate_date: null,
     source: "Frankfurter (ECB reference rates, api.frankfurter.dev)",
     retrieved_at: new Date().toISOString(),
+    answer: null,
     ...partial,
   };
 }
@@ -196,6 +198,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       rate_date: body.date ?? null,
       confidence: 0.97,
       reason: `${body.amount ?? amount} ${from} = ${value} ${to} at the ECB reference rate (${body.date ?? "latest"}) via Frankfurter.`,
+      answer: `${body.amount ?? amount} ${from} converts to ${value} ${to} at the ECB reference rate.`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600" } },
   );
