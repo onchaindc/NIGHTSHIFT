@@ -86,11 +86,27 @@ async function main() {
       console.log(JSON.stringify(free.parsed, null, 2));
     } else {
       const evidence = await call(client, "nightshift_get_task_evidence", { taskId: free.parsed.taskId });
-      record("nightshift_get_task_evidence", !evidence.result.isError, `evidence=${evidence.parsed.evidence?.length ?? 0}, criteria=${!!evidence.parsed.criteria}`);
+      // Anonymous callers are REFUSED evidence by design (private to the task
+      // owner and the deployment operator). Without a token that refusal is
+      // the pass condition; with a token the full trail must come back.
+      const refused = evidence.result.isError && (evidence.parsed.redacted === true || /private/.test(String(evidence.parsed.error ?? "")));
+      record(
+        "nightshift_get_task_evidence",
+        TOKEN ? !evidence.result.isError : refused,
+        TOKEN
+          ? `evidence=${evidence.parsed.evidence?.length ?? 0}, criteria=${!!evidence.parsed.criteria}`
+          : `refused anonymously as designed (redacted=${evidence.parsed.redacted === true})`,
+      );
 
       const verify = await call(client, "nightshift_verify_task", { taskId: free.parsed.taskId });
-      record("nightshift_verify_task (independent)", !verify.result.isError,
-        `verdict=${verify.parsed.verdict} checks=${verify.parsed.checks?.length} gaps=${verify.parsed.unresolvedGaps?.length}`);
+      const verifyRefused = verify.result.isError && /operator|owner|private|authenticat/i.test(String(verify.parsed.error ?? ""));
+      record(
+        "nightshift_verify_task (independent)",
+        TOKEN ? !verify.result.isError : verifyRefused,
+        TOKEN
+          ? `verdict=${verify.parsed.verdict} checks=${verify.parsed.checks?.length} gaps=${verify.parsed.unresolvedGaps?.length}`
+          : "refused anonymously as designed",
+      );
     }
 
     if (TOKEN) {
