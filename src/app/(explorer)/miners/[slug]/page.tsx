@@ -303,20 +303,15 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
         </section>
       )}
 
-      {/* Terminal hook */}
-      <section className="mt-12 flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-amber/40 bg-amber-soft/40 p-6">
-        <div className="min-w-0 max-w-[68ch]">
-          <p className="x-tag">OPEN IN THE INTERACTIVE TERMINAL</p>
-          <p className="mt-3 text-[13.5px] leading-relaxed text-ink-soft">
-            Ask this miner directly: the Terminal pins the request to {miner.name}, shows the x402 price before anything
-            is signed, and returns the answer with its receipt.
-          </p>
-        </div>
-        <Link href={askHref(askIntents[0])} className="btn-primary !min-h-10 !px-4">
-          Open Terminal
-          <ArrowRight size={13} aria-hidden />
+      {/* Terminal entry — one quiet line. The page carries the registry
+          record; no promotional banner block. */}
+      <p className="mt-10 border-t border-edge pt-5 text-[12.5px] leading-relaxed text-ink-soft">
+        Ask this miner directly —{" "}
+        <Link href={askHref(askIntents[0])} className="text-amber underline decoration-amber/40 underline-offset-4 hover:text-amber-soft">
+          open it in the Terminal
         </Link>
-      </section>
+        . The x402 price is shown before anything is signed; the answer arrives with its receipt.
+      </p>
     </article>
   );
 }
