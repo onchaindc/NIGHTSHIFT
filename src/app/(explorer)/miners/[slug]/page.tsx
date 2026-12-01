@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown } from "lucide-react";
 
 import { fetchMiners, type NetworkMiner } from "@/lib/explorer/network";
 import { fleetForSlug, slugRuns, verdictTone } from "@/lib/miner-fleet";
@@ -230,21 +230,32 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
         </section>
       )}
 
-      {/* Operations log — served by this deployment */}
+      {/* Operations log — served by this deployment. Collapsed by default:
+          the page is the miner's registry record; the execution history is
+          one line away, and its summary (count, last verdict) rides on the
+          disclosure row so the health answer costs no space at all. */}
       {ours && (
         <section className="mt-10">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <p className="x-label">Operations log — this deployment</p>
-            <span className="tabular text-[11px] text-ink-faint">{runs.length} most recent</span>
-          </div>
-          <div className="mt-3 overflow-hidden rounded-lg border border-edge bg-panel">
-            {runs.length === 0 ? (
-              <p className="px-4 py-4 text-[12.5px] text-ink-faint">
-                No executions in the current log window. The endpoint answers whether or not the log is populated — this panel reads this
+          {runs.length === 0 ? (
+            <>
+              <p className="x-label">Operations log — this deployment</p>
+              <p className="mt-3 rounded-lg border border-edge bg-panel px-4 py-3 text-[12.5px] text-ink-faint">
+                No executions in the current log window. The endpoint answers whether or not the log is populated — this page reads this
                 deployment&apos;s store only.
               </p>
-            ) : (
-              <ul className="divide-y divide-edge">
+            </>
+          ) : (
+            <details className="group rounded-lg border border-edge bg-panel">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                <span className="text-[12.5px] font-medium text-ink">
+                  Operations log — this deployment
+                  <span className="tabular ml-2 text-[11px] font-normal text-ink-faint">
+                    {runs.length} run{runs.length === 1 ? "" : "s"} · last {runs[0].verdict ?? "—"}
+                  </span>
+                </span>
+                <ChevronDown size={14} aria-hidden className="text-ink-faint transition-transform group-open:rotate-180" />
+              </summary>
+              <ul className="divide-y divide-edge border-t border-edge">
                 {runs.map((r) => {
                   const tone = verdictTone(r.verdict);
                   return (
@@ -271,9 +282,9 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
                   );
                 })}
               </ul>
-            )}
-          </div>
-          <p className="x-tag mt-2.5">EXECUTION LOG OF THIS DEPLOYMENT · THE NETWORK&apos;S PAID RECEIPTS LIVE ON THE PROTOCOL</p>
+              <p className="x-tag border-t border-edge px-4 py-2">EXECUTION LOG OF THIS DEPLOYMENT · THE NETWORK&apos;S PAID RECEIPTS LIVE ON THE PROTOCOL</p>
+            </details>
+          )}
         </section>
       )}
 
