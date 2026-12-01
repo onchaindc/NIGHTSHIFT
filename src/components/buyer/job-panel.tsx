@@ -223,6 +223,12 @@ export function JobPanel({
                 Approve paid run — release the investigation
               </button>
             )}
+            {view.action === "approve" && !onApproveRun && (
+              <p className="text-[11.5px] leading-relaxed text-ink-faint">
+                The parked run could not be resolved for release on this refresh — its task record has moved past the approval gate (or could not be
+                read). No signature is needed here; the desk re-resolves on every poll and the provider sweep advances this job either way.
+              </p>
+            )}
             {view.action === "review" && chainJob?.status === 2 && (
               <button type="button" onClick={onReleaseEscrow} disabled={busy !== null} className="btn-primary !min-h-9">
                 {busy === "release" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
