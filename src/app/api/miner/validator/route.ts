@@ -140,7 +140,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const slashed = row.validator.slashed;
   const exited = Number.isFinite(exitEpoch) && exitEpoch !== FAR_FUTURE_EPOCH;
   const currentEpoch = Math.floor(Date.now() / 1000 - GENESIS_UNIX) / EPOCH_SECONDS;
-  const activeSinceDays = Number.isFinite(activationEpoch) && activationEpoch > 0 ? Math.max(0, Math.round(((currentEpoch - activationEpoch) * EPOCH_SECONDS) / 86_400)) : null;
+  const activeSinceDays = Number.isFinite(activationEpoch) && activationEpoch >= 0 ? Math.max(0, Math.round(((currentEpoch - activationEpoch) * EPOCH_SECONDS) / 86_400)) : null;
   const isActive = (status === "active_ongoing" || status === "active_exiting") && !exited;
   const confidence = isActive ? 0.95 : 0.9;
 
