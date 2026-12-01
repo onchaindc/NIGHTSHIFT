@@ -6,6 +6,7 @@ import {
   buyerPhaseOf,
   getBuyerJob,
   registerBuyerJob,
+  shouldNudgeAcpSweep,
   updateBuyerJob,
   BUYER_PHASE_LABEL,
 } from "@/lib/acp/buyer";
@@ -144,6 +145,29 @@ describe("buyer phases map from the provider's real lifecycle", () => {
     expect(buyerActionOf("review_delivery", null)).toBe("review");
     expect(buyerActionOf("completed", null)).toBe("none");
     expect(buyerActionOf("rejected_intake", null)).toBe("none");
+  });
+});
+
+describe("the buyer poll drives the sweep for every non-terminal phase", () => {
+  /**
+   * THE stuck-investigation regression: the nudge trigger used to fire only
+   * for submitted/reading (pricing), so a needs_approval or processing job
+   * sat frozen at its phase on serverless even after the buyer's approve
+   * click released the run — the click advances the TASK, but only the
+   * sweep advances the PROVIDER record the phase is read from. Every
+   * non-terminal phase must nudge; terminal ones must not.
+   */
+  it("investigation phases (needs_approval, processing) wake the sweep", () => {
+    expect(shouldNudgeAcpSweep(["needs_approval"])).toBe(true);
+    expect(shouldNudgeAcpSweep(["processing"])).toBe(true);
+  });
+
+  it("every pre-terminal phase wakes the sweep, terminal phases never do", () => {
+    expect(shouldNudgeAcpSweep(["submitted", "reading", "awaiting_payment", "review_delivery"])).toBe(true);
+    expect(shouldNudgeAcpSweep(["completed", "rejected", "expired", "failed", "rejected_intake"])).toBe(false);
+    expect(shouldNudgeAcpSweep([])).toBe(false);
+    // one live job among finished ones still drives recovery
+    expect(shouldNudgeAcpSweep(["completed", "needs_approval", "failed"])).toBe(true);
   });
 });
 

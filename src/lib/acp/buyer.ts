@@ -193,6 +193,22 @@ export function buyerActionOf(phase: BuyerPhase, job: BuyerJobRecord | null): "f
   return "none";
 }
 
+/** Phases whose job is finished — the poll stops driving the sweep for these. */
+const SWEEP_TERMINAL_PHASES = new Set<BuyerPhase>(["completed", "rejected", "expired", "failed", "rejected_intake"]);
+
+/**
+ * The buyer poll's flow-driver rule: ANY non-terminal job wakes the provider
+ * sweep. On serverless there is no SSE between requests and the tick cron
+ * runs once a day, so the sweep is the only thing that advances the provider
+ * record the phase is read from — a needs_approval or processing job whose
+ * poll did not nudge froze at its phase even after the buyer's approve click
+ * released the run (the click advances the TASK; only the sweep advances the
+ * PROVIDER record). The nudge itself is throttled and bounded.
+ */
+export function shouldNudgeAcpSweep(phases: readonly BuyerPhase[]): boolean {
+  return phases.some((p) => !SWEEP_TERMINAL_PHASES.has(p));
+}
+
 /** The merged record the buyer's desk renders. */
 export interface BuyerJobView {
   buyer: BuyerJobRecord;
