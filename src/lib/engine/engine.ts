@@ -348,7 +348,7 @@ export async function approveTask(id: string, deps: EngineDeps = defaultDeps()):
   transition(task, "executing");
   event(task, "plan_approved", "Plan approved by the user, execution begins", deps.now);
   await saveTask(task);
-  return runPlan(task, deps);
+  return runPlanGuarded(task, deps);
 }
 
 export async function rejectTask(id: string, deps: EngineDeps = defaultDeps()): Promise<TaskRecord> {
@@ -365,13 +365,63 @@ export async function rejectTask(id: string, deps: EngineDeps = defaultDeps()): 
 /* Execution                                                           */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Run liveness: the resume lease                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Runners live in THIS process's memory; the task record lives in the store.
+ * A serverless window that dies mid-run leaves the record saying "executing"
+ * while no runner exists anywhere — the exact shape that made the ACP tick
+ * report "the engine is running" forever on a job the buyer was watching.
+ * Two guards make resuming safe:
+ *
+ *   liveRuns — the in-process claim. A sweep in the same instance NEVER
+ *   resumes a run this process is still executing (double execution would
+ *   re-pay steps); across instances the set dies with the instance and
+ *   correctly reports nothing live.
+ *
+ *   runLeaseAt — the stored lease, written at run start and refreshed at
+ *   every checkpoint. A different instance may resume only once the lease is
+ *   older than RUN_LEASE_STALE_MS — comfortably longer than any single plan
+ *   step (every step's network work is timeout-bounded), so a slow-but-alive
+ *   step never reads as dead.
+ */
+export const RUN_LEASE_STALE_MS = 6 * 60_000;
+
+const liveRuns = new Set<string>();
+
+/** True while THIS process has a runner executing the task. */
+export function isRunLive(taskId: string): boolean {
+  return liveRuns.has(taskId);
+}
+
+/** A run is resumable from the record alone when its lease went quiet. */
+export function runLeaseStale(task: Pick<TaskRecord, "runLeaseAt">, now: number = Date.now()): boolean {
+  const lease = task.runLeaseAt ?? 0;
+  return now - lease > RUN_LEASE_STALE_MS;
+}
+
+/** The guarded entry both public runners go through: claim the in-process
+ *  set, write a fresh lease, restore it on the way out. */
+async function runPlanGuarded(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> {
+  liveRuns.add(task.id);
+  task.runLeaseAt = Date.now();
+  await saveTask(task);
+  try {
+    return await runPlan(task, deps);
+  } finally {
+    liveRuns.delete(task.id);
+  }
+}
+
 export async function runTask(id: string, deps: EngineDeps = defaultDeps()): Promise<TaskRecord> {
   const task = await getTask(id);
   if (!task) throw new EngineError(`task ${id} not found`);
   if (task.state !== "executing") {
     throw new EngineError(`task ${id} is ${task.state}; runTask requires the executing state`);
   }
-  return runPlan(task, deps);
+  return runPlanGuarded(task, deps);
 }
 
 /**
@@ -383,6 +433,9 @@ export async function runTask(id: string, deps: EngineDeps = defaultDeps()): Pro
 async function markCheckpoint(task: TaskRecord, stepIndex: number, outputs: ExecutionOutputs): Promise<void> {
   const done = Math.max(stepIndex + 1, task.progress?.completedSteps ?? 0);
   task.progress = { completedSteps: done };
+  // The lease refresh rides the checkpoint write: a run that keeps completing
+  // steps is alive, whatever wall-clock time passes between the steps.
+  task.runLeaseAt = Date.now();
   try {
     const snap = JSON.stringify(outputs);
     task.checkpointOutputs = snap.length <= 120_000 ? snap : null;

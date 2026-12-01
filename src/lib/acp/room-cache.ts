@@ -24,8 +24,15 @@
  */
 
 export interface SingleRoomCache<T> {
-  /** The room: opened at most once (plus one honest retry per backoff window after failures). */
-  get(): Promise<T>;
+  /**
+   * The room: opened at most once (plus one honest retry per backoff window
+   * after failures). `fresh` marks an EXPLICIT user act — a tap on the desk
+   * or a purchase flow — and overrides the dismissal backoff: a buyer who
+   * taps "load the notes" after having declined the signature is asking for
+   * the prompt again, and the desk must not sit in backoff against the
+   * person it is serving. Background callers (polls, effects) never pass it.
+   */
+  get(options?: { fresh?: boolean }): Promise<T>;
   /** True while a recent failure still blocks automatic re-opening. */
   backingOff(): boolean;
 }
@@ -38,9 +45,9 @@ export function singleRoomCache<T>(
   let room: Promise<T> | null = null;
   let lastFailureAt = 0;
   return {
-    get(): Promise<T> {
+    get(cacheOptions?: { fresh?: boolean }): Promise<T> {
       if (room) return room;
-      if (Date.now() - lastFailureAt < backoffMs) {
+      if (!cacheOptions?.fresh && Date.now() - lastFailureAt < backoffMs) {
         return Promise.reject(
           new Error("the job room signature was recently declined — the desk will ask for it again shortly"),
         );

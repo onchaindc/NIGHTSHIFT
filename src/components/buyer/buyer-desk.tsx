@@ -55,6 +55,7 @@ import {
   ensureWalletChain,
   readWalletChainId,
   BASE_CHAIN_ID,
+  SignGateLockedError,
   type BuyerRail,
   type Eip1193Provider,
   type OnChainJobView,
@@ -130,6 +131,11 @@ export function BuyerDesk() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [chainJob, setChainJob] = useState<OnChainJobView | null>(null);
   const [room, setRoom] = useState<RoomEntry[]>([]);
+  /** Bumped by an explicit tap to re-open the (gated) job room. */
+  const [roomTick, setRoomTick] = useState(0);
+  /** True when the room open failed ONLY because the sign gate is locked —
+   *  the desk offers the tap instead of letting any popup surprise the buyer. */
+  const [roomLocked, setRoomLocked] = useState(false);
 
   const activeKeyRef = useRef<string | null>(null);
   activeKeyRef.current = activeKey;
@@ -287,23 +293,37 @@ export function BuyerDesk() {
   }, [rail, active, active?.buyer.jobId]);
 
   // Job-room history for the open job (the provider's messages) — the room
-  // exists once the requirement was posted.
+  // exists once the requirement was posted. The refresh triggers are
+  // DELIBERATE: the job changing, the PHASE changing, or an explicit tap.
+  // This effect used to depend on `active` itself, whose object identity
+  // churns on every 5 s poll — so each pass reached for the room transport,
+  // whose token expires, and a long investigation re-signed the wallet
+  // challenge while the buyer was watching (phase two of the Privy popup
+  // storm). With the sign gate locked — no recent user gesture — the desk
+  // renders the tap-to-load affordance instead of ever prompting.
+  const activeJobId = active?.buyer.jobId ?? null;
+  const requirementSent = Boolean(active?.buyer.requirementSentAt);
+  const activePhase = active?.phase ?? null;
   useEffect(() => {
-    if (!rail || !active || !active.buyer.requirementSentAt) return;
+    if (!rail || !activeJobId || !requirementSent) return;
     let cancelled = false;
     (async () => {
       try {
         const chat = await rail.openJobRoom();
-        const history = await chat.getHistory(active.buyer.jobId);
-        if (!cancelled) setRoom(history);
-      } catch {
+        const history = await chat.getHistory(activeJobId);
+        if (!cancelled) {
+          setRoom(history);
+          setRoomLocked(false);
+        }
+      } catch (err) {
+        if (!cancelled && err instanceof SignGateLockedError) setRoomLocked(true);
         /* the room is a convenience; the deliverable comes through the ledger */
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [rail, active, active?.buyer.key, active?.buyer.requirementSentAt]);
+  }, [rail, activeJobId, requirementSent, activePhase, roomTick]);
 
   /* ---------------- journey actions ---------------- */
 
@@ -382,7 +402,12 @@ export function BuyerDesk() {
       // on it — the requirement already rode the on-chain description.
       void (async () => {
         try {
-          const chat = await rail.openJobRoom();
+          // The buyer just acted — arm the sign gate so the room post may
+          // prompt the wallet within its intent window, and open fresh so a
+          // previously declined signature does not sit in backoff against an
+          // explicit purchase act.
+          rail.noteSignIntent();
+          const chat = await rail.openJobRoom({ fresh: true });
           await chat.postMessage(body.job!.buyer.jobId, body.job!.buyer.requirementJson, "requirement");
           await fetch("/api/acp/buyer/jobs", {
             method: "POST",
@@ -721,6 +746,26 @@ export function BuyerDesk() {
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+            {room.length === 0 && roomLocked && (
+              <div className="rounded-lg border border-edge bg-panel-2 px-3.5 py-3">
+                <p className="text-[10.5px] uppercase tracking-[0.1em] text-ink-faint">Job room</p>
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-soft">
+                  The provider&apos;s live notes wait behind your signature — background refreshes never prompt the
+                  wallet on their own.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    rail?.noteSignIntent();
+                    setRoomTick((t) => t + 1);
+                  }}
+                  disabled={busy !== null}
+                  className="btn-quiet mt-2 !min-h-8 !text-[12px]"
+                >
+                  Load the provider&apos;s notes
+                </button>
               </div>
             )}
           </JobPanel>

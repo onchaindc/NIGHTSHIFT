@@ -420,6 +420,14 @@ export interface TaskRecord {
   progress?: { completedSteps?: number };
   /** Serialized ExecutionOutputs snapshot as of the last checkpoint (resume seed). */
   checkpointOutputs?: string | null;
+  /**
+   * The run's liveness lease: refreshed by the engine at run start and at
+   * every checkpoint. A record whose lease is older than the engine's
+   * RUN_LEASE_STALE_MS and which no runner in this process claims (isRunLive)
+   * is a run that DIED with its serverless window — the ACP tick resumes it
+   * from the checkpoint instead of reporting "the engine is running" forever.
+   */
+  runLeaseAt?: number | null;
   /** Set on a continuation task built by buildResumedTask. */
   resumedFrom?: string;
   /**
