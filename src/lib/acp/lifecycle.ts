@@ -444,6 +444,9 @@ export function buildDeliverable(inv: DeskInvestigation, tasks: TaskRecord[]): D
  */
 export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: number; submitted: string[]; notes: string[] }> {
   const { listAcpJobs } = await import("./store");
+  // The resume liveness guards ride the same lazy engine import the release
+  // path uses — no new static edge into the engine module graph.
+  const { isRunLive, runLeaseStale } = await import("@/lib/engine/engine");
   const jobs = await listAcpJobs();
   const submitted: string[] = [];
   const notes: string[] = [];
@@ -588,6 +591,39 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
       continue;
     }
     if (paidState === "executing" || paidState === "verifying") {
+      // RESUME, not just report. This branch used to only re-write "the
+      // engine is running" — but the runner lives in a serverless window that
+      // ends with its request/after() budget, so the honest reading of
+      // `executing` here is almost always "the runner is DEAD and the record
+      // is stale": the job spun on the buyer's desk until some later event
+      // happened to arrive (and, before the cron change, all day if the buyer
+      // closed the tab). The engine's checkpoint makes resuming safe:
+      // completed steps are persisted and never re-paid, and the liveness
+      // lease (liveRuns + runLeaseAt) refuses a resume while a runner is
+      // genuinely still working — in this process by claim, in another by
+      // lease age. Only `executing` resumes; `verifying` has no runTask entry
+      // and keeps the truthful report.
+      if (paidState === "executing" && paidTask && !isRunLive(paidTask.id) && runLeaseStale(paidTask)) {
+        const { runTask } = await import("@/lib/engine/engine");
+        const resume = runTask(paidTask.id).catch((err) =>
+          notes.push(`${job.key}: resume attempt failed (${err instanceof Error ? err.message.slice(0, 140) : "unknown"})`),
+        );
+        try {
+          // Request scope (route handler or an after() callback): hand the
+          // resumed run to the framework's background continuation, the same
+          // contract releasePaidRun uses.
+          after(() => resume);
+        } catch {
+          /* no request scope (tests, boot) — the promise runs on its own */
+        }
+        void resume.catch(() => {});
+        await updateJob(
+          job,
+          "executing",
+          `the execution window ended mid-run — the sweep resumed run ${paidTask.id} from its last checkpoint (completed steps are never re-paid)`,
+        );
+        continue;
+      }
       await updateJob(job, "executing", "approved by a human through the existing gate; the engine is running");
       continue;
     }
