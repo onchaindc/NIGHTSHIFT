@@ -41,6 +41,7 @@ import { RequestConfig } from "./request-config";
 import { ReviewStage } from "./review-stage";
 import { HistoryView } from "./history-view";
 import { StageNav } from "./stage-nav";
+import { SlimBanner } from "@/components/taskParts";
 import { ErrorNotice } from "./error-notice";
 import type { BuyerJobView } from "@/lib/acp/buyer";
 import type { AcpServiceOffering } from "@/lib/acp/types";
@@ -779,15 +780,17 @@ export function BuyerDesk() {
           )}
           {railError && <div className="mt-2"><ErrorNotice error={railError} /></div>}
           {rail && !networkOk && (
-            <div className="mt-2.5 space-y-2 rounded-lg border border-amber/40 bg-amber-soft/40 px-3 py-2.5">
-              <p className="text-[12px] leading-relaxed text-amber-deep">
-                Your wallet is on {walletChainId === null ? "an unknown network" : `chain ${walletChainId}`}. Transactions only sign on Base (8453) — switch to continue.
-              </p>
-              <button type="button" onClick={() => void switchToBase()} disabled={switching} className="btn-signal !min-h-8 !text-[12px]">
-                {switching ? <LoaderCircle size={12} className="animate-spin" aria-hidden /> : <ShieldCheck size={12} aria-hidden />}
-                {switching ? "Check your wallet…" : "Switch wallet to Base"}
-              </button>
-            </div>
+            <SlimBanner
+              tone="warn"
+              className="mt-2.5"
+              title={`Your wallet is on ${walletChainId === null ? "an unknown network" : `chain ${walletChainId}`}. Transactions only sign on Base (8453) — switch to continue.`}
+              action={
+                <button type="button" onClick={() => void switchToBase()} disabled={switching} className="btn-signal !min-h-8 !text-[12px]">
+                  {switching ? <LoaderCircle size={12} className="animate-spin" aria-hidden /> : <ShieldCheck size={12} aria-hidden />}
+                  {switching ? "Check your wallet…" : "Switch wallet to Base"}
+                </button>
+              }
+            />
           )}
         </div>
       )}
