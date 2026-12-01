@@ -397,6 +397,42 @@ textarea {
   cursor: not-allowed;
 }
 
+/* Mid-tier action: ink foreground on a raised panel — for the buttons that
+   matter more than quiet but must not compete with the primary. Previously
+   referenced (run flow, BTC-mining console) without a definition. */
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--color-edge-strong);
+  background: var(--color-panel-2);
+  color: var(--color-ink);
+  padding: 0 1rem;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(22, 24, 29, 0.06);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+.btn-secondary:hover {
+  border-color: var(--color-ink-soft);
+  box-shadow: 0 2px 8px rgba(22, 24, 29, 0.09);
+  transform: translateY(-1px);
+}
+.btn-secondary:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 2px rgba(22, 24, 29, 0.06);
+}
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* ------------------------------------------------------------------ *
  * Motion: the ask lifecycle. One travelling packet on a rail, a sweeper
  * along a surface edge, a live dot and a terminal caret. All decorative,

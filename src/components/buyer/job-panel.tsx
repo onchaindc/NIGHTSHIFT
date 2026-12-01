@@ -10,7 +10,7 @@
  * lifecycle — never one instead of the other.
  */
 
-import { Check, ChevronDown, CircleAlert, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
 
 import type { BuyerJobView, BuyerPhase } from "@/lib/acp/buyer";
 import { BUYER_PHASE_LABEL } from "@/lib/acp/buyer";
@@ -19,6 +19,7 @@ import type { StallView } from "@/lib/acp/buyer-stages";
 import type { DeskReport } from "@/lib/desk/types";
 import type { OnChainJobView, TxErrorView } from "@/lib/acp/buyer-browser";
 import { formatUsdc } from "@/lib/acp/buyer-browser";
+import { HeadlineCard } from "@/components/taskParts";
 import { ErrorNotice } from "./error-notice";
 
 const PHASES: { key: BuyerPhase | "settle"; label: string }[] = [
@@ -64,14 +65,6 @@ function phaseTone(phase: BuyerPhase): "working" | "attention" | "done" | "faile
   if (phase === "submitted" || phase === "reading") return "working";
   return "working";
 }
-
-const TONE_CARD: Record<string, string> = {
-  working: "border-teal/30 bg-teal/5",
-  attention: "border-amber/40 bg-amber-soft/40",
-  done: "border-teal/30 bg-teal/5",
-  failed: "border-risk/30 bg-risk/5",
-  stopped: "border-edge bg-panel-2",
-};
 
 const ONCHAIN_STATUS = ["Open", "Funded", "Submitted", "Completed", "Rejected", "Expired"];
 
@@ -201,57 +194,47 @@ export function JobPanel({
         </ol>
 
         {/* Headline + action */}
-        <div className={`rounded-lg border px-3.5 py-3 ${TONE_CARD[tone]}`} role="status">
-          <p className="flex items-center gap-2 text-[14px] font-medium leading-snug text-ink">
-            {tone === "working" && <LoaderCircle size={15} aria-hidden className="shrink-0 animate-spin text-teal" />}
-            {tone === "attention" && <ShieldCheck size={15} aria-hidden className="shrink-0 text-amber-deep" />}
-            {tone === "done" && <Check size={15} aria-hidden className="shrink-0 text-teal" />}
-            {tone === "failed" && <CircleAlert size={15} aria-hidden className="shrink-0 text-risk" />}
-            {head.title}
-          </p>
-          {head.sub && <p className="mt-1 text-[12px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{head.sub}</p>}
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            {view.action === "fund" && (
-              <button type="button" onClick={onApprovePayment} disabled={busy !== null} className="btn-primary !min-h-9">
-                {busy === "fund" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
-                {priceUsdCents !== null ? `Approve payment — fund ${formatUsdc(BigInt(priceUsdCents) * 10_000n)} USDC escrow` : "Approve payment — fund the escrow"}
-              </button>
-            )}
-            {view.action === "approve" && onApproveRun && (
-              <button type="button" onClick={onApproveRun} disabled={busy !== null} className="btn-primary !min-h-9">
-                {busy === "approve-run" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
-                Approve paid run — release the investigation
-              </button>
-            )}
-            {view.action === "approve" && !onApproveRun && (
-              <p className="text-[11.5px] leading-relaxed text-ink-faint">
-                The parked run could not be resolved for release on this refresh — its task record has moved past the approval gate (or could not be
-                read). No signature is needed here; the desk re-resolves on every poll and the provider sweep advances this job either way.
-              </p>
-            )}
-            {view.action === "review" && chainJob?.status === 2 && (
-              <button type="button" onClick={onReleaseEscrow} disabled={busy !== null} className="btn-primary !min-h-9">
-                {busy === "release" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
-                Release escrow — accept delivery
-              </button>
-            )}
-            {view.action === "review" && chainJob && chainJob.status !== 2 && (
-              <p className="text-[11.5px] text-ink-faint">
-                On-chain status is “{ONCHAIN_STATUS[chainJob.status] ?? chainJob.status}” — the release action becomes available once the deliverable is submitted on-chain.
-              </p>
-            )}
-            {actionError && (
-              <div className="w-full">
-                <ErrorNotice error={actionError} />
-              </div>
-            )}
-            {stepNote && (
-              <p className="flex w-full items-center gap-2 text-[11.5px] font-medium text-teal" role="status">
-                <LoaderCircle size={12} className="animate-spin" aria-hidden /> {stepNote}
-              </p>
-            )}
-          </div>
-        </div>
+        <HeadlineCard tone={tone} title={head.title} sub={head.sub}>
+          {view.action === "fund" && (
+            <button type="button" onClick={onApprovePayment} disabled={busy !== null} className="btn-primary !min-h-9">
+              {busy === "fund" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
+              {priceUsdCents !== null ? `Approve payment — fund ${formatUsdc(BigInt(priceUsdCents) * 10_000n)} USDC escrow` : "Approve payment — fund the escrow"}
+            </button>
+          )}
+          {view.action === "approve" && onApproveRun && (
+            <button type="button" onClick={onApproveRun} disabled={busy !== null} className="btn-primary !min-h-9">
+              {busy === "approve-run" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
+              Approve paid run — release the investigation
+            </button>
+          )}
+          {view.action === "approve" && !onApproveRun && (
+            <p className="w-full text-[11.5px] leading-relaxed text-ink-faint">
+              The parked run could not be resolved for release on this refresh — its task record has moved past the approval gate (or could not be
+              read). No signature is needed here; the desk re-resolves on every poll and the provider sweep advances this job either way.
+            </p>
+          )}
+          {view.action === "review" && chainJob?.status === 2 && (
+            <button type="button" onClick={onReleaseEscrow} disabled={busy !== null} className="btn-primary !min-h-9">
+              {busy === "release" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
+              Release escrow — accept delivery
+            </button>
+          )}
+          {view.action === "review" && chainJob && chainJob.status !== 2 && (
+            <p className="w-full text-[11.5px] text-ink-faint">
+              On-chain status is “{ONCHAIN_STATUS[chainJob.status] ?? chainJob.status}” — the release action becomes available once the deliverable is submitted on-chain.
+            </p>
+          )}
+          {actionError && (
+            <div className="w-full">
+              <ErrorNotice error={actionError} />
+            </div>
+          )}
+          {stepNote && (
+            <p className="flex w-full items-center gap-2 text-[11.5px] font-medium text-teal" role="status">
+              <LoaderCircle size={12} className="animate-spin" aria-hidden /> {stepNote}
+            </p>
+          )}
+        </HeadlineCard>
 
         {/* Honest waiting: an unusually long wait is said so — with the
             money-truth (nothing is at risk until the buyer funds) and the
@@ -268,10 +251,14 @@ export function JobPanel({
 
         {/* On-chain transactions — every reference, linked. A signature that
             never happened shows no hash; the desk never reports a
-            transaction as submitted without its hash. */}
-        <div className="rounded-lg border border-edge bg-panel-2 px-3.5 py-3">
-          <p className="text-[10.5px] uppercase tracking-[0.1em] text-ink-faint">On-chain transactions</p>
-          <ul className="mt-1.5 space-y-1">
+            transaction as submitted without its hash. Collapsed by default:
+            reference material, not the state the buyer acts on. */}
+        <details className="group rounded-lg border border-edge bg-panel-2 px-3.5 py-2.5">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+            <span className="text-[10.5px] uppercase tracking-[0.1em] text-ink-faint">On-chain transactions</span>
+            <ChevronDown size={14} aria-hidden className="text-ink-faint transition-transform group-open:rotate-180" />
+          </summary>
+          <ul className="mt-2 space-y-1">
             <TxRow label="Job creation" hash={buyer.txHash} when={buyer.createdAt} />
             <TxRow label="USDC allowance" hash={buyer.allowanceTxHash} />
             <TxRow label="Escrow funding" hash={buyer.fundedTxHash} />
@@ -280,7 +267,7 @@ export function JobPanel({
           <p className="mt-1.5 text-[10.5px] leading-relaxed text-ink-faint">
             Every signature you make lands here with its Basescan link. A row without a link means that signature has not happened yet.
           </p>
-        </div>
+        </details>
 
         {/* On-chain truth row */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -313,9 +300,10 @@ export function JobPanel({
 
         {children}
 
-        {/* The deliverable */}
+        {/* The deliverable — open while the buyer is deciding (review
+            phase); collapsed afterwards so a settled job stays one screen. */}
         {deliverable && (
-          <details className="group rounded-lg border border-edge bg-panel-2" open>
+          <details className="group rounded-lg border border-edge bg-panel-2" open={phase === "review_delivery"}>
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5">
               <span className="text-[12.5px] font-medium text-ink">The deliverable — {deliverable.typeLabel}</span>
               <ChevronDown size={14} aria-hidden className="text-ink-faint transition-transform group-open:rotate-180" />
@@ -406,7 +394,7 @@ export function JobPanel({
 function FullReport({ report }: { report: DeskReport }) {
   const verdict = report.assessment.verdict.replace(/_/g, " ");
   return (
-    <details className="group rounded-lg border border-edge bg-panel-2" open>
+    <details className="group rounded-lg border border-edge bg-panel-2">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5">
         <span className="text-[12.5px] font-medium text-ink">The full report — every section, finding and limitation</span>
         <ChevronDown size={14} aria-hidden className="text-ink-faint transition-transform group-open:rotate-180" />

@@ -5,7 +5,7 @@ import { humanize } from "@/lib/ui/humanize";
 // money/timeOf live in the shared server-safe formatter (see lib/ui/format):
 // server components must never call a VALUE imported from this client module.
 import { money, timeOf } from "@/lib/ui/format";
-import { Check, CircleAlert, CircleHelp, CirclePause, CircleSlash, LoaderCircle, Circle } from "lucide-react";
+import { Check, CircleAlert, CircleHelp, CirclePause, CircleSlash, LoaderCircle, Circle, ShieldCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 /**
@@ -234,8 +234,7 @@ export function ActivityLog({ events }: { events: ExecutionEvent[] }) {
   );
 }
 
-export function OutcomeBlock({ task }: { task: TaskRecord }) {
-  const done = task.state === "completed" && task.result;
+export function OutcomeBlock({ task }: { task: TaskRecord }) {  const done = task.state === "completed" && task.result;
   if (done) {
     // Free answers carry real content on their first line (gas figure, price);
     // paid answers open with a miner attribution line that is not the answer;
@@ -296,4 +295,127 @@ export function OutcomeBlock({ task }: { task: TaskRecord }) {
     return <p className="text-[14px] leading-relaxed text-ink-soft">You rejected the plan. Nothing happened and nothing was charged.</p>;
   }
   return null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Compact status primitives — the shared vocabulary for warnings,
+ * confirmations and process states. The rule they enforce: status never
+ * buys vertical space it does not need. One row where one row suffices,
+ * details on demand, and in-flight states float as a pill instead of
+ * stacking another full-width block.
+ * ------------------------------------------------------------------ */
+
+export type BannerTone = "neutral" | "info" | "good" | "warn" | "bad";
+
+const BANNER_BOX: Record<BannerTone, string> = {
+  neutral: "border-edge bg-panel-2 text-ink-soft",
+  info: "border-blue/40 bg-blue/10 text-blue",
+  good: "border-teal/40 bg-teal/10 text-teal",
+  warn: "border-amber/40 bg-amber-soft/50 text-amber-deep",
+  bad: "border-risk/40 bg-risk/10 text-risk",
+};
+
+/**
+ * One-row banner: icon + title on the first line, optional short detail on
+ * the next, optional action pinned right. Replaces the hand-rolled
+ * `rounded-lg border px-3.5 py-2.5` blocks every surface used to build.
+ */
+export function SlimBanner({
+  tone = "neutral",
+  icon: Icon,
+  title,
+  detail,
+  action,
+  children,
+  className = "",
+  role = "status",
+}: {
+  tone?: BannerTone;
+  icon?: LucideIcon;
+  title: React.ReactNode;
+  detail?: React.ReactNode;
+  /** A compact action pinned to the right edge of the row. */
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+  className?: string;
+  /** "alert" for genuine warnings, "status" (default) for progress. */
+  role?: "status" | "alert";
+}) {
+  return (
+    <div className={`rounded-lg border px-3 py-2 ${BANNER_BOX[tone]} ${className}`} role={role}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        {Icon && <Icon aria-hidden size={13} className="shrink-0" />}
+        <p className="min-w-0 flex-1 text-[12px] font-medium leading-snug">{title}</p>
+        {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+      </div>
+      {detail && <p className="mt-1 pr-1 text-[11.5px] leading-relaxed opacity-90">{detail}</p>}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The shared phase headline card — the one state-first block every run and
+ * job view opens with. Extracted from the duplicated TONE_CARD maps (buyer
+ * job panel, minds run flow) so the tone language stays identical everywhere.
+ */
+export type HeadlineTone = "working" | "attention" | "done" | "failed" | "stopped";
+
+export const HEADLINE_BOX: Record<HeadlineTone, string> = {
+  working: "border-teal/30 bg-teal/5",
+  attention: "border-amber/40 bg-amber-soft/40",
+  done: "border-teal/30 bg-teal/5",
+  failed: "border-risk/30 bg-risk/5",
+  stopped: "border-edge bg-panel-2",
+};
+
+export function HeadlineCard({
+  tone,
+  title,
+  sub,
+  children,
+  className = "",
+}: {
+  tone: HeadlineTone;
+  title: React.ReactNode;
+  sub?: React.ReactNode;
+  children?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`rounded-lg border px-3.5 py-3 ${HEADLINE_BOX[tone]} ${className}`} role="status">
+      <p className="flex items-center gap-2 text-[14px] font-medium leading-snug text-ink">
+        {tone === "working" && <LoaderCircle size={15} aria-hidden className="shrink-0 animate-spin text-teal" />}
+        {tone === "attention" && <ShieldCheck size={15} aria-hidden className="shrink-0 text-amber-deep" />}
+        {tone === "done" && <Check size={15} aria-hidden className="shrink-0 text-teal" />}
+        {tone === "failed" && <CircleAlert size={15} aria-hidden className="shrink-0 text-risk" />}
+        {title}
+      </p>
+      {sub && <p className="mt-1 text-[12px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{sub}</p>}
+      {children && <div className="mt-2.5 flex flex-wrap items-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
+/**
+ * In-flight state as a floating pill: fixed to the viewport corner, so a
+ * running process costs the layout zero rows. The surfaces that used to
+ * render a full-width "Building the report…" block render this instead.
+ */
+export function ProcessPill({ label, note }: { label: string; note?: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-16 right-4 z-40 flex max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-full border border-teal/40 bg-panel px-3.5 py-2 shadow-lg shadow-black/5 sm:bottom-5"
+    >
+      <LoaderCircle size={14} aria-hidden className="shrink-0 motion-safe:animate-spin text-teal" />
+      <span className="truncate text-[12px] font-medium text-ink">{label}</span>
+      {note && <span className="hidden truncate text-[11px] text-ink-faint sm:inline">{note}</span>}
+      <span className="relative ml-0.5 inline-flex h-1.5 w-1.5 shrink-0">
+        <span className="absolute inline-flex h-full w-full rounded-full bg-teal opacity-50 motion-safe:animate-ping" />
+        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-teal" />
+      </span>
+    </div>
+  );
 }

@@ -7,7 +7,7 @@ import { usePrivy, useWallets } from "@privy-io/react-auth";
 
 import type { TaskRecord } from "@/lib/engine/types";
 import { activityPayer, activityTitle } from "@/lib/terminal/activity";
-import { isTestRun, money, StatusChip, timeOf } from "@/components/taskParts";
+import { isTestRun, money, SlimBanner, StatusChip, timeOf } from "@/components/taskParts";
 import { DESK_STATE_META, deskActivityRows } from "@/lib/indexdesk/desk-ui";
 
 /**
@@ -160,9 +160,11 @@ export default function ActivityView({ persistenceMode }: { persistenceMode: str
       )}
 
       {persistenceMode === "ephemeral" ? (
-        <p className="mt-3 max-w-[70ch] rounded-lg border border-amber/40 bg-amber/5 px-4 py-3 text-[13px] leading-relaxed text-amber">
-          This deployment has no durable database, so records live in a per-instance /tmp directory.
-        </p>
+        <SlimBanner
+          tone="warn"
+          className="mt-3 max-w-[70ch]"
+          title="This deployment has no durable database, so records live in a per-instance /tmp directory."
+        />
       ) : null}
 
       {authPending && (
@@ -253,9 +255,12 @@ export default function ActivityView({ persistenceMode }: { persistenceMode: str
           )}
 
           {loadFailed && (
-            <p aria-live="assertive" className="mt-8 rounded-md border border-risk/40 bg-risk/5 px-4 py-3 text-[13px] text-risk">
-              The activity store could not be read. The view keeps retrying every few seconds.
-            </p>
+            <SlimBanner
+              tone="bad"
+              role="alert"
+              className="mt-8"
+              title="The activity store could not be read. The view keeps retrying every few seconds."
+            />
           )}
 
           {tasks !== null && !loadFailed && total === 0 && (

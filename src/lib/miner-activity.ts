@@ -30,7 +30,7 @@ export interface MinerRunRecord {
   /** Execution time, epoch ms. */
   ts: number;
   slug: string;
-  /** Registration id (914001–914015). */
+  /** Registration id (914001–914018). */
   minerId: number;
   intent: string;
   /** The question as received, truncated — operational context, not a transcript. */
@@ -70,6 +70,9 @@ export const NIGHTSHIFT_MINERS: MinerRosterEntry[] = [
   { minerId: 914013, slug: "nightshift-tvl", intents: ["TVL_LOOKUP_GENERAL"], endpoint: "/api/miner/tvl", upstream: "DefiLlama", logged: true },
   { minerId: 914014, slug: "nightshift-gas", intents: ["GAS_PRICE_GENERAL"], endpoint: "/api/miner/gas", upstream: "chain RPCs (publicnode)", logged: true },
   { minerId: 914015, slug: "nightshift-dns", intents: ["DNS_RECORD_LOOKUP_GENERAL"], endpoint: "/api/miner/dns", upstream: "system resolvers (node:dns)", logged: true },
+  { minerId: 914016, slug: "nightshift-research", intents: ["RESEARCH_QUERY_GENERAL", "RESEARCH_SYNTHESIS_GENERAL"], endpoint: "/api/miner/research", upstream: "Tencent Hunyuan + live citation verification + World Bank data path", logged: true },
+  { minerId: 914017, slug: "nightshift-netmonitor", intents: ["SERVER_UPTIME_MONITOR"], endpoint: "/api/miner/netmonitor", upstream: "timed DNS/TLS/HTTP probes", logged: true },
+  { minerId: 914018, slug: "nightshift-validator", intents: ["VALIDATOR_PERFORMANCE_VERIFY_GENERAL"], endpoint: "/api/miner/validator", upstream: "Beacon API via PublicNode", logged: true },
 ];
 
 /** Storage facade calls. Newest first. */

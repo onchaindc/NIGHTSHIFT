@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import { fetchMiners, type NetworkMiner } from "@/lib/explorer/network";
+import { fleetForSlug, slugRuns, verdictTone } from "@/lib/miner-fleet";
 
 export const metadata = { title: "Miner" };
 export const dynamic = "force-dynamic";
@@ -10,6 +11,22 @@ export const dynamic = "force-dynamic";
 function micro(usdc?: number) {
   return usdc === undefined ? undefined : `$${(usdc / 1_000_000).toFixed(2)}`;
 }
+
+/** Same-day runs show the clock; older ones carry the date too. */
+function fmtRunTime(ts: number): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  return sameDay
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+const VERDICT_CHIP: Record<"good" | "bad" | "neutral", string> = {
+  good: "border-teal/40 bg-teal/10 text-teal",
+  bad: "border-risk/40 bg-risk/10 text-risk",
+  neutral: "border-edge bg-panel-2 text-ink-soft",
+};
 
 function SchemaBlock({ title, schema }: { title: string; schema: unknown }) {
   if (schema === null || schema === undefined || (typeof schema === "object" && Object.keys(schema).length === 0)) {
@@ -47,6 +64,13 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
 
   const miner: NetworkMiner | undefined = fetched.payload.find((m) => m.slug === slug);
   if (!miner) notFound();
+
+  // The operations log belongs to THIS deployment — it answers what our
+  // app-served endpoints actually executed. For slugs we don't serve the
+  // section stays out: the network's receipts live with the network, and
+  // this page never implies ownership it doesn't have.
+  const ours = await fleetForSlug(miner.slug ?? slug);
+  const runs = ours ? await slugRuns(miner.slug ?? slug) : [];
 
   const price = micro(miner.min_price_usdc);
   const scored = (miner.scores ?? []).slice(0, 8);
@@ -203,6 +227,53 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
             </table>
           </div>
           <p className="x-tag mt-2.5">SCORES ARE PUBLISHED BY THE NETWORK'S EVALUATION LAYER, NOT COMPUTED HERE</p>
+        </section>
+      )}
+
+      {/* Operations log — served by this deployment */}
+      {ours && (
+        <section className="mt-10">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="x-label">Operations log — this deployment</p>
+            <span className="tabular text-[11px] text-ink-faint">{runs.length} most recent</span>
+          </div>
+          <div className="mt-3 overflow-hidden rounded-lg border border-edge bg-panel">
+            {runs.length === 0 ? (
+              <p className="px-4 py-4 text-[12.5px] text-ink-faint">
+                No executions in the current log window. The endpoint answers whether or not the log is populated — this panel reads this
+                deployment&apos;s store only.
+              </p>
+            ) : (
+              <ul className="divide-y divide-edge">
+                {runs.map((r) => {
+                  const tone = verdictTone(r.verdict);
+                  return (
+                    <li key={r.id} className="px-4 py-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span className="tabular shrink-0 text-[10.5px] text-ink-faint">{fmtRunTime(r.ts)}</span>
+                        <span className="tabular truncate rounded-full border border-edge bg-panel-2 px-2 py-0.5 text-[9.5px] text-ink-soft">
+                          {(r.intent ?? "").toLowerCase().replaceAll("_", " ")}
+                        </span>
+                        {r.verdict && (
+                          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] font-medium ${VERDICT_CHIP[tone]}`}>{r.verdict}</span>
+                        )}
+                        {typeof r.confidence === "number" && (
+                          <span className="tabular shrink-0 text-[10.5px] text-ink-faint">conf {r.confidence.toFixed(2)}</span>
+                        )}
+                        <span className="tabular ml-auto shrink-0 text-[10.5px] text-ink-faint">{r.latencyMs} ms</span>
+                      </div>
+                      {r.question && (
+                        <p className="mt-0.5 truncate text-[11.5px] text-ink-soft" title={r.question}>
+                          {r.question}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+          <p className="x-tag mt-2.5">EXECUTION LOG OF THIS DEPLOYMENT · THE NETWORK&apos;S PAID RECEIPTS LIVE ON THE PROTOCOL</p>
         </section>
       )}
 
