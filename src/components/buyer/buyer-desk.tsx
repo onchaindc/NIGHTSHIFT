@@ -179,12 +179,22 @@ export function BuyerDesk() {
   // The buyer rail: the signed-in wallet's EIP-1193 provider drives the real
   // SDK client. Rebuilt whenever the signed-in wallet changes; the wallet's
   // ACTIVE chain is read here and watched from then on (chainChanged).
+  // The rail must rebuild only when the IDENTITY changes — not when Privy's
+  // `wallets` array identity churns (it does, constantly). Every rebuild
+  // dropped the room cache, and the fresh room transport signed a fresh
+  // `acp-auth` challenge: the "Privy keeps popping up" storm. The lookup
+  // reads the live wallets through a ref; the effect re-runs only when the
+  // signed-in address (or chain) changes, or when the wallet list first
+  // becomes non-empty (Privy finishes initializing).
+  const walletsRef = useRef(wallets);
+  walletsRef.current = wallets;
+  const walletReady = wallets.length > 0;
   useEffect(() => {
     setRailError(null);
     setRail(null);
     eip1193Ref.current = null;
     if (!signedIn || !buyerAddress) return;
-    const match = wallets.find((w) => w.address.toLowerCase() === buyerAddress.toLowerCase());
+    const match = walletsRef.current.find((w) => w.address.toLowerCase() === buyerAddress.toLowerCase());
     if (!match) return; // surfaced as the connect hint below
     let cancelled = false;
     (async () => {
@@ -202,7 +212,7 @@ export function BuyerDesk() {
     return () => {
       cancelled = true;
     };
-  }, [signedIn, buyerAddress, wallets, providerChainId]);
+  }, [signedIn, buyerAddress, providerChainId, walletReady]);
 
   // Watch the wallet's chain for the whole session: a chainChanged event
   // updates the guard immediately — the next signature reads it again
