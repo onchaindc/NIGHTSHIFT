@@ -494,6 +494,38 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
         continue;
       }
     }
+    // CHAIN CATCH-UP — the delivered-only reconcile above assumes the record
+    // CAUGHT "delivered" before the stream died. It can miss BOTH transitions:
+    // the deliverable submission AND the evaluator's decision, leaving a
+    // record parked at "executing" — the desk's investigation spinner — while
+    // the chain reads Submitted or COMPLETED and the escrow has already paid
+    // out. The chain is the authority for every pre-terminal record: status 2
+    // → delivered (awaiting the evaluator), 3 → completed and settled,
+    // 4/5 → rejected/expired. Status 1 (Funded) needs no catch-up here — the
+    // investigation branches below own the release.
+    if (job.status === "received" || job.status === "validated" || job.status === "accepted" || job.status === "awaiting_approval" || job.status === "funded" || job.status === "pre_flight" || job.status === "executing") {
+      const onchain = (await transport.readJobOnChain?.(ref2(job))) ?? null;
+      const chainStatus = onchain ? Number(onchain.status) : null;
+      if (chainStatus === 2) {
+        await updateJob(job, "delivered", "on-chain read: the deliverable is submitted (status 2) — the submission event was missed by the stream; awaiting the evaluator");
+        continue;
+      }
+      if (chainStatus === 3) {
+        job.settlementUsdCents = job.priceUsdCents;
+        job.settlementSettled = true;
+        job.completedAt = new Date().toISOString();
+        await updateJob(job, "completed", "on-chain read: the evaluator completed the job (status 3) — the escrow settled; the submission and completion events were missed by the stream");
+        continue;
+      }
+      if (chainStatus === 4) {
+        await updateJob(job, "rejected", "on-chain read: the deliverable was rejected on-chain (status 4) — the decision event was missed by the stream");
+        continue;
+      }
+      if (chainStatus === 5) {
+        await updateJob(job, "expired", "on-chain read: the job expired on-chain (status 5) — the expiry event was missed by the stream");
+        continue;
+      }
+    }
     if (!job.investigationId || job.settlementSettled || job.status === "delivered" || job.status === "rejected" || job.status === "expired" || job.status === "failed" || job.status === "rejected_intake") {
       continue;
     }
@@ -566,7 +598,12 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
         await reportDeskInvestigation(inv, "intel");
         notes.push(`${inv.reference}: report built after completion`);
       } catch (err) {
-        notes.push(`${inv.reference}: report build failed (${err instanceof Error ? err.message : String(err).slice(0, 120)})`);
+        const reason = err instanceof Error ? err.message : String(err).slice(0, 160);
+        notes.push(`${inv.reference}: report build failed (${reason})`);
+        // The failure must reach the BUYER, not only the tick log: the desk
+        // would otherwise spin on "processing the investigation" with the
+        // real cause invisible. The sweep retries on the next pass.
+        await updateJob(job, "executing", `report build failed — the sweep retries on the next pass (${reason})`);
       }
       continue;
     }
