@@ -7,11 +7,14 @@
  * error message or browser bundle ever receives it.
  *
  * Single surface: OpenRouter (OPENROUTER_API_KEY, BYTEDANCE_API_KEY accepted),
- * model bytedance-seed/seed-1.6-flash by default. The model catalogue was
- * verified against OpenRouter's own provider page (openrouter.ai/bytedance-seed,
- * read 2026-12-01): six chat models — seed-1.6, seed-1.6-flash, seed-2-1-turbo,
- * seed-2.0-code, seed-2.0-lite, seed-2.0-mini (the seedream-* image and
- * seed-tts/seed-audio models are out of scope for a text intelligence rail).
+ * model bytedance-seed/seed-2.0-mini by default. The model catalogue is read
+ * from OpenRouter's live /api/v1/models endpoint (2026-12-01, after the
+ * provider PAGE was found to list retired models): exactly three Seed chat
+ * models are served — seed-2.0-mini ($0.10/$0.40 per M tokens), seed-2.0-lite
+ * ($0.25/$2.00) and seed-2-1-turbo ($0.50/$2.50), all ctx 262144. The page's
+ * seed-1.6 / seed-1.6-flash / seed-2.0-code listings return HTTP 404 "no
+ * provider serves this model anymore" on the live API and are NOT in this
+ * adapter. Lesson recorded: the page advertises, the API decides.
  *
  * The request pins `provider.order = ["Bytedance Seed"]` with
  * `allow_fallbacks: false` — the same contract that makes the Tencent Hunyuan
@@ -34,18 +37,22 @@
  * missing key is a credentials error, never a fake answer.
  */
 
-/** The verified OpenRouter ByteDance Seed chat models (see module doc). */
+/** The LIVE-served OpenRouter ByteDance Seed chat models (see module doc). */
 export const BYTEDANCE_MODELS = [
-  "bytedance-seed/seed-1.6",
-  "bytedance-seed/seed-1.6-flash",
-  "bytedance-seed/seed-2-1-turbo",
-  "bytedance-seed/seed-2.0-code",
-  "bytedance-seed/seed-2.0-lite",
   "bytedance-seed/seed-2.0-mini",
+  "bytedance-seed/seed-2.0-lite",
+  "bytedance-seed/seed-2-1-turbo",
 ] as const;
 
-/** The provider pin: OpenRouter's display name for the bytedance-seed provider. */
-export const BYTEDANCE_PROVIDER_PIN = "Bytedance Seed";
+/**
+ * The provider pin: OpenRouter's serving-provider attribution name for the
+ * ByteDance Seed endpoints, discovered LIVE (2026-12-01): an unpinned call to
+ * bytedance-seed/seed-2.0-mini reports `provider: "Seed"`, and the page-name
+ * pin "Bytedance Seed" zeroed out the routing funnel ("Filter by Fallback
+ * removed seed/fp8"). The attribution name — not the page name — is what the
+ * pin filter matches.
+ */
+export const BYTEDANCE_PROVIDER_PIN = "Seed";
 
 export interface BytedanceConfig {
   apiKey: string;
@@ -59,7 +66,7 @@ export interface BytedanceConfig {
 export function bytedanceConfig(): BytedanceConfig | null {
   const apiKey = process.env.BYTEDANCE_API_KEY?.trim() || process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return null;
-  const model = process.env.BYTEDANCE_MODEL?.trim() || "bytedance-seed/seed-1.6-flash";
+  const model = process.env.BYTEDANCE_MODEL?.trim() || "bytedance-seed/seed-2.0-mini";
   const baseUrl = (process.env.BYTEDANCE_BASE_URL?.trim() || "https://openrouter.ai/api/v1").replace(/\/+$/, "");
   const timeout = Number(process.env.BYTEDANCE_TIMEOUT_MS);
   const retryDelay = Number(process.env.BYTEDANCE_RETRY_DELAY_MS);
@@ -174,6 +181,8 @@ export interface BytedanceChatInput {
 export interface BytedanceChatResult {
   content: string;
   model: string;
+  /** OpenRouter's serving-provider attribution for this response (body `provider` field). */
+  servingProvider: string | null;
   finishReason: string | null;
   usage: BytedanceUsage;
   /** Actual HTTP attempts made (1 = no retry). */
@@ -185,6 +194,8 @@ interface OpenAiChatResponse {
   choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   model?: string;
+  /** OpenRouter attribution: which provider in the pool actually served this response. */
+  provider?: string;
 }
 
 /** One chat completion with timeout + one transient retry. */
@@ -250,6 +261,7 @@ export async function bytedanceChat(input: BytedanceChatInput): Promise<Bytedanc
         return {
           content,
           model: parsed.model ?? cfg.model,
+          servingProvider: typeof parsed.provider === "string" ? parsed.provider : null,
           finishReason: parsed.choices?.[0]?.finish_reason ?? null,
           usage: {
             promptTokens: typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : null,
