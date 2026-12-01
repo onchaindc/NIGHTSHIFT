@@ -3,8 +3,6 @@ import { Search } from "lucide-react";
 
 import { fetchIntents, fetchMiners, type NetworkMiner } from "@/lib/explorer/network";
 import { ParticipantCard } from "@/components/explorer/participant-card";
-import { fleetView, verdictTone } from "@/lib/miner-fleet";
-import { SlimBanner } from "@/components/taskParts";
 
 export const metadata = { title: "Network" };
 export const dynamic = "force-dynamic";
@@ -47,7 +45,7 @@ export default async function MinersPage({
 }) {
   const { q = "", intent = "", page = "1", sort = "served" } = await searchParams;
   const sortKey: MinerSort = sort === "new" || sort === "recent" ? sort : "served";
-  const [fetched, intents, fleet] = await Promise.all([fetchMiners(), fetchIntents(), fleetView()]);
+  const [fetched, intents] = await Promise.all([fetchMiners(), fetchIntents()]);
 
   if (fetched.status !== "ok") {
     return (
@@ -137,17 +135,6 @@ export default async function MinersPage({
 
   const activeSort = SORTS.find((option) => option.key === sortKey)?.label ?? "Most served";
 
-  // The fleet gets ONE line here, never a panel — the catalog below is the
-  // page's job. The line stays quiet while every last run is healthy and
-  // names the degraded miner the moment one isn't. Full histories live on
-  // each miner's detail page.
-  const served = fleet.rows.filter((r) => r.logged);
-  const degraded = served.filter((r) => verdictTone(r.lastRun?.verdict ?? null) === "bad");
-  const fleetLine =
-    degraded.length > 0
-      ? `Nightshift fleet: ${degraded.map((d) => d.slug).join(", ")} last errored — ${served.length - degraded.length} other${served.length - degraded.length === 1 ? "" : "s"} healthy in the current window.`
-      : `Nightshift fleet: ${served.length} miners answering through this app — no errors in the current ${fleet.windowSize}-run window.`;
-
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -199,10 +186,6 @@ export default async function MinersPage({
           </button>
         </form>
       </div>
-
-      {/* The Nightshift fleet — ONE line, not a panel. Any degradation
-          surfaces here by name; per-miner histories live on detail pages. */}
-      <SlimBanner tone={degraded.length > 0 ? "warn" : "good"} className="mt-5" title={fleetLine} />
 
       {/* Quick intent filters when no explicit filter is chosen */}
       {!intentSlug && (
