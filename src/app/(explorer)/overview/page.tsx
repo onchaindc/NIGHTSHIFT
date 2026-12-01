@@ -471,14 +471,21 @@ export default async function OverviewPage() {
   // and commerce stores are wallet-scoped: the operator identity holds no
   // address, so those sources are genuinely absent (distinct from failed).
   // Watches are deployment-level monitors — read for every signed-in view,
-  // labeled as workspace-wide in the pulse grid.
-  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll] = await Promise.all([
+  // labeled as workspace-wide in the pulse grid. The node's public catalogs
+  // ride the SAME wave: they are independent of every store read, so a memo
+  // miss costs one parallel round-trip instead of a second sequential one
+  // (the old order read the network only after all six stores settled).
+  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll, networkCatalogs] = await Promise.all([
     readBounded(listDeskInvestigations(), STORE_DEADLINE_MS),
     readBounded(listInvestigations(), STORE_DEADLINE_MS),
     readBounded(listTasks(), STORE_DEADLINE_MS),
     address !== null ? readBounded(listBuyerJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
     address !== null ? readBounded(listCommerceJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
     readBounded(listWatches(), STORE_DEADLINE_MS),
+    readBounded(
+      Promise.all([fetchMiners(), fetchIntents(), fetchValidators()]),
+      NETWORK_DEADLINE_MS,
+    ),
   ]);
 
   // Caller projections preserve the failed/empty distinction: a failed read
@@ -508,15 +515,9 @@ export default async function OverviewPage() {
   });
   const buyerViews = buyerViewsResult.ok ? buyerViewsResult.value : null;
 
-  // The network family (miners, intents, validators) reads the node's PUBLIC
-  // catalogs — the same memoized server reads the directory pages use, wrapped
-  // in one bounded read so a slow node can never stall this page. A timeout
-  // renders the band's honest unavailable state, alone; the Outcome shape
-  // keeps a failed catalog distinct from an empty one inside the band.
-  const networkCatalogs = await readBounded(
-    Promise.all([fetchMiners(), fetchIntents(), fetchValidators()]),
-    NETWORK_DEADLINE_MS,
-  );
+  // The network family (miners, intents, validators) was read in the wave
+  // above, parallel with the stores; its Outcome shape keeps a failed catalog
+  // distinct from an empty one inside the band.
   const directory = networkCatalogs
     ? runSection(() =>
         buildNetworkDirectory({
