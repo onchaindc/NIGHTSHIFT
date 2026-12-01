@@ -6,6 +6,7 @@ import {
   getBuyerJob,
   listBuyerJobs,
   registerBuyerJob,
+  shouldNudgeAcpSweep,
   updateBuyerJob,
 } from "@/lib/acp/buyer";
 import { nudgeAcpSweep } from "@/lib/acp/runtime";
@@ -45,14 +46,10 @@ export async function GET(req: NextRequest) {
   }
   const jobs = await listBuyerJobs(address);
   const views = await Promise.all(jobs.map((j) => buildBuyerJobView(j)));
-  // THE FLOW DRIVER: an unpriced job (submitted/reading) means the provider
-  // never priced it — on serverless the SSE stream is down between requests
-  // and the tick cron runs once a day, so without this the desk would sit at
-  // "NIGHTSHIFT is reading your request" until the job expired on-chain. The
-  // buyer's own poll nudges a bounded intake-recovery sweep inside after():
-  // throttled to one attempt per window per instance, never in the response
-  // path, and the response below answers instantly from the store as before.
-  if (views.some((v) => v.phase === "submitted" || v.phase === "reading")) {
+  // THE FLOW DRIVER (see shouldNudgeAcpSweep in lib/acp/buyer): every
+  // non-terminal phase wakes the sweep — throttled, in after(), never in the
+  // response path; the response below answers instantly from the store.
+  if (shouldNudgeAcpSweep(views.map((v) => v.phase))) {
     after(async () => {
       await nudgeAcpSweep();
     });

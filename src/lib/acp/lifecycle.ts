@@ -513,6 +513,12 @@ export async function tickAcpJobs(transport: AcpTransport): Promise<{ advanced: 
       }
     }
     job.executionCostUsdCents = tasks.reduce((n, t) => n + t.spend.spentUsdCents, 0);
+    // The synced taskStates must PERSIST: the buyer panel's release gate (and
+    // the deliverable path) read the investigation's stored run states, and a
+    // sync that lives only in this local object left the store frozen at the
+    // creation-time "awaiting_approval" — showing a release button for runs
+    // that had already moved on (or failed) on the task level.
+    await saveDeskInvestigation(inv);
 
     const paidTask = tasks.find((t) => t.id === inv.runs.find((r) => r.mode === "intel")?.taskId);
     const paidState = paidTask?.state ?? "unknown";
