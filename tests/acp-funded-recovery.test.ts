@@ -271,6 +271,59 @@ describe("the settlement reconciliation (a missed job.completed event no longer 
     expect(settled?.completedAt).toBeTruthy();
   });
 
+  it("CHAIN CATCH-UP: an executing record whose chain reads COMPLETED settles — the submission AND completion events were both missed", async () => {
+    // The exact production shape (job 83118): the paid run completed, the
+    // deliverable was submitted, the evaluator completed the job — and the
+    // SSE stream delivered none of it. The record sat at `executing` (the
+    // desk's investigation spinner) while the chain read status 3 and the
+    // escrow had already paid out. The old reconcile only covered records
+    // that had CAUGHT `delivered` first.
+    const transport = await startMock();
+    const now = new Date().toISOString();
+    await saveAcpJob({
+      key: "8453:83138", chainId: 8453, jobId: "83138",
+      offering: "nightshift/listing-underwriter", clientAddress: "0xbuyer",
+      requirement: (JSON.parse(REQUIREMENT).inputs ?? {}) as Record<string, string>,
+      rawRequirement: REQUIREMENT, status: "executing",
+      statusDetail: "escrow funded on-chain — the paid run is released automatically",
+      priceUsdCents: LU_PRICE, executionCostUsdCents: 1, settlementUsdCents: null,
+      settlementSettled: false, investigationId: "inv-83138", taskIds: [],
+      deliverable: null, acceptedAt: now, fundedAt: now, deliveredAt: null, completedAt: null,
+      createdAt: now, updatedAt: now,
+    } as AcpJobRecord);
+    transport.chainJobs.set("8453:83138", { status: 3, budgetRaw: "10000" });
+
+    await tickAcpJobs(transport);
+    const settled = await getAcpJob("8453:83138");
+    expect(settled?.status).toBe("completed");
+    expect(settled?.settlementSettled).toBe(true);
+    expect(settled?.settlementUsdCents).toBe(LU_PRICE);
+    expect(settled?.completedAt).toBeTruthy();
+  });
+
+  it("CHAIN CATCH-UP: an executing record whose chain reads SUBMITTED moves to delivered", async () => {
+    const transport = await startMock();
+    const now = new Date().toISOString();
+    await saveAcpJob({
+      key: "8453:83139", chainId: 8453, jobId: "83139",
+      offering: "nightshift/listing-underwriter", clientAddress: "0xbuyer",
+      requirement: (JSON.parse(REQUIREMENT).inputs ?? {}) as Record<string, string>,
+      rawRequirement: REQUIREMENT, status: "executing",
+      statusDetail: "escrow funded on-chain — the paid run is released automatically",
+      priceUsdCents: LU_PRICE, executionCostUsdCents: 1, settlementUsdCents: null,
+      settlementSettled: false, investigationId: "inv-83139", taskIds: [],
+      deliverable: null, acceptedAt: now, fundedAt: now, deliveredAt: null, completedAt: null,
+      createdAt: now, updatedAt: now,
+    } as AcpJobRecord);
+    transport.chainJobs.set("8453:83139", { status: 2, budgetRaw: "10000" });
+
+    await tickAcpJobs(transport);
+    const delivered = await getAcpJob("8453:83139");
+    expect(delivered?.status).toBe("delivered");
+    // untouched by settlement — the evaluator has not decided yet
+    expect(delivered?.settlementSettled).toBe(false);
+  });
+
   it("leaves a genuinely unsettled delivered job untouched", async () => {
     const transport = await startMock();
     const now = new Date().toISOString();
