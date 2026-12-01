@@ -86,16 +86,16 @@ describe("bytedance client — credentials", () => {
     await expect(bytedanceChat({ system: "s", user: "u" })).rejects.toBeInstanceOf(BytedanceCredentialsError);
   });
 
-  it("accepts a dedicated BYTEDANCE_API_KEY and defaults to the flash-tier seed model", () => {
+  it("accepts a dedicated BYTEDANCE_API_KEY and defaults to the cheapest live-served seed model", () => {
     const cfg = bytedanceConfig();
-    expect(cfg?.model).toBe("bytedance-seed/seed-1.6-flash");
+    expect(cfg?.model).toBe("bytedance-seed/seed-2.0-mini");
     expect(cfg?.baseUrl).toBe("https://openrouter.ai/api/v1");
   });
 });
 
 describe("bytedance client — the provider pin", () => {
   it("pins Bytedance Seed with allow_fallbacks=false on every request, json and plain", async () => {
-    const seen = capture([okRes("plain ok", "bytedance-seed/seed-1.6-flash"), okRes('{"a":1}', "bytedance-seed/seed-1.6-flash")]);
+    const seen = capture([okRes("plain ok", "bytedance-seed/seed-2.0-mini"), okRes('{"a":1}', "bytedance-seed/seed-2.0-mini")]);
     await bytedanceChat({ system: "s", user: "u" });
     await bytedanceChat({ system: "s", user: "u", jsonMode: true });
     expect(seen.length).toBe(2);
@@ -103,7 +103,7 @@ describe("bytedance client — the provider pin", () => {
       const provider = req.body.provider as { order: string[]; allow_fallbacks: boolean };
       expect(provider.order).toEqual([BYTEDANCE_PROVIDER_PIN]);
       expect(provider.allow_fallbacks).toBe(false);
-      expect(req.body.model).toBe("bytedance-seed/seed-1.6-flash");
+      expect(req.body.model).toBe("bytedance-seed/seed-2.0-mini");
       expect(req.headers.authorization).toBe("Bearer test-key");
     }
     // json flag only controls response_format — the pin never changes
@@ -123,7 +123,7 @@ describe("bytedance client — reliability", () => {
   it("retries a transient 429 once and then succeeds", async () => {
     const seen = capture([
       new Response("rate limited", { status: 429 }),
-      okRes("recovered", "bytedance-seed/seed-1.6-flash"),
+      okRes("recovered", "bytedance-seed/seed-2.0-mini"),
     ]);
     const res = await bytedanceChat({ system: "s", user: "u" });
     expect(res.content).toBe("recovered");
@@ -148,7 +148,7 @@ describe("bytedance client — reliability", () => {
       (req) =>
         req.body.response_format
           ? new Response("response_format is not supported by this model", { status: 400 })
-          : okRes('{"verdict":"ok"}', "bytedance-seed/seed-1.6-flash"),
+          : okRes('{"verdict":"ok"}', "bytedance-seed/seed-2.0-mini"),
     ]);
     const res = await bytedanceChat({ system: "s", user: "u", jsonMode: true });
     expect(res.content).toBe('{"verdict":"ok"}');
