@@ -2,6 +2,16 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@x402/evm", "@x402/fetch", "@x402/core", "@virtuals-protocol/acp-node-v2"],
+  // Client router cache: without this, Next re-fetches the RSC payload from
+  // the server on EVERY dynamic-page navigation — including back/forward and
+  // revisits seconds apart (the default dynamic staleTime is 0). With a 30s
+  // window, moving between the catalog's filters or returning from a detail
+  // page renders from what was just read: still real server data, at most
+  // 30s old, on pages whose own sources are memoized for 60s anyway. First
+  // visits and cold navigations are unchanged — nothing is cached away.
+  experimental: {
+    staleTimes: { dynamic: 30, static: 300 },
+  },
   async redirects() {
     return [
       // The pre-pivot console is retired but its URLs still circulate. Send each

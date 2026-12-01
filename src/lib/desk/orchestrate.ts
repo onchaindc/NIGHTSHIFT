@@ -22,6 +22,7 @@
 
 import { createTask, defaultDeps, EngineError } from "@/lib/engine/engine";
 import { getTask, saveTask } from "@/lib/engine/store";
+import { after } from "next/server";
 import type { PlanStep, TaskRecord, VerificationCriteria } from "@/lib/engine/types";
 import { capabilityKey, DESK_WORKFLOWS, resolveDeskCapability } from "./workflows";
 import { auditDesk, saveDeskInvestigation } from "./store";
@@ -201,7 +202,18 @@ export async function createDeskRun(
   await saveTask(task);
 
   if (task.state === "executing" && opts.autoRun !== false) {
-    void runTaskQuietly(task.id);
+    // Free runs execute outside the request path. On serverless the instance
+    // freezes when the response returns, so a bare fire-and-forget dies
+    // mid-execution and the task sits in "executing" until stall recovery
+    // finds it. Registering the run with after() keeps it alive for the full
+    // background continuation — the same contract lifecycle.ts uses. Outside
+    // a request scope (tests, boot) after() throws and the run proceeds on
+    // its own, exactly as before.
+    try {
+      after(() => runTaskQuietly(task.id));
+    } catch {
+      void runTaskQuietly(task.id);
+    }
   }
 
   inv.runs.push({
