@@ -16,6 +16,7 @@ import { ReportDisclosure } from "@/components/report/collapsible";
 import { useRunWatchdog } from "@/components/minds/run-watchdog";
 import { openTaskStream } from "@/components/minds/task-stream";
 import RunFlow from "@/components/minds/run-flow";
+import { ProcessPill, SlimBanner } from "@/components/taskParts";
 
 const TERMINAL = new Set(["completed", "failed", "rejected", "blocked"]);
 
@@ -355,21 +356,21 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
         <WalletSignIn onSession={setSession} compact />
       </header>
 
-      {notice && (
-        <p className="mt-4 rounded-lg border border-teal/40 bg-teal/5 px-3.5 py-2.5 text-[12.5px] text-teal">{notice}</p>
-      )}
+      {notice && <SlimBanner tone="good" title={notice} className="mt-4" />}
       {actionError && (
-        <p role="alert" className="mt-4 rounded-lg border border-risk/40 bg-risk/5 px-3.5 py-2.5 text-[12.5px] text-risk">
-          {actionError}
-        </p>
+        <SlimBanner tone="bad" role="alert" title={actionError} className="mt-4" />
       )}
       {!isOwner && (
-        <p className="mt-4 flex items-start gap-1.5 rounded-lg border border-amber/40 bg-amber/5 px-3.5 py-2.5 text-[12.5px] text-amber">
-          <CircleAlert size={14} aria-hidden className="mt-0.5 shrink-0" />
-          {session.mode === "anonymous"
-            ? "This file belongs to a wallet. Sign in with the wallet that opened it to run or approve anything."
-            : "This file belongs to another wallet — read-only for you."}
-        </p>
+        <SlimBanner
+          tone="warn"
+          icon={CircleAlert}
+          className="mt-4"
+          title={
+            session.mode === "anonymous"
+              ? "This file belongs to a wallet. Sign in with the wallet that opened it to run or approve anything."
+              : "This file belongs to another wallet — read-only for you."
+          }
+        />
       )}
 
       {/* Run actions — stacked on a phone, one row on a desk. The paid run
@@ -412,12 +413,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
             {busy === "run-intel" ? <LoaderCircle size={14} aria-hidden className="motion-safe:animate-spin" /> : null}
             Run paid investigation
           </button>
-          {building && (
-            <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-teal/30 bg-teal/5 px-2.5 py-1 text-[11px] font-medium text-teal" role="status">
-              <LoaderCircle size={12} aria-hidden className="motion-safe:animate-spin" />
-              Building the report…
-            </span>
-          )}
+          {building && <ProcessPill label="Building the report…" note="the run ended — evidence is being assembled" />}
           {inv.runs.length > 0 && <span className="text-[11px] text-ink-faint">{inv.runs.length} run(s) · latest {latestRun?.taskState}</span>}
         </div>
 

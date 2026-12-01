@@ -14,10 +14,11 @@
  *   human-word timeline. Machine evidence stays in the report's drawer.
  */
 
-import { Check, ChevronDown, CircleAlert, LoaderCircle, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, LoaderCircle } from "lucide-react";
 
 import type { ExecutionEvent, TaskRecord } from "@/lib/engine/types";
 import type { useRunWatchdog } from "@/components/minds/run-watchdog";
+import { HeadlineCard, SlimBanner } from "@/components/taskParts";
 
 type Watchdog = ReturnType<typeof useRunWatchdog>;
 
@@ -109,14 +110,6 @@ export function stateWord(state: TaskRecord["state"] | null): string {
 }
 
 type Tone = "working" | "attention" | "done" | "failed" | "stopped";
-
-const TONE_CARD: Record<Tone, string> = {
-  working: "border-teal/30 bg-teal/5",
-  attention: "border-amber/40 bg-amber-soft/40",
-  done: "border-teal/30 bg-teal/5",
-  failed: "border-risk/30 bg-risk/5",
-  stopped: "border-edge bg-panel-2",
-};
 
 /** One plain-language headline per state — what is happening and what it means. */
 function headlineFor(task: TaskRecord, mode: "free" | "intel", redacted: boolean, routableCount: number): { tone: Tone; title: string; sub: string } {
@@ -264,7 +257,6 @@ export default function RunFlow({
   const latest = task.events.length > 0 ? task.events[task.events.length - 1] : null;
   const tail = task.events.slice(-4);
   const earlier = Math.max(task.events.length - tail.length, 0);
-  const Icon = head.tone === "working" ? LoaderCircle : head.tone === "done" ? Check : head.tone === "attention" ? ShieldCheck : head.tone === "failed" ? ShieldAlert : CircleAlert;
 
   return (
     <section className="overflow-hidden rounded-xl border border-edge bg-panel" aria-label="Run flow">
@@ -324,80 +316,73 @@ export default function RunFlow({
         </ol>
 
         {/* What is happening — one headline per state */}
-        <div className={`rounded-lg border px-3.5 py-3 ${TONE_CARD[head.tone]}`} role="status">
-          <p className="flex items-center gap-2 text-[14px] font-medium leading-snug text-ink">
-            <Icon size={15} aria-hidden className={`shrink-0 ${head.tone === "working" ? "animate-spin text-teal" : head.tone === "attention" ? "text-amber-deep" : head.tone === "done" ? "text-teal" : head.tone === "failed" ? "text-risk" : "text-ink-faint"}`} />
-            {head.title}
-          </p>
-          {head.sub && <p className="mt-1 text-[12px] leading-relaxed text-ink-soft break-words [overflow-wrap:anywhere]">{head.sub}</p>}
-
+        <HeadlineCard tone={head.tone} title={head.title} sub={head.sub}>
           {/* The action for THIS state — no dead ends */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            {awaiting && (
-              <>
-                <button type="button" onClick={onApprove} disabled={!!acting || !canAct} className="btn-primary !min-h-9">
-                  {acting === "approve" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
-                  Approve — spend up to {fmtUsd(ceilingUsdCents / 100)}
-                </button>
-                <button type="button" onClick={onReject} disabled={!!acting || !canAct} className="btn-secondary !min-h-9">
-                  Reject
-                </button>
-              </>
-            )}
-            {awaiting && !canAct && (
-              <p className="w-full text-[11.5px] leading-relaxed text-ink-faint">
-                {signedIn
-                  ? "This run answers to its owner's wallet or the operator — this session can't release its spend."
-                  : "Sign in to approve or reject — the run's owner wallet or the operator."}
-              </p>
-            )}
-            {resumable && (
-              <button type="button" onClick={onResume} disabled={resuming} className="btn-primary !min-h-9">
-                {resuming ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <ChevronDown size={13} aria-hidden />}
-                {resuming ? "Resuming…" : `Resume from step ${(task.progress?.completedSteps ?? 0) + 1}`}
+          {awaiting && (
+            <>
+              <button type="button" onClick={onApprove} disabled={!!acting || !canAct} className="btn-primary !min-h-9">
+                {acting === "approve" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
+                Approve — spend up to {fmtUsd(ceilingUsdCents / 100)}
               </button>
-            )}
-            {dead && (
-              <button type="button" onClick={onRunAgain} className="btn-secondary !min-h-9">
-                Run a new investigation
+              <button type="button" onClick={onReject} disabled={!!acting || !canAct} className="btn-secondary !min-h-9">
+                Reject
               </button>
-            )}
-            {resumable && (
-              <p className="w-full text-[11.5px] leading-relaxed text-ink-soft">
-                {(task.progress?.completedSteps ?? 0)} completed step{(task.progress?.completedSteps ?? 0) === 1 ? " is" : "s are"} kept — already paid for, nothing re-charged. The run continues with the remaining budget.
-              </p>
-            )}
-            {state === "completed" && !redacted && (
-              <button type="button" onClick={onReadReport} className="btn-secondary !min-h-9">
-                <ChevronDown size={13} aria-hidden />
-                Read the report
-              </button>
-            )}
-            {redacted && state === "completed" && (
-              <button type="button" onClick={onSignIn} className="btn-secondary !min-h-9">
-                Sign in to read the report
-              </button>
-            )}
-            {actionError && <p className="w-full text-[12px] text-risk">{actionError}</p>}
-          </div>
-        </div>
+            </>
+          )}
+          {awaiting && !canAct && (
+            <p className="w-full text-[11.5px] leading-relaxed text-ink-faint">
+              {signedIn
+                ? "This run answers to its owner's wallet or the operator — this session can't release its spend."
+                : "Sign in to approve or reject — the run's owner wallet or the operator."}
+            </p>
+          )}
+          {resumable && (
+            <button type="button" onClick={onResume} disabled={resuming} className="btn-primary !min-h-9">
+              {resuming ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <ChevronDown size={13} aria-hidden />}
+              {resuming ? "Resuming…" : `Resume from step ${(task.progress?.completedSteps ?? 0) + 1}`}
+            </button>
+          )}
+          {dead && (
+            <button type="button" onClick={onRunAgain} className="btn-secondary !min-h-9">
+              Run a new investigation
+            </button>
+          )}
+          {resumable && (
+            <p className="w-full text-[11.5px] leading-relaxed text-ink-soft">
+              {(task.progress?.completedSteps ?? 0)} completed step{(task.progress?.completedSteps ?? 0) === 1 ? " is" : "s are"} kept — already paid for, nothing re-charged. The run continues with the remaining budget.
+            </p>
+          )}
+          {state === "completed" && !redacted && (
+            <button type="button" onClick={onReadReport} className="btn-secondary !min-h-9">
+              <ChevronDown size={13} aria-hidden />
+              Read the report
+            </button>
+          )}
+          {redacted && state === "completed" && (
+            <button type="button" onClick={onSignIn} className="btn-secondary !min-h-9">
+              Sign in to read the report
+            </button>
+          )}
+          {actionError && <p className="w-full text-[12px] text-risk">{actionError}</p>}
+        </HeadlineCard>
 
         {/* Warnings — proper banners, not buried footnotes */}
         {running && watchdog.silent && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber/40 bg-amber-soft/40 px-3.5 py-2.5" role="alert">
-            <CircleAlert size={14} aria-hidden className="mt-0.5 shrink-0 text-amber-deep" />
-            <p className="text-[12px] leading-relaxed text-ink-soft">
-              No server update for {Math.floor(watchdog.secondsSinceUpdate / 60)}m {watchdog.secondsSinceUpdate % 60}s — the run may have been interrupted. The server fails it cleanly on its next check; nothing after the last recorded step is invented.
-            </p>
-          </div>
+          <SlimBanner
+            tone="warn"
+            icon={CircleAlert}
+            role="alert"
+            title={`No server update for ${Math.floor(watchdog.secondsSinceUpdate / 60)}m ${watchdog.secondsSinceUpdate % 60}s — the run may have been interrupted.`}
+            detail="The server fails it cleanly on its next check; nothing after the last recorded step is invented."
+          />
         )}
         {running && watchdog.longRun && !watchdog.silent && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber/40 bg-amber-soft/40 px-3.5 py-2.5" role="alert">
-            <CircleAlert size={14} aria-hidden className="mt-0.5 shrink-0 text-amber-deep" />
-            <p className="text-[12px] leading-relaxed text-ink-soft">
-              Unusually long run — each run is capped at 4 minutes of execution budget, so it will finish or fail shortly.
-            </p>
-          </div>
+          <SlimBanner
+            tone="warn"
+            icon={CircleAlert}
+            role="alert"
+            title="Unusually long run — each run is capped at 4 minutes of execution budget, so it will finish or fail shortly."
+          />
         )}
 
         {/* What just happened — human words, newest last */}
