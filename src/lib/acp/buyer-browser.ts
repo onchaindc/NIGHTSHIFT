@@ -47,6 +47,28 @@ export { BASE_CHAIN_ID, ensureWalletChain, readWalletChainId, chainLabel, Wallet
 export { classifyTxError } from "./tx-errors";
 export type { TxErrorView, TxErrorCode } from "./tx-errors";
 
+/**
+ * The sign gate: thrown INSTEAD of touching the wallet when no user gesture
+ * armed the gate recently. The ACP SDK authenticates the room transport
+ * lazily — at connect, whenever the JWT has <60 s left, on any 401, and on
+ * EVERY SSE reconnect (mobile browsers kill background streams constantly,
+ * so a long-lived job re-authenticates many times) — and each of those used
+ * to surface the wallet's sign-message modal while the buyer was passively
+ * watching a phase: the "Privy keeps popping up" storm. With the gate,
+ * background re-auth fails quietly into the room cache's backoff and the
+ * desk shows its tap-to-load affordance instead; only `noteSignIntent()`
+ * (a tap, or the purchase flow) opens the ~2-minute window in which the
+ * wallet may actually be prompted.
+ */
+export class SignGateLockedError extends Error {
+  constructor() {
+    super("the room signature waits for you — background refreshes never prompt the wallet");
+    this.name = "SignGateLockedError";
+  }
+}
+
+const SIGN_INTENT_WINDOW_MS = 120_000;
+
 /** Minimal EIP-1193 surface the Privy wallet provider exposes. */
 export interface Eip1193Provider {
   request(args: { method: string; params?: unknown[] | object }): Promise<unknown>;
@@ -237,7 +259,15 @@ export interface BuyerRail {
   /** Release the escrow: the buyer accepts the deliverable on-chain. */
   complete(jobId: string, reason: string): Promise<string>;
   /** Authenticated job-room access — ONE signature per session (see room-cache.ts). */
-  openJobRoom(): Promise<JobRoomRail>;
+  openJobRoom(options?: { fresh?: boolean }): Promise<JobRoomRail>;
+  /**
+   * Arm the signature gate for ~2 minutes: the CURRENT user action intends
+   * to touch the wallet. Call it on the tap that opens the room (and in the
+   * purchase flow before the requirement is posted); never from background
+   * effects. Outside the window the gate rejects every SDK auth attempt
+   * before the wallet is reached, so polling and SSE reconnects stay silent.
+   */
+  noteSignIntent(): void;
 }
 
 export interface OnChainJobView {
@@ -285,6 +315,19 @@ export async function createBuyerRail(input: {
   const usdc = usdcAddress(input.chainId);
   const lower = input.address.toLowerCase();
 
+  // THE SIGN GATE (see SignGateLockedError): every SDK auth attempt funnels
+  // through ctx.signMessage — connect, token expiry, 401 retry, SSE
+  // reconnect — so this one wrapper decides whether the wallet may be
+  // reached at all. Background attempts outside the intent window reject
+  // BEFORE any wallet contact.
+  let lastSignIntentAt = 0;
+  const gatedSignMessage = (chainId: number, message: string): Promise<string> => {
+    if (Date.now() - lastSignIntentAt > SIGN_INTENT_WINDOW_MS) {
+      return Promise.reject(new SignGateLockedError());
+    }
+    return adapter.signMessage(chainId, message);
+  };
+
   // ONE live job room per rail (see room-cache.ts for the storm this
   // fixes): the desk asks for the room on every jobs poll, and a fresh
   // transport per ask would sign a fresh `acp-auth` challenge each time —
@@ -305,7 +348,7 @@ export async function createBuyerRail(input: {
       contractAddresses: { [input.chainId]: contract },
       providerSupportedChainIds: [input.chainId],
       getClientForChain: () => client,
-      signMessage: (chainId: number, message: string) => adapter.signMessage(chainId, message),
+      signMessage: gatedSignMessage,
     };
     // Both clients authenticate by signing the challenge with the buyer's
     // wallet; the chat transport opens its SSE stream for live room entries.
@@ -412,8 +455,12 @@ export async function createBuyerRail(input: {
       return Array.isArray(hashes) ? hashes[0] : hashes;
     },
 
-    async openJobRoom(): Promise<JobRoomRail> {
-      return roomCache.get();
+    async openJobRoom(options?: { fresh?: boolean }): Promise<JobRoomRail> {
+      return roomCache.get({ fresh: options?.fresh === true });
+    },
+
+    noteSignIntent(): void {
+      lastSignIntentAt = Date.now();
     },
   };
 }
