@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 import { fetchIntents, fetchMiners } from "@/lib/explorer/network";
 import { ParticipantCard } from "@/components/explorer/participant-card";
@@ -115,23 +115,17 @@ export default async function IntentDetailPage({ params }: { params: Promise<{ i
         )}
       </section>
 
-      {/* Terminal hook */}
-      <section className="mt-12 flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-amber/40 bg-amber-soft/40 p-6">
-        <div className="min-w-0 max-w-[68ch]">
-          <p className="x-tag">OPEN IN THE INTERACTIVE TERMINAL</p>
-          <p className="mt-3 text-[13.5px] leading-relaxed text-ink-soft">
-            Ask a question of this kind: choose a supporting miner, review the x402 price, approve it, and get the
-            answer with its receipt.
-          </p>
-        </div>
+      {/* Terminal entry — one quiet line, no promotional banner block. */}
+      <p className="mt-10 border-t border-edge pt-5 text-[12.5px] leading-relaxed text-ink-soft">
+        Ask a question of this kind —{" "}
         <Link
           href={`/terminal?intent=${encodeURIComponent(name)}`}
-          className="btn-primary !min-h-10 !px-4"
+          className="text-amber underline decoration-amber/40 underline-offset-4 hover:text-amber-soft"
         >
-          Ask this kind of question
-          <ArrowRight size={13} aria-hidden />
+          pick a supporting miner in the Terminal
         </Link>
-      </section>
+        . Review the x402 price, approve it, and the answer arrives with its receipt.
+      </p>
     </article>
   );
 }
