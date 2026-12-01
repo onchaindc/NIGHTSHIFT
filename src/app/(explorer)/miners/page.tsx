@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { fetchIntents, fetchMiners, type NetworkMiner } from "@/lib/explorer/network";
 import { ParticipantCard } from "@/components/explorer/participant-card";
 import { fleetView, verdictTone } from "@/lib/miner-fleet";
+import { SlimBanner } from "@/components/taskParts";
 
 export const metadata = { title: "Network" };
 export const dynamic = "force-dynamic";
@@ -136,6 +137,17 @@ export default async function MinersPage({
 
   const activeSort = SORTS.find((option) => option.key === sortKey)?.label ?? "Most served";
 
+  // The fleet gets ONE line here, never a panel — the catalog below is the
+  // page's job. The line stays quiet while every last run is healthy and
+  // names the degraded miner the moment one isn't. Full histories live on
+  // each miner's detail page.
+  const served = fleet.rows.filter((r) => r.logged);
+  const degraded = served.filter((r) => verdictTone(r.lastRun?.verdict ?? null) === "bad");
+  const fleetLine =
+    degraded.length > 0
+      ? `Nightshift fleet: ${degraded.map((d) => d.slug).join(", ")} last errored — ${served.length - degraded.length} other${served.length - degraded.length === 1 ? "" : "s"} healthy in the current window.`
+      : `Nightshift fleet: ${served.length} miners answering through this app — no errors in the current ${fleet.windowSize}-run window.`;
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -188,62 +200,9 @@ export default async function MinersPage({
         </form>
       </div>
 
-      {/* The Nightshift fleet — what this deployment runs and last answered.
-          One line per registration; the catalog below is the whole network. */}
-      <section className="mt-7 rounded-xl border border-edge bg-panel px-4 py-3.5 sm:px-5" aria-label="The Nightshift fleet">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="x-label !mt-0">The Nightshift fleet · this deployment</p>
-          <span className="tabular text-[11px] text-ink-faint">{fleet.windowSize} runs in the log window</span>
-        </div>
-        <ul className="mt-2 grid gap-x-8 gap-y-0.5 sm:grid-cols-2">
-          {fleet.rows.map((row) => {
-            const tone = verdictTone(row.lastRun?.verdict ?? null);
-            return (
-              <li key={row.slug} className="flex min-w-0 items-center gap-2 py-1">
-                <span
-                  aria-hidden
-                  className={`size-1.5 shrink-0 rounded-full ${
-                    row.lastRun === null
-                      ? "border border-ink-faint/50"
-                      : tone === "good"
-                        ? "bg-teal"
-                        : tone === "bad"
-                          ? "bg-risk"
-                          : "bg-ink-faint/60"
-                  }`}
-                />
-                <Link href={`/miners/${row.slug}`} className="tabular truncate text-[12px] text-ink transition-colors hover:text-amber">
-                  {row.slug}
-                </Link>
-                <span className="tabular shrink-0 text-[10px] text-ink-faint">
-                  {row.intents.length} intent{row.intents.length === 1 ? "" : "s"}
-                </span>
-                <span className="ml-auto shrink-0 text-right text-[10.5px] leading-none">
-                  {row.lastRun ? (
-                    <>
-                      <span
-                        className={
-                          tone === "good" ? "text-teal" : tone === "bad" ? "text-risk" : "text-ink-soft"
-                        }
-                      >
-                        last {row.lastRun.verdict ?? "—"}
-                      </span>
-                      <span className="tabular text-ink-faint"> · {row.runsLogged} logged</span>
-                    </>
-                  ) : row.logged ? (
-                    <span className="text-ink-faint">no runs yet</span>
-                  ) : (
-                    <span className="text-ink-faint">{row.upstream} — no local log</span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="x-tag mt-2">
-          {fleet.rows.length} REGISTRATIONS · {fleet.rows.filter((r) => r.logged).length} ANSWER THROUGH THIS APP · PER-SLUG LOGS ON EACH DETAIL PAGE
-        </p>
-      </section>
+      {/* The Nightshift fleet — ONE line, not a panel. Any degradation
+          surfaces here by name; per-miner histories live on detail pages. */}
+      <SlimBanner tone={degraded.length > 0 ? "warn" : "good"} className="mt-5" title={fleetLine} />
 
       {/* Quick intent filters when no explicit filter is chosen */}
       {!intentSlug && (
