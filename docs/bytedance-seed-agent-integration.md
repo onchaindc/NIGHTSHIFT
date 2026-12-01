@@ -1,9 +1,9 @@
 # ByteDance Seed agent integration — spec and wire contract
 
-Status: **adapter implemented and pinned by tests; awaiting one operator key to go live.**
-This document plays the same role `tencent-hunyuan-agent-integration.md` played for
-Hunyuan: the verified facts, the wire contract the code enforces, and the single
-remaining step to live traffic.
+Status: **LIVE-VERIFIED (2026-12-01).** The adapter ran end-to-end against the
+real OpenRouter API through the production code path — provider pin accepted,
+schema-enforced verdict memo returned, serving provider recorded. The run is
+reproducible: `bun scripts/bytedance-live-probe.ts`.
 
 ## Why this rail
 
@@ -17,22 +17,31 @@ exactly the same contract, so the adapter (`src/lib/bytedance/client.ts`)
 mirrors the Hunyuan adapter (`src/lib/hunyuan/client.ts`) — same reliability
 rules, same typed errors, same schema-first discipline.
 
-## Verified facts (openrouter.ai/bytedance-seed, read 2026-12-01)
+## Verified facts — the API decides, the page advertises
 
-- Provider slug on OpenRouter: `bytedance-seed`; the page's own display name —
-  used for the pin — is **"Bytedance Seed"**.
-- Six chat/completion models (all under one OpenRouter API key):
-  `seed-1.6`, `seed-1.6-flash`, `seed-2-1-turbo`, `seed-2.0-code`,
-  `seed-2.0-lite`, `seed-2.0-mini`.
-- The remaining listed models are out of scope for a text intelligence rail:
-  `seedream-*` (image generation), `seed-tts-3-0` (speech), `seed-audio-1-0`
-  (audio).
-- Adapter default model: `bytedance-seed/seed-1.6-flash` (flash tier; override
-  with `BYTEDANCE_MODEL`, full list in `BYTEDANCE_MODELS`).
+- **The provider PAGE lies about the catalogue.** openrouter.ai/bytedance-seed
+  (read 2026-12-01) lists six chat models including `seed-1.6` and
+  `seed-1.6-flash`; the live API 404s them ("no provider serves this model
+  anymore"). The catalogue below comes from the live `/api/v1/models` endpoint,
+  not the page:
+  - `bytedance-seed/seed-2.0-mini` — $0.10 / $0.40 per M tokens — **adapter default**
+  - `bytedance-seed/seed-2.0-lite` — $0.25 / $2.00 per M tokens
+  - `bytedance-seed/seed-2-1-turbo` — $0.50 / $2.50 per M tokens
+  - all three: context 262,144 tokens. (`seedream-*` image and
+    `seed-tts`/`seed-audio` models are out of scope for a text rail.)
+- **The pin name is the ATTRIBUTION name, not the page name.** An unpinned
+  live call reports `provider: "Seed"`. Pinning the page's display name
+  "Bytedance Seed" zeroed out the routing funnel
+  ("Filter by Fallback removed seed/fp8" → HTTP 404). The adapter pins
+  `provider.order = ["Seed"]` — and the pinned live call succeeded.
+- **The live run** (`scripts/bytedance-live-probe.ts`, production adapter):
+  `seed-2.0-mini` served by **"Seed"**, 1 attempt, ~4.1 s, 125 in / 426 out ≈
+  **$0.0002 per verdict memo**; schema-enforced memo returned
+  `BLOCK / confidence 0.9` with a sound sanctions rationale.
 
 ## Wire contract (enforced by tests/bytedance-client.test.ts)
 
-1. **The pin rides every request**: `provider.order = ["Bytedance Seed"]`,
+1. **The pin rides every request**: `provider.order = ["Seed"]`,
    `allow_fallbacks: false` — JSON mode or not, default model or override.
 2. **Auth is server-only**: `BYTEDANCE_API_KEY` (or `OPENROUTER_API_KEY`) is
    read at call time and never leaves the server; no browser bundle, log or
@@ -55,16 +64,18 @@ rules, same typed errors, same schema-first discipline.
 
 ```
 BYTEDANCE_API_KEY=            # or OPENROUTER_API_KEY (shared with the Hunyuan rail)
-# BYTEDANCE_MODEL=bytedance-seed/seed-1.6-flash
+# BYTEDANCE_MODEL=bytedance-seed/seed-2.0-mini
 # BYTEDANCE_TIMEOUT_MS=60000
 # BYTEDANCE_RETRY_DELAY_MS=800
 ```
 
-## The one remaining step (operator)
+## Reproducing the live verification
 
-Set `BYTEDANCE_API_KEY` (or reuse `OPENROUTER_API_KEY`) in the deployment and
-make one live structured call. On that first live response, record the
-serving-provider report exactly as the Hunyuan rail did ("OpenRouter reports
-serving provider **'Tencent'**") — the assertion that turns the pin from a
-request into a verified fact. Everything before that step is test-verified,
-not live-verified, and this document does not claim otherwise.
+```
+bun scripts/bytedance-live-probe.ts
+```
+
+Prints model requested vs served, the serving-provider attribution, attempts,
+latency, token usage and the schema-checked verdict memo.
+`scripts/bytedance-discover-provider.ts` is the one-off that discovered the
+attribution name; it stays as documentation of the method.
