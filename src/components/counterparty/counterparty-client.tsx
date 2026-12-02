@@ -16,7 +16,7 @@
  * to a signed payment is displayed as a refusal — never retried.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { SampleFill } from "@/components/sample-fill";
 import {
@@ -30,9 +30,11 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
-import { useWallets, useSignMessage, useSignTypedData } from "@privy-io/react-auth";
+import { useWallets, useSignMessage, useSignTypedData, useSendTransaction } from "@privy-io/react-auth";
 
 import type { CounterpartyClassification } from "@/lib/counterparty/intel";
+import { ESCROW_DEPOSIT_UUSDC, approveAndDepositEscrow, escrowAvailable } from "@/lib/escrow/fund";
+import { fetchEscrowAccount, formatMicroUsd, type EscrowAccount } from "@/lib/telegraph/ledger";
 import { ReportDisclosure } from "@/components/report/collapsible";
 
 export interface CounterpartyGuarantees {
@@ -150,7 +152,12 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
   const { wallets } = useWallets();
   const { signTypedData } = useSignTypedData();
   const { signMessage } = useSignMessage();
+  const { sendTransaction } = useSendTransaction();
   const signerWallet = wallets.find((w) => w.walletClientType === "privy") ?? wallets[0] ?? null;
+  const signerAddress = signerWallet?.address ?? null;
+  const [escrowShort, setEscrowShort] = useState<{ requiredUusdc: bigint; ledger: EscrowAccount | null } | null>(null);
+  const [fundingEscrow, setFundingEscrow] = useState(false);
+  const [escrowNotice, setEscrowNotice] = useState<string | null>(null);
 
   /* ---- probe (unpaid) ------------------------------------------------ */
 
@@ -200,6 +207,72 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
     }
   }, [company, jurisdiction]);
 
+  /* ---- escrow funding: the Terminal's rail, shared verbatim ----------- */
+
+  // A fresh wallet's escrow starts at zero and every paid ask draws on it, so
+  // the offer card says so BEFORE the wallet signs — not only after a refusal
+  // the tester can do nothing about.
+  useEffect(() => {
+    if (probe.kind !== "challenge" || !signerAddress || answer) return;
+    const required = BigInt(probe.offer.approvedOffer.amount);
+    let alive = true;
+    void escrowAvailable(guarantees.nodeUrl, signerAddress).then((available) => {
+      if (!alive) return;
+      if (available === null) return; // ledger unreadable — the refusal path speaks for itself
+      if (available < required) {
+        setEscrowShort({ requiredUusdc: required, ledger: null });
+        void fetchEscrowAccount(guarantees.nodeUrl, signerAddress)
+          .then((acct) => acct && setEscrowShort((s) => (s ? { ...s, ledger: acct } : s)))
+          .catch(() => {});
+      } else {
+        setEscrowShort(null);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [probe.kind, signerAddress, answer, guarantees.nodeUrl]);
+
+  const handleFundEscrow = useCallback(async () => {
+    if (!signerWallet || !escrowShort || probe.kind !== "challenge") return;
+    setFundingEscrow(true);
+    setEscrowNotice(null);
+    try {
+      const chainId = Number(probe.offer.approvedOffer.network.replace(/^eip155:/, ""));
+      if (!Number.isSafeInteger(chainId) || chainId <= 0) throw new Error("The escrow offer has no usable EVM chain.");
+      const required = escrowShort.requiredUusdc;
+      const amount = ESCROW_DEPOSIT_UUSDC > required ? ESCROW_DEPOSIT_UUSDC : required;
+      await approveAndDepositEscrow({
+        payTo: probe.offer.approvedOffer.payTo,
+        asset: probe.offer.approvedOffer.asset,
+        chainId,
+        amountUusdc: amount,
+        address: signerWallet.address,
+        sendTransaction,
+      });
+      const after = await escrowAvailable(guarantees.nodeUrl, signerWallet.address);
+      if (after !== null && after < required) {
+        setEscrowNotice(
+          `Deposit sent, but the node reports ${formatMicroUsd(after) ?? "an updated"} spendable — not enough for this ask yet. If it stays short, mint free test USDC on the Wallet page and fund again.`,
+        );
+        return;
+      }
+      setEscrowShort(null);
+      setEscrowNotice(
+        `Escrow funded — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Approve the offer and pay again; nothing was charged for the refused attempt.`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const mintHint = /insufficient funds|transfer amount exceeds/i.test(msg)
+        ? " The wallet holds no test USDC yet — mint it free on the Wallet page, then fund again."
+        : "";
+      setEscrowNotice(`Escrow funding failed: ${msg.slice(0, 240)}${mintHint}`);
+    } finally {
+      setFundingEscrow(false);
+    }
+  }, [escrowShort, probe, signerWallet, sendTransaction, guarantees.nodeUrl]);
+
   /* ---- pay (Terminal rail: challenge → signature → complete) --------- */
 
   const runPay = useCallback(async () => {
@@ -240,7 +313,13 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       });
       const ch = await chRes.json();
       if (!ch.offer) {
-        setFailure({ heading: "Could not get the payment challenge", detail: ch.error ?? "unknown" });
+        // The route carries the node's own verdict (HTTP status + reason):
+        // show it instead of the generic heading alone.
+        const rawReason =
+          typeof ch.reason === "string" && ch.reason.trim().length > 0 ? ch.reason.trim() : typeof ch.body === "string" ? ch.body : "";
+        const statusPart = typeof ch.status === "number" ? `HTTP ${ch.status}` : "";
+        const detail = [statusPart, rawReason].filter(Boolean).join(" · ") || (ch.error ?? "unknown");
+        setFailure({ heading: "Could not get the payment challenge", detail });
         return;
       }
       // Drift protection, as the approval text promises: the fresh challenge
@@ -385,6 +464,15 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
           detail += " Use the registered legal name exactly as the register holds it, including the legal suffix.";
         }
         detail += " The ask was priced and sent, so it may still have been charged — check Wallet and Activity.";
+      }
+      if (result.status === 402 && /insufficient escrow/i.test(detail) && signerWallet) {
+        // The node refused because the wallet's escrow cannot cover the ask:
+        // surface the remedy — the ledger numbers plus the funding button —
+        // instead of a refusal with no way forward.
+        setEscrowShort({ requiredUusdc: BigInt(offer.approvedOffer.amount), ledger: null });
+        void fetchEscrowAccount(guarantees.nodeUrl, signerWallet.address)
+          .then((acct) => acct && setEscrowShort((s) => (s ? { ...s, ledger: acct } : s)))
+          .catch(() => {});
       }
       setFailure({
         heading:
@@ -642,6 +730,49 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
           </p>
         </div>
       </section>
+
+      {/* escrow funding — before the offer when short, after a refusal when refused */}
+      {(escrowShort || escrowNotice) && (
+        <section aria-label="Telegraph escrow funding" className="mt-5 rounded-xl border border-amber/40 bg-amber-soft/40 p-4">
+          <p className="flex items-center gap-1.5 text-[13px] font-medium text-amber-deep">
+            <AlertTriangle size={13} aria-hidden />
+            This wallet&apos;s Telegraph escrow needs one deposit
+          </p>
+          {escrowShort?.ledger && (
+            <dl className="mt-2 grid grid-cols-3 gap-x-4 gap-y-1 text-[12px]">
+              <div>
+                <dt className="text-ink-faint">Spendable</dt>
+                <dd className="tabular text-ink">{formatMicroUsd(escrowShort.ledger.available) ?? "unavailable"}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-faint">Deposited</dt>
+                <dd className="tabular text-ink">{formatMicroUsd(escrowShort.ledger.balance) ?? "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-faint">Held for unbilled</dt>
+                <dd className="tabular text-ink">{formatMicroUsd(escrowShort.ledger.unbilled) ?? "—"}</dd>
+              </div>
+            </dl>
+          )}
+          {escrowNotice && <p className="mt-2 break-words text-[12px] leading-relaxed text-ink-soft">{escrowNotice}</p>}
+          {escrowShort && (
+            <button
+              type="button"
+              onClick={() => void handleFundEscrow()}
+              disabled={fundingEscrow || paying}
+              className="btn-primary mt-3 inline-flex items-center gap-2"
+            >
+              {fundingEscrow ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
+              {fundingEscrow ? "Funding the escrow…" : "Add 0.10 test USDC to escrow"}
+            </button>
+          )}
+          <p className="mt-2 text-[11.5px] leading-relaxed text-ink-faint">
+            Two wallet confirmations (approve, then depositUSDC on the escrow contract), then the node&apos;s ledger
+            shows the spendable. If the wallet holds no test USDC yet, mint it free on the Wallet page first. A refused
+            payment is never re-sent — fund first, then approve and pay again.
+          </p>
+        </section>
+      )}
 
       {/* probe outcomes */}
       <div ref={resultRef}>
