@@ -191,6 +191,9 @@ export interface CreateTaskInput {
   /** Wallet address of the signed-in user creating this task; omitted for
    * server/operator runs. Drives ownership (see TaskRecord.owner). */
   owner?: string;
+  /** Marks the result public by construction (see TaskRecord.publicResult):
+   * unpaid preflight evidence that anonymous callers may read in full. */
+  publicResult?: boolean;
 }
 
 export async function createTask(input: CreateTaskInput, deps: EngineDeps = defaultDeps()): Promise<TaskRecord> {
@@ -237,6 +240,7 @@ export async function createTask(input: CreateTaskInput, deps: EngineDeps = defa
     origin: input.origin,
     ...(input.owner ? { owner: input.owner.toLowerCase() } : {}),
     ...(input.jobType ? { jobType: input.jobType } : {}),
+    ...(input.publicResult ? { publicResult: true } : {}),
     ...(input.watch ? { watch: input.watch } : {}),
   };
   event(task, "goal_accepted", `Goal accepted with a spend limit of ${(limitUsdCents / 100).toFixed(2)} USD`, now);

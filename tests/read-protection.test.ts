@@ -200,6 +200,25 @@ describe("GET /api/tasks/:id", () => {
     expect(body.task.spend.entries).toEqual([]);
   });
 
+  it("a free preflight marked publicResult reads in full without sign-in", async () => {
+    const seededId = fullTaskId(); // beforeEach's seed — before fullTask() bumps the counter
+    const free = fullTask();
+    free.publicResult = true;
+    free.goal = "Bitcoin mining intelligence · block 915000 · HB_WEST · free";
+    free.plan = [{ id: "step-1", kind: "capability_baseline", description: "unpaid probe", target: "{}", maxCostUsdCents: 0 }];
+    free.result = { capabilityReport: { counts: { verified: 0 } } } as unknown as TaskRecord["result"];
+    await saveTask(free);
+    const res = await taskGET(req(`/api/tasks/${free.id}`), { params: Promise.resolve({ id: free.id }) });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { task: TaskRecord; redacted: boolean };
+    expect(body.redacted).toBe(false);
+    expect(body.task.goal).toContain("free");
+    expect(body.task.result).not.toBeNull();
+    // The paid record seeded by beforeEach stays redacted for the same caller.
+    const paid = await taskGET(req(`/api/tasks/${seededId}`), { params: Promise.resolve({ id: seededId }) });
+    expect(((await paid.json()) as { redacted: boolean }).redacted).toBe(true);
+  });
+
   it("the operator keeps full access and unknown ids stay 404", async () => {
     const stored = (await getTask(fullTaskId()))!;
     const full = await taskGET(withBearer(`/api/tasks/${stored.id}`), { params: Promise.resolve({ id: stored.id }) });
