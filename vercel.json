@@ -1,13 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [
-    {
-      "path": "/api/watches/scheduler-tick",
-      "schedule": "17 7 * * *"
-    },
-    {
+  "schedules": {
+    "acp-tick": {
+      "schedule": "*/15 * * * *",
       "path": "/api/acp/tick",
-      "schedule": "3 7 * * *"
+      "requestMethod": "GET"
+    },
+    "watches-scheduler-tick": {
+      "schedule": "17 7 * * *",
+      "path": "/api/watches/scheduler-tick",
+      "requestMethod": "GET"
     }
-  ]
+  }
 }
