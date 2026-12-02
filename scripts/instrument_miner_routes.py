@@ -6,20 +6,20 @@ import re
 from pathlib import Path
 
 ROUTES = {
-    "crypto":    ("nightshift-crypto", 914004, ["CRYPTO_PRICE_USD"]),
-    "cve":       ("nightshift-cve", 914002, ["CVE_LOOKUP_CVSS"]),
-    "stock":     ("nightshift-stock", 914003, ["STOCK_PRICE_US_EQUITY"]),
-    "fxconvert": ("nightshift-fx-convert", 914005, ["CURRENCY_EXCHANGE_CONVERT"]),
-    "weather":   ("nightshift-weather", 914006, ["WEATHER_CHECK_TEMPERATURE"]),
-    "ssl":       ("nightshift-ssl", 914007, ["SSL_VERIFICATION_CERT"]),
-    "threat":    ("nightshift-threat", 914008, ["THREAT_INTELLIGENCE_INDICATOR"]),
-    "sports":    ("nightshift-sports", 914009, ["SPORTS_SCORE_GENERAL", "GAME_RESULT_GENERAL"]),
-    "ipgeo":     ("nightshift-ipgeo", 914010, ["IP_GEOLOCATION_GENERAL"]),
-    "grammar":   ("nightshift-grammar", 914011, ["GRAMMAR_SPELL_CHECK_GENERAL"]),
-    "academic":  ("nightshift-academic", 914012, ["ACADEMIC_SEARCH_GENERAL"]),
-    "tvl":       ("nightshift-tvl", 914013, ["TVL_LOOKUP_GENERAL"]),
-    "gas":       ("nightshift-gas", 914014, ["GAS_PRICE_GENERAL"]),
-    "dns":       ("nightshift-dns", 914015, ["DNS_RECORD_LOOKUP_GENERAL"]),
+    "crypto":    ("nightshift-crypto", 6236, ["CRYPTO_PRICE_USD"]),
+    "cve":       ("nightshift-cve", 6227, ["CVE_LOOKUP_CVSS"]),
+    "stock":     ("nightshift-stock", 6228, ["STOCK_PRICE_US_EQUITY"]),
+    "fxconvert": ("nightshift-fx-convert", 6237, ["CURRENCY_EXCHANGE_CONVERT"]),
+    "weather":   ("nightshift-weather", 6239, ["WEATHER_CHECK_TEMPERATURE"]),
+    "ssl":       ("nightshift-ssl", 6241, ["SSL_VERIFICATION_CERT"]),
+    "threat":    ("nightshift-threat", 6243, ["THREAT_INTELLIGENCE_INDICATOR"]),
+    "sports":    ("nightshift-sports", 6244, ["SPORTS_SCORE_GENERAL", "GAME_RESULT_GENERAL"]),
+    "ipgeo":     ("nightshift-ipgeo", 6246, ["IP_GEOLOCATION_GENERAL"]),
+    "grammar":   ("nightshift-grammar", 6247, ["GRAMMAR_SPELL_CHECK_GENERAL"]),
+    "academic":  ("nightshift-academic", 6248, ["ACADEMIC_SEARCH_GENERAL"]),
+    "tvl":       ("nightshift-tvl", 6249, ["TVL_LOOKUP_GENERAL"]),
+    "gas":       ("nightshift-gas", 6250, ["GAS_PRICE_GENERAL"]),
+    "dns":       ("nightshift-dns", 6253, ["DNS_RECORD_LOOKUP_GENERAL"]),
 }
 
 BASE = Path("src/app/api/miner")

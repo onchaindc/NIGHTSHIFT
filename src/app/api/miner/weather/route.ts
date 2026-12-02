@@ -213,4 +213,4 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-weather", minerId: 914006, intents: ["WEATHER_CHECK_TEMPERATURE"] }, handle);
+export const GET = minerRoute({ slug: "nightshift-weather", minerId: 6239, intents: ["WEATHER_CHECK_TEMPERATURE"] }, handle);

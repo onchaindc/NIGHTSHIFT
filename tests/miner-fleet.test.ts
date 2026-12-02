@@ -1,7 +1,8 @@
 /**
  * The Nightshift fleet view — the roster the miners pages render.
  *
- * Pinned: every registration 914001–914018 is present exactly once; logged
+ * Pinned: every on-chain registration id (verified against the node's
+ * /engine/v1/miners registry on 2026-12-02) is present exactly once; logged
  * entries declare an app endpoint while pure proxies declare none (and can
  * never show rows); the fleet view groups the execution log by slug with
  * the newest run first and never invents a last-run for a silent miner.
@@ -34,7 +35,7 @@ function run(partial: Partial<MinerRunRecord>): MinerRunRecord {
     id: partial.id ?? `run-${Math.random().toString(36).slice(2)}`,
     ts: partial.ts ?? Date.now(),
     slug: partial.slug ?? "nightshift-weather",
-    minerId: partial.minerId ?? 914006,
+    minerId: partial.minerId ?? 6239,
     intent: partial.intent ?? "WEATHER_CHECK_TEMPERATURE",
     question: partial.question ?? null,
     verdict: partial.verdict ?? "ok",
@@ -46,18 +47,18 @@ function run(partial: Partial<MinerRunRecord>): MinerRunRecord {
 }
 
 describe("NIGHTSHIFT_MINERS roster", () => {
-  it("covers 914001–914018 exactly once each", () => {
+  it("covers the on-chain registration ids exactly once each", () => {
     const ids = NIGHTSHIFT_MINERS.map((m) => m.minerId).sort((a, b) => a - b);
-    expect(ids).toEqual(Array.from({ length: 18 }, (_, i) => 914001 + i));
+    expect(ids).toEqual([6226, 6227, 6228, 6236, 6237, 6239, 6241, 6243, 6244, 6246, 6247, 6248, 6249, 6250, 6253, 6270, 6272, 6302]);
     expect(new Set(ids).size).toBe(18);
     expect(new Set(NIGHTSHIFT_MINERS.map((m) => m.slug)).size).toBe(18);
   });
 
   it("the three Season II miners are on the roster with app endpoints", () => {
     for (const [id, slug, endpoint] of [
-      [914016, "nightshift-research", "/api/miner/research"],
-      [914017, "nightshift-netmonitor", "/api/miner/netmonitor"],
-      [914018, "nightshift-validator", "/api/miner/validator"],
+      [6302, "nightshift-research", "/api/miner/research"],
+      [6272, "nightshift-netmonitor", "/api/miner/netmonitor"],
+      [6270, "nightshift-validator", "/api/miner/validator"],
     ] as const) {
       const entry = NIGHTSHIFT_MINERS.find((m) => m.minerId === id);
       expect(entry?.slug).toBe(slug);
@@ -77,8 +78,8 @@ describe("NIGHTSHIFT_MINERS roster", () => {
 describe("fleet view", () => {
   it("groups runs by slug, newest first, and leaves silent miners at null", async () => {
     const now = Date.now();
-    await appendMinerRun(run({ slug: "nightshift-cve", minerId: 914002, ts: now - 60_000, verdict: "ok" }));
-    await appendMinerRun(run({ slug: "nightshift-cve", minerId: 914002, ts: now, verdict: "not_found" }));
+    await appendMinerRun(run({ slug: "nightshift-cve", minerId: 6227, ts: now - 60_000, verdict: "ok" }));
+    await appendMinerRun(run({ slug: "nightshift-cve", minerId: 6227, ts: now, verdict: "not_found" }));
     const fleet = await fleetView();
     const cve = fleet.rows.find((r) => r.slug === "nightshift-cve");
     expect(cve?.runsLogged).toBe(2);
@@ -89,14 +90,14 @@ describe("fleet view", () => {
   });
 
   it("does not invent runs for a slug that never logged", async () => {
-    await appendMinerRun(run({ slug: "nightshift-weather", minerId: 914006, ts: Date.now() }));
+    await appendMinerRun(run({ slug: "nightshift-weather", minerId: 6239, ts: Date.now() }));
     const fleet = await fleetView();
     expect(fleet.rows.find((r) => r.slug === "nightshift-grammar")?.lastRun).toBeNull();
   });
 
   it("slugRuns filters to the slug and caps the list", async () => {
     for (let i = 0; i < 45; i++) {
-      await appendMinerRun(run({ slug: "nightshift-stock", minerId: 914003, ts: Date.now() - i * 1000 }));
+      await appendMinerRun(run({ slug: "nightshift-stock", minerId: 6228, ts: Date.now() - i * 1000 }));
     }
     const runs = await slugRuns("nightshift-stock", 200);
     expect(runs.length).toBe(40);
@@ -117,7 +118,7 @@ describe("verdictTone", () => {
 
 describe("fleetForSlug", () => {
   it("answers only for slugs this deployment serves", async () => {
-    expect((await fleetForSlug("nightshift-research"))?.minerId).toBe(914016);
+    expect((await fleetForSlug("nightshift-research"))?.minerId).toBe(6302);
     expect(await fleetForSlug("nightshift-fx")).toBeNull();
     expect(await fleetForSlug("someone-elses-miner")).toBeNull();
   });
