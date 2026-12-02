@@ -207,4 +207,4 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-fx-convert", minerId: 914005, intents: ["CURRENCY_EXCHANGE_CONVERT"] }, handle);
+export const GET = minerRoute({ slug: "nightshift-fx-convert", minerId: 6237, intents: ["CURRENCY_EXCHANGE_CONVERT"] }, handle);

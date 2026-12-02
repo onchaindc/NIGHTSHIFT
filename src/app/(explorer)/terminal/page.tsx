@@ -1,4 +1,5 @@
 import { fetchIntents } from "@/lib/explorer/network";
+import { resolveMinerPin } from "@/lib/miner-activity";
 import { telegraphNodeUrl } from "@/lib/telegraph/client";
 import TerminalClient, { type TerminalIntentSummary } from "@/components/terminal/terminal-client";
 
@@ -29,7 +30,7 @@ export default async function TerminalPage({ searchParams }: { searchParams: Pro
     <TerminalClient
       intents={intents}
       initialIntent={intent?.toUpperCase()}
-      initialMiner={miner}
+      initialMiner={miner ? resolveMinerPin(miner) : undefined}
       nodeUrl={telegraphNodeUrl()}
     />
   );
