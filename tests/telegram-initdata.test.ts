@@ -19,20 +19,23 @@ describe("telegram initData validation", () => {
       .join("&");
   }
 
-  // Real signing helper — same shape the Bot API uses.
+  // Telegram signs the DECODED key=value pairs — verified against the shipped
+  // source of @telegram-apps/init-data-node (the most widely deployed
+  // validator): the querystring travels percent-encoded, but the check string
+  // is built from URLSearchParams-decoded values.
   function sign(fields: Record<string, string>, token = TOKEN): string {
-    const pairs = Object.entries(fields).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+    const pairs = Object.entries(fields).map(([k, v]) => `${k}=${v}`);
     pairs.sort();
     const secret = createHmac("sha256", "WebAppData").update(token).digest();
     return createHmac("sha256", secret).update(pairs.join("\n")).digest("hex");
   }
 
   // Sign EXCLUDING the signature field too — the third-party-rules reading of
-  // the docs, and the behavior real iOS clients have shipped.
+  // the docs, kept as the tolerant fallback canonicalization.
   function signWithoutSignature(fields: Record<string, string>, token = TOKEN): string {
     const pairs = Object.entries(fields)
       .filter(([k]) => k !== "signature")
-      .map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+      .map(([k, v]) => `${k}=${v}`);
     pairs.sort();
     const secret = createHmac("sha256", "WebAppData").update(token).digest();
     return createHmac("sha256", secret).update(pairs.join("\n")).digest("hex");
@@ -90,14 +93,28 @@ describe("telegram initData validation", () => {
     if (!result.ok) expect(result.reason).toMatch(/no bot token/);
   });
 
-  it("excludes only `hash` from the data-check string", () => {
+  it("builds the check string from DECODED values, excluding only `hash`", () => {
     const raw = "auth_date=1700000000&signature=abc&user=%7B%22id%22%3A42%7D&hash=deadbeef";
-    expect(dataCheckString(raw)).toBe(["auth_date=1700000000", "signature=abc", "user=%7B%22id%22%3A42%7D"].sort().join("\n"));
+    expect(dataCheckString(raw)).toBe(["auth_date=1700000000", "signature=abc", 'user={"id":42}'].sort().join("\n"));
   });
 
   it("excludes `hash` and `signature` from the signature-free canonicalization", () => {
     const raw = "auth_date=1700000000&signature=abc&user=%7B%22id%22%3A42%7D&hash=deadbeef";
-    expect(dataCheckStringExcludingSignature(raw)).toBe(["auth_date=1700000000", "user=%7B%22id%22%3A42%7D"].sort().join("\n"));
+    expect(dataCheckStringExcludingSignature(raw)).toBe(["auth_date=1700000000", 'user={"id":42}'].sort().join("\n"));
+  });
+
+  it("never matches a hash computed over the RAW encoded string (the old bug)", () => {
+    // Telegram sends user percent-encoded; a validator that canonicalizes the
+    // raw querystring signs user=%7B… and can never match the decoded check
+    // string Telegram signed. This is pinned so the bug cannot return.
+    const now = Math.floor(Date.now() / 1000);
+    const fields = { auth_date: String(now), user: JSON.stringify({ id: 42, first_name: "Ada" }) };
+    const rawPairs = Object.entries(fields).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).sort();
+    const secret = createHmac("sha256", "WebAppData").update(TOKEN).digest();
+    const rawHash = createHmac("sha256", secret).update(rawPairs.join("\n")).digest("hex");
+    const result = validateInitData(`${rawOf(fields)}&hash=${rawHash}`);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toMatch(/signature check/);
   });
 
   it("accepts initData whose hash covers the signature field (HMAC-section reading)", () => {

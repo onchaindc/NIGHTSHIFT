@@ -49,42 +49,49 @@ export function initDataValidationAvailable(): boolean {
   return botToken() !== null;
 }
 
-/** The canonical data-check string: every field except `hash`, sorted, joined by \n. */
+/**
+ * The canonical data-check string — built from URLSearchParams-DECODED
+ * `key=value` pairs, `hash` excluded, `signature` INCLUDED, sorted, joined
+ * by \n.
+ *
+ * This mirrors EXACTLY the algorithm of @telegram-apps/init-data-node (the
+ * most widely deployed Telegram initData validator), verified against its
+ * shipped source: `new URLSearchParams(value).forEach` collects DECODED
+ * values, skips only `hash`, sorts the pairs, joins with \n, and HMACs with
+ * the HMAC(token, "WebAppData") secret. The values Telegram signs are the
+ * DECODED ones — the raw querystring (still percent-encoded, e.g.
+ * user=%7B%22id%22…%7D) can NEVER produce a matching hash, because the
+ * encoded and decoded forms of the user field always differ. (An earlier
+ * canonicalization here used the raw string — that was the real-device
+ * "failed the signature check" bug.)
+ */
 export function dataCheckString(raw: string): string {
   const pairs: string[] = [];
-  for (const part of raw.split("&")) {
-    if (!part) continue;
-    const eq = part.indexOf("=");
-    const key = eq === -1 ? part : part.slice(0, eq);
-    if (key === "hash") continue; // the hash itself never signs its own string
-    pairs.push(part);
-  }
+  new URLSearchParams(raw).forEach((value, key) => {
+    if (key === "hash") return; // the hash never signs its own string
+    pairs.push(`${key}=${value}`);
+  });
   pairs.sort();
   return pairs.join("\n");
 }
 
 /**
- * The second canonicalization: `hash` AND `signature` excluded.
+ * The tolerant second canonicalization: `hash` AND `signature` excluded.
  *
- * WHY TWO: Telegram's docs are genuinely ambiguous about the `signature`
- * field newer clients put in initData. The third-party (Ed25519) rules say
- * "all received fields (except hash and signature)"; the bot-token HMAC
- * section does not mention it. Real clients have shipped both behaviors
- * across versions, and which one produced a given initData cannot be told
- * from the string alone. So the validator accepts the HMAC over EITHER
- * canonical string — both are keyed by the same bot-token secret, so a
- * forger without the token can produce neither. Fail-closed still holds:
- * no token, no match; a wrong hash under both variants, no session.
+ * Telegram's docs are ambiguous about the `signature` field: the third-party
+ * (Ed25519) rules exclude it from the check string, while the battle-tested
+ * bot-token HMAC implementations include it. Client versions may drift, so
+ * the validator accepts the HMAC over EITHER decoded string — both keyed by
+ * the same bot-token secret, so a forger without the token can produce
+ * neither. Fail-closed still holds: no token, no match; a wrong hash under
+ * both variants, no session.
  */
 export function dataCheckStringExcludingSignature(raw: string): string {
   const pairs: string[] = [];
-  for (const part of raw.split("&")) {
-    if (!part) continue;
-    const eq = part.indexOf("=");
-    const key = eq === -1 ? part : part.slice(0, eq);
-    if (key === "hash" || key === "signature") continue;
-    pairs.push(part);
-  }
+  new URLSearchParams(raw).forEach((value, key) => {
+    if (key === "hash" || key === "signature") return;
+    pairs.push(`${key}=${value}`);
+  });
   pairs.sort();
   return pairs.join("\n");
 }
