@@ -483,8 +483,9 @@ function EscrowCard({ sessionSignedIn, address }: { sessionSignedIn: boolean; ad
       {sessionSignedIn && available === "0.00" && (
         <p className="mt-1.5 rounded-lg border border-amber/40 bg-amber-soft/40 px-3 py-2 text-[11.5px] leading-relaxed text-amber-deep">
           First funded run? The escrow starts at zero — mint free test USDC in the wallet card above, then Deposit at
-          least 0.10 into it. Until a deposit lands, every paid ask is refused with &quot;insufficient escrow&quot; and
-          nothing is charged.
+          least 0.10 into it. Depositing needs Sepolia ETH for gas — a fresh wallet has none (&quot;insufficient funds
+          for gas&quot;), so pick up free faucet ETH first. Until a deposit lands, every paid ask is refused with
+          &quot;insufficient escrow&quot; and nothing is charged.
         </p>
       )}
       <p className="mt-1.5 text-[11px] leading-relaxed text-ink-faint">

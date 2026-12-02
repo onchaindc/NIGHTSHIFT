@@ -787,9 +787,12 @@ export default function TerminalClient({
       void runExecute();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setEscrowNotice(`Escrow funding failed: ${msg.slice(0, 240)}`);
+      const gasHint = /insufficient funds for gas|gas \* price/i.test(msg)
+        ? " No Sepolia ETH for gas — pick up free faucet ETH first, then fund again."
+        : "";
+      setEscrowNotice(`Escrow funding failed: ${msg.slice(0, 240)}${gasHint}`);
       vibrate("error");
-      pushLog(`Escrow funding failed: ${msg}`, "bad");
+      pushLog(`Escrow funding failed: ${msg}${gasHint}`, "bad");
     } finally {
       setFundingEscrow(false);
     }
