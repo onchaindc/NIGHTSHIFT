@@ -111,7 +111,10 @@ export function tasksForCaller(req: Request, tasks: TaskRecord[]): { tasks: Task
   if (identity.kind === "user") {
     const address = identity.address;
     return {
-      tasks: tasks.map((t) => (taskOwnedBy(t, address) ? t : publicTaskView(t))),
+      // Same publicResult carve-out taskForCaller applies: a free preflight
+      // is public by construction — a signed-in wallet user must not see it
+      // MORE redacted than an anonymous visitor does.
+      tasks: tasks.map((t) => (t.publicResult || taskOwnedBy(t, address) ? t : publicTaskView(t))),
       redacted: false,
     };
   }
