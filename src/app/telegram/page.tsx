@@ -40,7 +40,7 @@ declare global {
 type SessionState =
   | { phase: "booting" }
   | { phase: "no-telegram" }
-  | { phase: "unlinked"; firstName: string }
+  | { phase: "unlinked"; firstName: string; code: string | null; telegramUserId: number | null }
   | { phase: "linked"; firstName: string; address: string; role: string }
   | { phase: "error"; detail: string };
 
@@ -82,7 +82,26 @@ export default function TelegramMiniAppPage() {
       if (body.mode === "user" && body.address) {
         setState({ phase: "linked", firstName: body.firstName ?? "there", address: body.address, role: body.role ?? "user" });
       } else if (body.mode === "unlinked") {
-        setState({ phase: "unlinked", firstName: body.firstName ?? "there" });
+        // Self-service: this validated identity can issue its own one-time
+        // code, so the unlinked view carries a working one-tap handoff to the
+        // signing page instead of dead-ending in instructions.
+        let code: string | null = null;
+        let telegramUserId: number | null = null;
+        try {
+          const linkRes = await fetch("/api/telegram/link", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ initData: webApp.initData ?? "", createCode: true }),
+          });
+          const linkBody = (await linkRes.json()) as { code?: string; telegramUserId?: number };
+          if (linkRes.ok && linkBody.code) {
+            code = linkBody.code;
+            telegramUserId = linkBody.telegramUserId ?? null;
+          }
+        } catch {
+          // instructions-only fallback below
+        }
+        setState({ phase: "unlinked", firstName: body.firstName ?? "there", code, telegramUserId });
       } else {
         setState({ phase: "error", detail: "the session bridge answered in an unknown shape" });
       }
@@ -157,14 +176,30 @@ export default function TelegramMiniAppPage() {
             {state.firstName}, this Telegram account is not linked to a NIGHTSHIFT wallet yet — so there is no
             session to hand out, and nothing will be spent on anyone&apos;s behalf.
           </p>
-          <ol className="mt-3 list-decimal space-y-1.5 pl-5">
-            <li>Send <span className="font-medium text-ink">/link</span> to the NIGHTSHIFT bot — it replies with a one-time code, valid 15 minutes.</li>
-            <li>Open this Mini App from the bot again; the link prompt below appears.</li>
-            <li>Sign the link message with your wallet. The signature proves ownership; it is not a transaction.</li>
-          </ol>
-          <p className="mt-3 text-[12px] text-ink-faint">
-            Until linked, everything here is read-only: discovery, listings and public projections.
-          </p>
+          {state.code ? (
+            <>
+              <p className="mt-3">
+                Your one-time code is ready: <span className="font-mono text-[15px] tracking-[0.15em] text-ink">{state.code}</span>
+                {" "}(valid 15 minutes, bound to this Telegram account).
+              </p>
+              <a
+                href={`/telegram/link?code=${state.code}${state.telegramUserId ? `&tg=${state.telegramUserId}` : ""}`}
+                onClick={() => window.Telegram?.WebApp?.HapticFeedback?.impactOccurred("light")}
+                className="mt-3 inline-block w-full rounded-lg border border-teal/50 bg-teal/10 px-3 py-2.5 text-center text-[13.5px] font-medium text-teal transition-colors hover:bg-teal/20"
+              >
+                Link your wallet — one signature
+              </a>
+              <p className="mt-2 text-[11.5px] leading-relaxed text-ink-faint">
+                The signature proves ownership. It is NOT a transaction and moves no funds.
+              </p>
+            </>
+          ) : (
+            <ol className="mt-3 list-decimal space-y-1.5 pl-5">
+              <li>Send <span className="font-medium text-ink">/link</span> to the NIGHTSHIFT bot — it replies with a one-time code, valid 15 minutes.</li>
+              <li>Open this Mini App from the bot again, or tap the signing link in the bot&apos;s reply.</li>
+              <li>Sign the link message with your wallet.</li>
+            </ol>
+          )}
         </div>
       )}
 
