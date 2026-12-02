@@ -1,11 +1,12 @@
 /**
  * Deal Desk — specialised investigation workflows: shared record model.
  *
- * Three investigation types live behind the Deal Desk entry point:
+ * Four investigation types live behind the Deal Desk entry point:
  *
  *   counterparty_due_diligence   — the reference implementation
  *   asset_intelligence           — digital-asset, mining and energy assets
  *   trade_supplier_intelligence  — supplier, trade documents and logistics
+ *   listing_underwriter          — marketplace listing underwriting
  *
  * The record model is transport-free like the settlement-assurance model it
  * sits beside: the API routes, the workspace and a future channel (a

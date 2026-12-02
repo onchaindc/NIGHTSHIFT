@@ -17,6 +17,12 @@ function microcents(usdc?: number) {
   return usdc === undefined ? null : `$${(usdc / 1_000_000).toFixed(2)}`;
 }
 
+/** Human label for the chain a challenge names, keyed by CAIP-2 id. */
+const CHAIN_LABELS: Record<string, string> = {
+  "eip155:11155111": "Ethereum Sepolia (chain 11155111)",
+  "eip155:84532": "Base Sepolia (chain 84532)",
+};
+
 /**
  * The ask lifecycle as a small schematic. The packet is decorative CSS; every
  * number on the card is read from the node, never invented.
@@ -112,7 +118,14 @@ function ChallengeContract({ offer }: { offer: LiveChallengeOffer | null }) {
         </div>
       </dl>
       <p className="mt-6 border-t border-edge pt-5 text-[13px] leading-relaxed text-ink-soft">
-        This is the exact challenge a caller signs before a miner runs. It is read live, not estimated.
+        This is the exact challenge a caller signs before a miner runs. It is read live, not estimated. Asks settle on{" "}
+        <span className="font-medium text-ink">{CHAIN_LABELS[offer.network] ?? offer.network}</span> — the chain this
+        challenge names, not the wallet&apos;s default network (Base): mint free test USDC and pick up gas ETH for it on
+        the{" "}
+        <Link href="/funds" className="text-teal underline decoration-teal/30 underline-offset-2 hover:decoration-teal">
+          Wallet page
+        </Link>
+        .
       </p>
     </div>
   );

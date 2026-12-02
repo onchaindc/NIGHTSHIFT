@@ -96,8 +96,8 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
           <p className="x-eyebrow">Deal Desk</p>
           <h1 className="x-display-1 mt-3 text-balance text-ink">Investigate the deal, not just the payment.</h1>
           <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
-            Three specialised investigation workflows on one evidence engine: every verified fact carries its signal,
-            every gap is named, and nothing is presented as data that the network did not answer.
+            {workflows.length} specialised investigation workflows on one evidence engine: every verified fact carries
+            its signal, every gap is named, and nothing is presented as data that the network did not answer.
           </p>
         </div>
         <WalletSignIn onSession={setSession} compact />
@@ -185,8 +185,8 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
       </section>
 
       <p className="mt-10 text-[11px] leading-relaxed text-ink-faint">
-        One engine behind all three: the same approval gate, spend ledger, drift checks and signal verification as every
-        Mind on this deployment. Missing evidence stays missing — it is never inferred.
+        One engine behind every workflow: the same approval gate, spend ledger, drift checks and signal verification as
+        every Mind on this deployment. Missing evidence stays missing — it is never inferred.
       </p>
 
       <div className="mt-6 flex items-center gap-2 text-[11px] text-ink-faint">

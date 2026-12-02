@@ -21,7 +21,11 @@ import {
  * What stays public is genuinely DISCOVERY-level information: that a task
  * exists, its kind, its lifecycle state, when it ran and what it cost in
  * aggregate. Nothing that names objectives, carries purchased content, or
- * resolves to settlement proofs crosses this gate anonymously.
+ * resolve to settlement proofs crosses this gate anonymously.
+ *
+ * One carve-out: a task marked publicResult — an unpaid preflight whose goal
+ * is only the caller's own input parameters, with no purchased content — is
+ * public by construction and reads in full to anonymous callers.
  */
 
 /** True when a record carries private content that redaction removed. */
@@ -111,7 +115,14 @@ export function tasksForCaller(req: Request, tasks: TaskRecord[]): { tasks: Task
       redacted: false,
     };
   }
-  return { tasks: tasks.map(publicTaskView), redacted: true };
+  // A publicResult task is public by construction (unpaid preflight): it
+  // crosses the gate in full. The marker stays fail-closed for the whole
+  // anonymous list — it says "you are seeing the public projection scope",
+  // even when every record happened to be public (or the list is empty).
+  return {
+    tasks: tasks.map((t) => (t.publicResult ? t : publicTaskView(t))),
+    redacted: true,
+  };
 }
 
 /** Single-task variant of tasksForCaller. */
@@ -121,6 +132,7 @@ export function taskForCaller(req: Request, task: TaskRecord): { task: TaskRecor
   if (identity.kind === "user" && taskOwnedBy(task, identity.address)) {
     return { task, redacted: false };
   }
+  if (task.publicResult) return { task, redacted: false };
   return { task: publicTaskView(task), redacted: true };
 }
 

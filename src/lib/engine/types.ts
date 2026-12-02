@@ -316,7 +316,7 @@ export type PlanStepKind =
   | "assurance_baseline"
   | "assurance_intel"
   | "assurance_report"
-  // Deal Desk specialised investigation workflows (three types, one engine path)
+  // Deal Desk specialised investigation workflows (four types, one engine path)
   | "desk_baseline"
   | "desk_intel"
   | "desk_report";
@@ -396,6 +396,14 @@ export interface TaskRecord {
   };
   /** Task variant: "goal" (default), "protocol_watch", or "terminal_request". */
   jobType?: JobType;
+  /**
+   * True when the result payload is public by construction: an unpaid
+   * preflight with no purchased content whose goal is only the parameters the
+   * caller typed (block height, zone, interval). The read gate serves such
+   * tasks in full to anonymous callers — the page promise "free preflights
+   * are open" — while paid runs stay owner/operator-only.
+   */
+  publicResult?: boolean;
   /**
    * Owner of the task: the lowercase wallet address of the signed-in user who
    * created it (wallet session), or undefined for server/operator-created

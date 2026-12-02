@@ -106,6 +106,10 @@ export async function POST(req: NextRequest) {
       goal: `Bitcoin mining intelligence · block ${objective.blockHeight} · ${objective.zone} · ${objective.intervalStart} · ${mode}`,
       spendLimitUsdCents: planned.budgetCeilingUsdCents,
       requiresApproval: mode === "intel",
+      // Free preflights are open: mark the record so the read gate serves the
+      // capability evidence to anonymous callers too. No purchase is planned,
+      // and the goal is only the parameters typed above — nothing private.
+      publicResult: mode === "free",
       origin: { source: "web" },
       ...(gate.operator ? {} : gate.userAddress ? { owner: gate.userAddress } : {}),
       jobType: "capability_run",
