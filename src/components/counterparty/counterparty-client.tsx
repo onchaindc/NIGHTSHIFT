@@ -234,6 +234,20 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [probe.kind, signerAddress, answer, guarantees.nodeUrl]);
 
+  // The node's ledger can lag a fresh deposit — it rebuilt mid-day today and
+  // a funded wallet was still refused with balance=0 seconds after this card
+  // had shown the spendable. Keep the numbers current while it catches up.
+  useEffect(() => {
+    if (!escrowShort || !signerAddress) return;
+    const id = setInterval(() => {
+      void fetchEscrowAccount(guarantees.nodeUrl, signerAddress)
+        .then((acct) => acct && setEscrowShort((s) => (s ? { ...s, ledger: acct } : s)))
+        .catch(() => {});
+    }, 15_000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escrowShort, signerAddress, guarantees.nodeUrl]);
+
   const handleFundEscrow = useCallback(async () => {
     if (!signerWallet || !escrowShort || probe.kind !== "challenge") return;
     setFundingEscrow(true);
@@ -264,10 +278,13 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const mintHint = /insufficient funds|transfer amount exceeds/i.test(msg)
+      const gasHint = /insufficient funds for gas|gas \* price/i.test(msg)
+        ? " The wallet has no Sepolia ETH for gas — pick up free faucet ETH first, then fund again."
+        : "";
+      const mintHint = !gasHint && /insufficient funds|transfer amount exceeds/i.test(msg)
         ? " The wallet holds no test USDC yet — mint it free on the Wallet page, then fund again."
         : "";
-      setEscrowNotice(`Escrow funding failed: ${msg.slice(0, 240)}${mintHint}`);
+      setEscrowNotice(`Escrow funding failed: ${msg.slice(0, 240)}${gasHint}${mintHint}`);
     } finally {
       setFundingEscrow(false);
     }
@@ -553,6 +570,14 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
 
   const classification = analysis?.kind === "analyzed" ? analysis.classification : null;
 
+  // The node refused for a zero escrow but its own ledger (this card) now
+  // reports enough spendable: the node was behind, not the wallet. Say so.
+  const ledgerSufficient = (() => {
+    const avail = escrowShort?.ledger?.available ?? null;
+    if (!escrowShort || avail === null) return false;
+    return avail >= escrowShort.requiredUusdc;
+  })();
+
   // State-first flow: the reader always knows where they are. Stages mirror
   // the Terminal's tracker (Write → Price → Pay → Answer) plus the explicit
   // approval gate this flow adds before the wallet signs.
@@ -754,6 +779,13 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
               </div>
             </dl>
           )}
+          {ledgerSufficient && escrowShort?.ledger && (
+            <p className="mt-2 break-words text-[12px] leading-relaxed text-amber-deep">
+              The node refused the payment for a zero escrow, but its own ledger reports{" "}
+              {formatMicroUsd(escrowShort.ledger.available)} spendable — the ledger was behind when the ask was priced.
+              Nothing was charged: give it a few seconds, then approve and pay again.
+            </p>
+          )}
           {escrowNotice && <p className="mt-2 break-words text-[12px] leading-relaxed text-ink-soft">{escrowNotice}</p>}
           {escrowShort && (
             <button
@@ -768,8 +800,9 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
           )}
           <p className="mt-2 text-[11.5px] leading-relaxed text-ink-faint">
             Two wallet confirmations (approve, then depositUSDC on the escrow contract), then the node&apos;s ledger
-            shows the spendable. If the wallet holds no test USDC yet, mint it free on the Wallet page first. A refused
-            payment is never re-sent — fund first, then approve and pay again.
+            shows the spendable. Both need Sepolia ETH for gas — a fresh in-app wallet has none, and &quot;insufficient
+            funds for gas&quot; means: pick up free faucet ETH first. If the wallet holds no test USDC yet, mint it free
+            on the Wallet page. A refused payment is never re-sent — fund first, then approve and pay again.
           </p>
         </section>
       )}
