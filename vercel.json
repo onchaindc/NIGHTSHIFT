@@ -7,7 +7,7 @@
     },
     {
       "path": "/api/acp/tick",
-      "schedule": "*/5 * * * *"
+      "schedule": "3 7 * * *"
     }
   ]
 }
