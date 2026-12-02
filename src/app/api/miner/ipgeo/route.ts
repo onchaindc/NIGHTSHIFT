@@ -187,4 +187,4 @@ function Net6(s: string): boolean {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-ipgeo", minerId: 914010, intents: ["IP_GEOLOCATION_GENERAL"] }, handle);
+export const GET = minerRoute({ slug: "nightshift-ipgeo", minerId: 6246, intents: ["IP_GEOLOCATION_GENERAL"] }, handle);

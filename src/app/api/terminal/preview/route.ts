@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { resolveMinerPin } from "@/lib/miner-activity";
 import {
   assembleAskBody,
   probeAsk,
@@ -43,7 +44,7 @@ export function specFromBody(b: PreviewBody): AskRequestSpec {
   if (typeof b.intent === "string" && b.intent.trim().length > 0) spec.intent = b.intent.trim();
   if (b.params !== undefined) spec.params = b.params;
   if (typeof b.query === "string" && b.query.trim().length > 0) spec.query = b.query;
-  if (typeof b.miner === "string" && b.miner.trim().length > 0) spec.minerId = b.miner.trim();
+  if (typeof b.miner === "string" && b.miner.trim().length > 0) spec.minerId = resolveMinerPin(b.miner.trim());
   if (b.rawBody !== undefined) spec.rawBody = b.rawBody;
   return spec;
 }

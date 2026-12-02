@@ -274,4 +274,4 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-cve", minerId: 914002, intents: ["CVE_LOOKUP_CVSS"] }, handle);
+export const GET = minerRoute({ slug: "nightshift-cve", minerId: 6227, intents: ["CVE_LOOKUP_CVSS"] }, handle);

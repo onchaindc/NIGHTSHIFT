@@ -20,7 +20,7 @@ import { persistence } from "@/lib/storage";
  *    product; the log is bookkeeping.
  *  - DEPLOYMENT-SCOPED, NOT WALLET-SCOPED. Miner traffic is network traffic;
  *    rows carry no caller identity, only the operational facts.
- *  - nightshift-fx (914001) is a pure proxy to Frankfurter and never touches
+ *  - nightshift-fx (6226) is a pure proxy to Frankfurter and never touches
  *    this app, so it cannot appear in the log; the roster says so explicitly
  *    rather than implying a silent zero.
  */
@@ -30,7 +30,10 @@ export interface MinerRunRecord {
   /** Execution time, epoch ms. */
   ts: number;
   slug: string;
-  /** Registration id (914001–914018). */
+  /** On-chain registration id — verified against the node's /engine/v1/miners
+   *  registry on 2026-12-02. The retired YAML ids 914001–914018 are not miner
+   *  ids (the node rejects them, "retired_miner_id"); they are accepted as pins
+   *  and resolved to the slug — see RETIRED_YAML_IDS below. */
   minerId: number;
   intent: string;
   /** The question as received, truncated — operational context, not a transcript. */
@@ -55,25 +58,69 @@ export interface MinerRosterEntry {
 }
 
 export const NIGHTSHIFT_MINERS: MinerRosterEntry[] = [
-  { minerId: 914001, slug: "nightshift-fx", intents: ["FX_NOW_EUR", "FX_NOW_CAD", "FX_NOW_SEK"], endpoint: null, upstream: "Frankfurter (ECB)", logged: false },
-  { minerId: 914002, slug: "nightshift-cve", intents: ["CVE_LOOKUP_CVSS"], endpoint: "/api/miner/cve", upstream: "NVD API 2.0", logged: true },
-  { minerId: 914003, slug: "nightshift-stock", intents: ["STOCK_PRICE_US_EQUITY"], endpoint: "/api/miner/stock", upstream: "Yahoo → Stooq → Nasdaq", logged: true },
-  { minerId: 914004, slug: "nightshift-crypto", intents: ["CRYPTO_PRICE_USD"], endpoint: "/api/miner/crypto", upstream: "Yahoo → Coinbase → Binance.US", logged: true },
-  { minerId: 914005, slug: "nightshift-fx-convert", intents: ["CURRENCY_EXCHANGE_CONVERT"], endpoint: "/api/miner/fxconvert", upstream: "Frankfurter (ECB)", logged: true },
-  { minerId: 914006, slug: "nightshift-weather", intents: ["WEATHER_CHECK_TEMPERATURE"], endpoint: "/api/miner/weather", upstream: "Open-Meteo", logged: true },
-  { minerId: 914007, slug: "nightshift-ssl", intents: ["SSL_VERIFICATION_CERT"], endpoint: "/api/miner/ssl", upstream: "direct TLS handshake", logged: true },
-  { minerId: 914008, slug: "nightshift-threat", intents: ["THREAT_INTELLIGENCE_INDICATOR"], endpoint: "/api/miner/threat", upstream: "GreyNoise + DNS + RDAP", logged: true },
-  { minerId: 914009, slug: "nightshift-sports", intents: ["SPORTS_SCORE_GENERAL", "GAME_RESULT_GENERAL"], endpoint: "/api/miner/sports", upstream: "ESPN scoreboard", logged: true },
-  { minerId: 914010, slug: "nightshift-ipgeo", intents: ["IP_GEOLOCATION_GENERAL"], endpoint: "/api/miner/ipgeo", upstream: "ipwho.is → geojs → ip-api", logged: true },
-  { minerId: 914011, slug: "nightshift-grammar", intents: ["GRAMMAR_SPELL_CHECK_GENERAL"], endpoint: "/api/miner/grammar", upstream: "LanguageTool", logged: true },
-  { minerId: 914012, slug: "nightshift-academic", intents: ["ACADEMIC_SEARCH_GENERAL"], endpoint: "/api/miner/academic", upstream: "Crossref → DBLP → Europe PMC", logged: true },
-  { minerId: 914013, slug: "nightshift-tvl", intents: ["TVL_LOOKUP_GENERAL"], endpoint: "/api/miner/tvl", upstream: "DefiLlama", logged: true },
-  { minerId: 914014, slug: "nightshift-gas", intents: ["GAS_PRICE_GENERAL"], endpoint: "/api/miner/gas", upstream: "chain RPCs (publicnode)", logged: true },
-  { minerId: 914015, slug: "nightshift-dns", intents: ["DNS_RECORD_LOOKUP_GENERAL"], endpoint: "/api/miner/dns", upstream: "system resolvers (node:dns)", logged: true },
-  { minerId: 914016, slug: "nightshift-research", intents: ["RESEARCH_QUERY_GENERAL", "RESEARCH_SYNTHESIS_GENERAL"], endpoint: "/api/miner/research", upstream: "Tencent Hunyuan + live citation verification + World Bank data path", logged: true },
-  { minerId: 914017, slug: "nightshift-netmonitor", intents: ["SERVER_UPTIME_MONITOR"], endpoint: "/api/miner/netmonitor", upstream: "timed DNS/TLS/HTTP probes", logged: true },
-  { minerId: 914018, slug: "nightshift-validator", intents: ["VALIDATOR_PERFORMANCE_VERIFY_GENERAL"], endpoint: "/api/miner/validator", upstream: "Beacon API via PublicNode", logged: true },
+  { minerId: 6226, slug: "nightshift-fx", intents: ["FX_NOW_EUR", "FX_NOW_CAD", "FX_NOW_SEK"], endpoint: null, upstream: "Frankfurter (ECB)", logged: false },
+  { minerId: 6227, slug: "nightshift-cve", intents: ["CVE_LOOKUP_CVSS"], endpoint: "/api/miner/cve", upstream: "NVD API 2.0", logged: true },
+  { minerId: 6228, slug: "nightshift-stock", intents: ["STOCK_PRICE_US_EQUITY"], endpoint: "/api/miner/stock", upstream: "Yahoo → Stooq → Nasdaq", logged: true },
+  { minerId: 6236, slug: "nightshift-crypto", intents: ["CRYPTO_PRICE_USD"], endpoint: "/api/miner/crypto", upstream: "Yahoo → Coinbase → Binance.US", logged: true },
+  { minerId: 6237, slug: "nightshift-fx-convert", intents: ["CURRENCY_EXCHANGE_CONVERT"], endpoint: "/api/miner/fxconvert", upstream: "Frankfurter (ECB)", logged: true },
+  { minerId: 6239, slug: "nightshift-weather", intents: ["WEATHER_CHECK_TEMPERATURE"], endpoint: "/api/miner/weather", upstream: "Open-Meteo", logged: true },
+  { minerId: 6241, slug: "nightshift-ssl", intents: ["SSL_VERIFICATION_CERT"], endpoint: "/api/miner/ssl", upstream: "direct TLS handshake", logged: true },
+  { minerId: 6243, slug: "nightshift-threat", intents: ["THREAT_INTELLIGENCE_INDICATOR"], endpoint: "/api/miner/threat", upstream: "GreyNoise + DNS + RDAP", logged: true },
+  { minerId: 6244, slug: "nightshift-sports", intents: ["SPORTS_SCORE_GENERAL", "GAME_RESULT_GENERAL"], endpoint: "/api/miner/sports", upstream: "ESPN scoreboard", logged: true },
+  { minerId: 6246, slug: "nightshift-ipgeo", intents: ["IP_GEOLOCATION_GENERAL"], endpoint: "/api/miner/ipgeo", upstream: "ipwho.is → geojs → ip-api", logged: true },
+  { minerId: 6247, slug: "nightshift-grammar", intents: ["GRAMMAR_SPELL_CHECK_GENERAL"], endpoint: "/api/miner/grammar", upstream: "LanguageTool", logged: true },
+  { minerId: 6248, slug: "nightshift-academic", intents: ["ACADEMIC_SEARCH_GENERAL"], endpoint: "/api/miner/academic", upstream: "Crossref → DBLP → Europe PMC", logged: true },
+  { minerId: 6249, slug: "nightshift-tvl", intents: ["TVL_LOOKUP_GENERAL"], endpoint: "/api/miner/tvl", upstream: "DefiLlama", logged: true },
+  { minerId: 6250, slug: "nightshift-gas", intents: ["GAS_PRICE_GENERAL"], endpoint: "/api/miner/gas", upstream: "chain RPCs (publicnode)", logged: true },
+  { minerId: 6253, slug: "nightshift-dns", intents: ["DNS_RECORD_LOOKUP_GENERAL"], endpoint: "/api/miner/dns", upstream: "system resolvers (node:dns)", logged: true },
+  { minerId: 6302, slug: "nightshift-research", intents: ["RESEARCH_QUERY_GENERAL", "RESEARCH_SYNTHESIS_GENERAL"], endpoint: "/api/miner/research", upstream: "Tencent Hunyuan + live citation verification + World Bank data path", logged: true },
+  { minerId: 6272, slug: "nightshift-netmonitor", intents: ["SERVER_UPTIME_MONITOR"], endpoint: "/api/miner/netmonitor", upstream: "timed DNS/TLS/HTTP probes", logged: true },
+  { minerId: 6270, slug: "nightshift-validator", intents: ["VALIDATOR_PERFORMANCE_VERIFY_GENERAL"], endpoint: "/api/miner/validator", upstream: "Beacon API via PublicNode", logged: true },
 ];
+
+/**
+ * The retired YAML ids (914001–914018) from the original registration bundle.
+ * They are NOT miner ids — the node rejects them outright ("retired_miner_id",
+ * observed live 2026-12-02: "914004 is the YAML id of miner nightshift-crypto,
+ * not a miner id: a miner's id is its on-chain registration id. Use 6236").
+ * Kept as an alias table only, so a stale numeric pin still routes to the
+ * right miner by slug instead of failing at the node.
+ */
+const RETIRED_YAML_IDS: Record<string, string> = {
+  "914001": "nightshift-fx",
+  "914002": "nightshift-cve",
+  "914003": "nightshift-stock",
+  "914004": "nightshift-crypto",
+  "914005": "nightshift-fx-convert",
+  "914006": "nightshift-weather",
+  "914007": "nightshift-ssl",
+  "914008": "nightshift-threat",
+  "914009": "nightshift-sports",
+  "914010": "nightshift-ipgeo",
+  "914011": "nightshift-grammar",
+  "914012": "nightshift-academic",
+  "914013": "nightshift-tvl",
+  "914014": "nightshift-gas",
+  "914015": "nightshift-dns",
+  "914016": "nightshift-research",
+  "914017": "nightshift-netmonitor",
+  "914018": "nightshift-validator",
+};
+
+/**
+ * Resolve a pinned miner reference to its canonical slug. Slugs pass
+ * through; a numeric pin resolves to the slug when it is either a retired
+ * YAML id or a current registration id, and any other number is left
+ * untouched so the node's own error stays meaningful.
+ */
+export function resolveMinerPin(ref: string): string {
+  const trimmed = ref.trim();
+  if (!/^\d+$/.test(trimmed)) return trimmed;
+  const retired = RETIRED_YAML_IDS[trimmed];
+  if (retired) return retired;
+  const current = NIGHTSHIFT_MINERS.find((m) => String(m.minerId) === trimmed);
+  return current ? current.slug : trimmed;
+}
 
 /** Storage facade calls. Newest first. */
 export async function listMinerRuns(limit = 50): Promise<MinerRunRecord[]> {

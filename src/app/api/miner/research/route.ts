@@ -237,6 +237,6 @@ function seriesCountLabel(citations: Array<{ url: string; claim: string }>): str
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
 export const GET = minerRoute(
-  { slug: "nightshift-research", minerId: 914016, intents: ["RESEARCH_QUERY_GENERAL", "RESEARCH_SYNTHESIS_GENERAL"] },
+  { slug: "nightshift-research", minerId: 6302, intents: ["RESEARCH_QUERY_GENERAL", "RESEARCH_SYNTHESIS_GENERAL"] },
   handle,
 );

@@ -30,7 +30,7 @@ function run(partial: Partial<MinerRunRecord>): MinerRunRecord {
     id: partial.id ?? `run-${Math.random().toString(36).slice(2)}`,
     ts: partial.ts ?? Date.now(),
     slug: partial.slug ?? "nightshift-weather",
-    minerId: partial.minerId ?? 914006,
+    minerId: partial.minerId ?? 6239,
     intent: partial.intent ?? "WEATHER_CHECK_TEMPERATURE",
     question: partial.question ?? null,
     verdict: partial.verdict ?? "ok",
@@ -45,7 +45,7 @@ describe("miner execution log (file backend)", () => {
   it("round-trips appended runs, newest first, honoring the limit", async () => {
     const store = persistence();
     await store.appendMinerRun(run({ ts: 1000, question: "temperature in Tokyo?" }));
-    await store.appendMinerRun(run({ ts: 3000, slug: "nightshift-gas", minerId: 914014, intent: "GAS_PRICE_GENERAL" }));
+    await store.appendMinerRun(run({ ts: 3000, slug: "nightshift-gas", minerId: 6250, intent: "GAS_PRICE_GENERAL" }));
     await store.appendMinerRun(run({ ts: 2000, verdict: "location_not_found", available: false, confidence: 0.6 }));
 
     const all = await store.listMinerRuns(50);
@@ -71,7 +71,7 @@ describe("miner execution log (file backend)", () => {
 describe("minerRoute recording wrapper", () => {
   it("records one row per execution with the intent, verdict and question", async () => {
     const handler = minerRoute(
-      { slug: "nightshift-weather", minerId: 914006, intents: ["WEATHER_CHECK_TEMPERATURE"] },
+      { slug: "nightshift-weather", minerId: 6239, intents: ["WEATHER_CHECK_TEMPERATURE"] },
       async () =>
         NextResponse.json({
           available: true,
@@ -88,7 +88,7 @@ describe("minerRoute recording wrapper", () => {
     const rows = await persistence().listMinerRuns(10);
     expect(rows).toHaveLength(1);
     expect(rows[0].slug).toBe("nightshift-weather");
-    expect(rows[0].minerId).toBe(914006);
+    expect(rows[0].minerId).toBe(6239);
     expect(rows[0].intent).toBe("WEATHER_CHECK_TEMPERATURE");
     expect(rows[0].verdict).toBe("ok");
     expect(rows[0].confidence).toBeCloseTo(0.97);
@@ -98,7 +98,7 @@ describe("minerRoute recording wrapper", () => {
 
   it("uses the response intent_hint when the miner serves several intents", async () => {
     const handler = minerRoute(
-      { slug: "nightshift-sports", minerId: 914009, intents: ["SPORTS_SCORE_GENERAL", "GAME_RESULT_GENERAL"] },
+      { slug: "nightshift-sports", minerId: 6244, intents: ["SPORTS_SCORE_GENERAL", "GAME_RESULT_GENERAL"] },
       async () => NextResponse.json({ verdict: "ok", confidence: 0.96, intent_hint: "GAME_RESULT_GENERAL" }),
     );
     await handler(new NextRequest("http://localhost/api/miner/sports?query=who%20won%20the%20NBA%20game"));
@@ -108,7 +108,7 @@ describe("minerRoute recording wrapper", () => {
 
   it("records handler_error and rethrows when the handler crashes", async () => {
     const handler = minerRoute(
-      { slug: "nightshift-dns", minerId: 914015, intents: ["DNS_RECORD_LOOKUP_GENERAL"] },
+      { slug: "nightshift-dns", minerId: 6253, intents: ["DNS_RECORD_LOOKUP_GENERAL"] },
       async () => {
         throw new Error("boom");
       },
@@ -122,10 +122,10 @@ describe("minerRoute recording wrapper", () => {
 });
 
 describe("roster integrity", () => {
-  it("covers ids 914001–914018 with unique slugs; only the pure proxy is unlogged", () => {
+  it("covers the on-chain registration ids with unique slugs; only the pure proxy is unlogged", () => {
     expect(NIGHTSHIFT_MINERS).toHaveLength(18);
     const ids = NIGHTSHIFT_MINERS.map((m) => m.minerId).sort((a, b) => a - b);
-    expect(ids).toEqual(Array.from({ length: 18 }, (_, i) => 914001 + i));
+    expect(ids).toEqual([6226, 6227, 6228, 6236, 6237, 6239, 6241, 6243, 6244, 6246, 6247, 6248, 6249, 6250, 6253, 6270, 6272, 6302]);
     const slugs = new Set(NIGHTSHIFT_MINERS.map((m) => m.slug));
     expect(slugs.size).toBe(18);
     const unlogged = NIGHTSHIFT_MINERS.filter((m) => !m.logged);

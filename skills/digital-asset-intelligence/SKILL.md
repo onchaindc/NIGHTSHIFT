@@ -26,12 +26,12 @@ Animoca-ecosystem tool or external application can purchase it directly.
 
 | Question shape | Intent | Specialist (miner id) |
 |---|---|---|
-| "What is the price of X in USD right now?" | `CRYPTO_PRICE_USD` | `nightshift-crypto` (914004) — multi-source fallback |
-| "What is the TVL of protocol X?" | `TVL_LOOKUP_GENERAL` | `nightshift-tvl` (914013) |
-| "Validator 12345 on Ethereum: status/balance/slashed?" | `VALIDATOR_PERFORMANCE_VERIFY_GENERAL` | `nightshift-validator` (914018) — live Beacon API chain state |
-| "What do sources say about project X?" | `RESEARCH_QUERY_GENERAL` | `nightshift-research` (914016) — Hunyuan answer, citations fetched live, coverage_ratio in evidence |
-| "Is host X up? Why did it fail?" | `SERVER_UPTIME_MONITOR_GENERAL` | `nightshift-netmonitor` (914017) — measured DNS/TLS/HTTP timings + root-cause layer |
-| "Gas on Ethereum right now?" | `GAS_PRICE_GENERAL` | `nightshift-gas` (914014) — 8 chains from node RPCs |
+| "What is the price of X in USD right now?" | `CRYPTO_PRICE_USD` | `nightshift-crypto` (6236) — multi-source fallback |
+| "What is the TVL of protocol X?" | `TVL_LOOKUP_GENERAL` | `nightshift-tvl` (6249) |
+| "Validator 12345 on Ethereum: status/balance/slashed?" | `VALIDATOR_PERFORMANCE_VERIFY_GENERAL` | `nightshift-validator` (6270) — live Beacon API chain state |
+| "What do sources say about project X?" | `RESEARCH_QUERY_GENERAL` | `nightshift-research` (6302) — Hunyuan answer, citations fetched live, coverage_ratio in evidence |
+| "Is host X up? Why did it fail?" | `SERVER_UPTIME_MONITOR_GENERAL` | `nightshift-netmonitor` (6272) — measured DNS/TLS/HTTP timings + root-cause layer |
+| "Gas on Ethereum right now?" | `GAS_PRICE_GENERAL` | `nightshift-gas` (6250) — 8 chains from node RPCs |
 
 ## Workflow
 
