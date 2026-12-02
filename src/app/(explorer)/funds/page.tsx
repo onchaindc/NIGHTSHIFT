@@ -398,7 +398,7 @@ interface CreditEntryView {
  */
 function EscrowCard({ sessionSignedIn, address }: { sessionSignedIn: boolean; address: string | null }) {
   const [ledger, setLedger] = useState<{ available: string | null; balance: string | null; unbilled: string | null } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | "auth" | "node">(false);
   const [syncing, setSyncing] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -407,7 +407,9 @@ function EscrowCard({ sessionSignedIn, address }: { sessionSignedIn: boolean; ad
     try {
       const res = await fetch("/api/wallet/escrow", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
       if (!res.ok) {
-        setFailed(true);
+        // A stale wallet session (401) and an unreachable node (everything
+        // else) are different problems with different remedies — say which.
+        setFailed(res.status === 401 ? "auth" : "node");
         return;
       }
       const body = (await res.json()) as { available?: string | null; balance?: string | null; unbilled?: string | null };
@@ -418,7 +420,7 @@ function EscrowCard({ sessionSignedIn, address }: { sessionSignedIn: boolean; ad
       });
       setFailed(false);
     } catch {
-      setFailed(true);
+      setFailed("node");
     } finally {
       setSyncing(false);
     }
@@ -451,9 +453,10 @@ function EscrowCard({ sessionSignedIn, address }: { sessionSignedIn: boolean; ad
             Telegraph escrow · what the node lets the next ask spend
           </p>
           <p className="tabular text-[18px] font-semibold leading-none text-ink">
-            {sessionSignedIn ? (failed ? "unavailable" : available ?? "…") : "—"}
+            {sessionSignedIn ? (failed === "auth" ? "—" : failed === "node" ? "unavailable" : available ?? "…") : "—"}
           </p>
-          {sessionSignedIn && failed && <span className="text-[11.5px] text-amber">node ledger retrying…</span>}
+          {sessionSignedIn && failed === "node" && <span className="text-[11.5px] text-amber">node ledger retrying…</span>}
+          {sessionSignedIn && failed === "auth" && <span className="text-[11.5px] text-amber">wallet session stale — reload this page to reconnect</span>}
         </div>
         {sessionSignedIn && (
           <button
@@ -476,6 +479,13 @@ function EscrowCard({ sessionSignedIn, address }: { sessionSignedIn: boolean; ad
             <span className={`tabular ${held ? "text-amber" : "text-ink-soft"}`}>{unbilled ?? "—"}</span>
           </span>
         </div>
+      )}
+      {sessionSignedIn && available === "0.00" && (
+        <p className="mt-1.5 rounded-lg border border-amber/40 bg-amber-soft/40 px-3 py-2 text-[11.5px] leading-relaxed text-amber-deep">
+          First funded run? The escrow starts at zero — mint free test USDC in the wallet card above, then Deposit at
+          least 0.10 into it. Until a deposit lands, every paid ask is refused with &quot;insufficient escrow&quot; and
+          nothing is charged.
+        </p>
       )}
       <p className="mt-1.5 text-[11px] leading-relaxed text-ink-faint">
         {sessionSignedIn

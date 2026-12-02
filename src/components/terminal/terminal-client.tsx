@@ -19,11 +19,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Loader2, Search, Terminal as TerminalIcon, XCircle } from "lucide-react";
 import { useWallets, useSignTypedData, useSignMessage, useSendTransaction } from "@privy-io/react-auth";
-import { encodeFunctionData } from "viem";
 
 import { ResultView } from "@/components/result-view";
 import { vibrate } from "@/lib/haptics";
 import { fetchEscrowAccount, formatMicroUsd, type EscrowAccount } from "@/lib/telegraph/ledger";
+import { ESCROW_DEPOSIT_UUSDC, approveAndDepositEscrow, escrowAvailable } from "@/lib/escrow/fund";
 
 export interface TerminalIntentSummary {
   intent: string;
@@ -120,44 +120,6 @@ function chainName(network: string): string {
     "eip155:84532": "the Base Sepolia testnet",
   };
   return names[network] ?? network;
-}
-
-const ESCROW_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
-const ESCROW_DEPOSIT_UUSDC = 100_000n; // 0.10 test USDC: ten $0.01 asks
-const ESCROW_DEPOSIT_ABI = [
-  { type: "function", name: "depositUSDC", stateMutability: "nonpayable", inputs: [{ name: "amount", type: "uint256" }], outputs: [] },
-] as const;
-const ERC20_APPROVE_ABI = [
-  { type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }] },
-] as const;
-
-/**
- * Spendable escrow, from the node's own ledger. The chain holds deposits, but
- * only the node joins them with what was already billed, so `available` — not
- * a raw on-chain view — decides whether the next ask can be paid.
- */
-async function escrowAvailable(nodeUrl: string, address: string): Promise<bigint | null> {
-  const account = await fetchEscrowAccount(nodeUrl, address);
-  return account?.available ?? null;
-}
-
-async function waitForTransaction(hash: string): Promise<void> {
-  for (let i = 0; i < 20; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    try {
-      const res = await fetch(ESCROW_RPC, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [hash] }),
-      });
-      const body = (await res.json()) as { result?: { status?: string } | null };
-      if (body.result?.status === "0x1") return;
-      if (body.result?.status === "0x0") throw new Error("The escrow transaction reverted.");
-    } catch (err) {
-      if (err instanceof Error && /reverted/i.test(err.message)) throw err;
-    }
-  }
-  throw new Error("The escrow transaction is still pending. Wait a moment, then try paying again.");
 }
 
 function escrowMessage(
@@ -796,29 +758,15 @@ export default function TerminalClient({
       if (!Number.isSafeInteger(chainId) || chainId <= 0) throw new Error("The escrow offer has no usable EVM chain.");
       const depositAmount = ESCROW_DEPOSIT_UUSDC > required ? ESCROW_DEPOSIT_UUSDC : required;
 
-      pushLog("Approving Telegraph USDC for the escrow contract…", "info");
-      const approveData = encodeFunctionData({
-        abi: ERC20_APPROVE_ABI,
-        functionName: "approve",
-        args: [challenge.payment.payTo as `0x${string}`, depositAmount],
+      pushLog("Approving and depositing test USDC into Telegraph escrow…", "info");
+      await approveAndDepositEscrow({
+        payTo: challenge.payment.payTo,
+        asset: challenge.payment.asset,
+        chainId,
+        amountUusdc: depositAmount,
+        address: signerWallet.address,
+        sendTransaction,
       });
-      const approved = await sendTransaction(
-        { to: challenge.payment.asset as `0x${string}`, data: approveData, chainId },
-        { address: signerWallet.address },
-      );
-      await waitForTransaction(approved.hash);
-
-      pushLog("Depositing test USDC into Telegraph escrow…", "info");
-      const depositData = encodeFunctionData({
-        abi: ESCROW_DEPOSIT_ABI,
-        functionName: "depositUSDC",
-        args: [depositAmount],
-      });
-      const deposited = await sendTransaction(
-        { to: challenge.payment.payTo as `0x${string}`, data: depositData, chainId },
-        { address: signerWallet.address },
-      );
-      await waitForTransaction(deposited.hash);
 
       const after = await escrowAvailable(nodeUrl, signerWallet.address);
       if (after !== null && after < required) {
