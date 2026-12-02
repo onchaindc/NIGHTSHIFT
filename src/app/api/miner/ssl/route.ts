@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import tls from "node:tls";
 import { extractHost, jsonHeaders, param } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
+import { assertPublicTarget } from "@/lib/watch/ssrf";
 
 /**
  * Track 1 miner endpoint — SSL_VERIFICATION_CERT.
@@ -11,6 +12,14 @@ import { minerRoute } from "@/lib/miner-activity";
  * third-party reputation API: the answer is the certificate, read live. The
  * scored fields are `valid` (chain verified against the Node trust store),
  * `not_after`/`valid_to` (ISO expiry), `days_remaining`, and `issuer`.
+ *
+ * Attack surface (fixed): the target is resolved and validated against the
+ * shared SSRF blocklist BEFORE any socket is opened, the dial pins the
+ * validated address (no re-resolve between check and connect — anti-rebinding,
+ * same discipline as src/lib/watch/ssrf.ts), the port is fixed at 443 (a
+ * caller-supplied port turned this endpoint into an internal port scanner —
+ * ECONNREFUSED-vs-timeout distinguishes closed from filtered), and connection
+ * errors are reported as sanitized classes, not raw node error text.
  */
 
 export const runtime = "nodejs";
@@ -71,10 +80,12 @@ function answer(partial: Partial<SslAnswer> & Pick<SslAnswer, "verdict" | "confi
 }
 
 /** Dial the host, read the leaf certificate, close. rejectUnauthorized:false so
- *  we still SEE invalid chains — the authorization error is the verdict input. */
-function readCert(host: string, port: number, timeoutMs = 10_000): Promise<{ cert: tls.PeerCertificate; authError: string | null }> {
+ *  we still SEE invalid chains — the authorization error is the verdict input.
+ *  `ip` is the SSRF-validated address to dial; `servername` carries SNI + the
+ *  hostname the certificate must match (connecting to the IP never re-resolves). */
+function readCert(host: string, port: number, timeoutMs = 10_000, ip?: string): Promise<{ cert: tls.PeerCertificate; authError: string | null }> {
   return new Promise((resolve, reject) => {
-    const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: false }, () => {
+    const socket = tls.connect({ host: ip ?? host, port, servername: host, rejectUnauthorized: false }, () => {
       const cert = socket.getPeerCertificate();
       socket.destroy();
       if (!cert || Object.keys(cert).length === 0) reject(new Error("host served no certificate"));
@@ -88,11 +99,27 @@ function readCert(host: string, port: number, timeoutMs = 10_000): Promise<{ cer
   });
 }
 
+/** Sanitized connection-failure classes: the raw node error can name internal
+ *  hosts, ports or addresses — the public answer only needs the class. */
+function connectErrorClass(err: unknown): string {
+  const msg = err instanceof Error ? `${err.message} ${err.name}` : String(err);
+  if (/ECONNREFUSED/i.test(msg)) return "connection refused — no TLS service answering on port 443";
+  if (/ETIMEDOUT|timed out|TimeoutError|AbortError/i.test(msg)) return "connection timed out";
+  if (/ENOTFOUND|EAI_AGAIN/i.test(msg)) return "hostname did not resolve";
+  if (/ECONNRESET|EPIPE/i.test(msg)) return "connection reset during handshake";
+  if (/CERT|certificate/i.test(msg)) return "TLS handshake failed at the certificate";
+  if (/EHOSTUNREACH|ENETUNREACH/i.test(msg)) return "host unreachable";
+  return "TLS connection failed";
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["domain", "host"]);
-  const port = Number(param(url, ["port"])) || 443;
+  // Port is FIXED at 443. TLS certificate verification is a 443 service, and
+  // an attacker-controlled port plus echoed connection errors made this
+  // endpoint an unauthenticated internal port-scanner (SSRF review 2026-12).
+  const port = 443;
 
   const domain = (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(stated) ? stated.toLowerCase() : null) ?? extractHost(query);
   if (!domain) {
@@ -102,8 +129,27 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Resolve + validate BEFORE opening any socket: a name that resolves to a
+  // private/loopback/link-local/metadata address is refused without a dial.
+  let dialIp: string | undefined;
   try {
-    const { cert, authError } = await readCert(domain, port);
+    const pinned = await assertPublicTarget(`https://${domain}`);
+    dialIp = pinned.ip;
+  } catch {
+    return NextResponse.json(
+      answer({
+        verdict: "unreachable",
+        domain,
+        port,
+        confidence: 0,
+        reason: `Target refused: ${domain} does not resolve to a public address, so no connection is attempted.`,
+      }),
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  try {
+    const { cert, authError } = await readCert(domain, port, 10_000, dialIp);
     const validTo = cert.valid_to ? new Date(cert.valid_to) : null;
     const validFrom = cert.valid_from ? new Date(cert.valid_from) : null;
     const days = validTo ? Math.round((validTo.getTime() - Date.now()) / 86_400_000) : null;
@@ -152,7 +198,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         domain,
         port,
         confidence: 0,
-        reason: `TLS connection failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed from a failed read.`,
+        reason: `TLS connection failed (${connectErrorClass(err)}); no answer is guessed from a failed read.`,
       }),
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );

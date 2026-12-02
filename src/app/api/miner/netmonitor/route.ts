@@ -3,6 +3,7 @@ import { extractHost, jsonHeaders, param } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 import tls from "node:tls";
 import dns from "node:dns";
+import { isNotPublicIp, safeHttpGet } from "@/lib/watch/ssrf";
 
 /**
  * Track 1 miner endpoint — SERVER_UPTIME_MONITOR_GENERAL.
@@ -15,6 +16,15 @@ import dns from "node:dns";
  * degraded, root_cause_hint names the layer that failed — DNS, certificate,
  * origin, or connectivity — the way an operator would triage it. A host that
  * does not resolve is "unresolvable": the honest negative.
+ *
+ * Attack surface (fixed): every resolved address is checked against the
+ * shared SSRF blocklist and a host resolving ONLY to private/loopback/
+ * link-local/metadata space is refused without any request (verdict
+ * blocked_non_public); the HTTPS check runs through safeHttpGet (pinned IP,
+ * every redirect hop revalidated); the TLS dial pins the validated address so
+ * a re-resolve cannot slip to an internal target; connection failures are
+ * reported as sanitized classes. An attacker-named host can no longer turn
+ * this miner into a probe of the deployment's internal network.
  */
 
 export const runtime = "nodejs";
@@ -22,7 +32,7 @@ export const maxDuration = 30;
 
 interface MonitorAnswer {
   available: boolean;
-  verdict: "ok" | "host_not_identified" | "unresolvable" | "certificate_invalid" | "down" | "degraded" | "upstream_error";
+  verdict: "ok" | "host_not_identified" | "unresolvable" | "blocked_non_public" | "certificate_invalid" | "down" | "degraded" | "upstream_error";
   host: string | null;
   url_checked: string | null;
   http_status: number | null;
@@ -77,12 +87,13 @@ function timedResolve(host: string): Promise<{ ms: number; addresses: string[] }
   });
 }
 
-/** Dial the host for the certificate only; rejectUnauthorized:false so invalid
- *  chains are still SEEN — the authorization error feeds the verdict. */
-function readCert(host: string, timeoutMs = 8_000): Promise<{ notAfter: Date | null; authError: string | null; ms: number }> {
+/** Dial the validated address for the certificate only; rejectUnauthorized:false
+ *  so invalid chains are still SEEN — the authorization error feeds the verdict.
+ *  `ip` pins the dial (anti-rebinding); `host` carries SNI + cert matching. */
+function readCert(host: string, ip: string, timeoutMs = 8_000): Promise<{ notAfter: Date | null; authError: string | null; ms: number }> {
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const socket = tls.connect({ host, port: 443, servername: host, rejectUnauthorized: false }, () => {
+    const socket = tls.connect({ host: ip, port: 443, servername: host, rejectUnauthorized: false }, () => {
       const cert = socket.getPeerCertificate();
       const ms = Date.now() - started;
       socket.destroy();
@@ -112,10 +123,29 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   const target = `https://${host}`;
   let dnsMs: number | null = null;
+  let dialIp: string | null = null;
   try {
     const r = await timedResolve(host);
     dnsMs = r.ms;
     if (!r.addresses.length) throw new Error("no A records");
+    const publicAddr = r.addresses.find((a) => !isNotPublicIp(a));
+    if (!publicAddr) {
+      return NextResponse.json(
+        answer({
+          available: false,
+          verdict: "blocked_non_public",
+          host,
+          url_checked: target,
+          dns_ms: dnsMs,
+          uptime_status: null,
+          confidence: 0.9,
+          reason: `${host} resolves only to non-public address space — monitoring it from here would probe the deployment's own network, so every check is refused.`,
+          answer: `${host} is not a publicly routable target; the monitor refuses to probe non-public addresses.`,
+        }),
+        { headers: jsonHeaders(60, 600) },
+      );
+    }
+    dialIp = publicAddr;
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
@@ -135,18 +165,19 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  // Real request, timed end-to-end.
+  // Real request, timed end-to-end — through the shared SSRF guard: the
+  // pinned-IP connect and per-hop redirect revalidation stop a resolved
+  // host from being used to reach internal addresses.
   let httpStatus: number | null = null;
   let latencyMs: number | null = null;
   let requestError: string | null = null;
   const requestStarted = Date.now();
   try {
-    const res = await fetch(target, {
-      redirect: "follow",
+    const res = await safeHttpGet(target, {
+      timeoutMs: 12_000,
+      maxRedirects: 5,
       headers: { "User-Agent": "Mozilla/5.0 (compatible; NightshiftNetMonitor/1.0)" },
-      signal: AbortSignal.timeout(12_000),
     });
-    await res.arrayBuffer().catch(() => undefined);
     httpStatus = res.status;
     latencyMs = Date.now() - requestStarted;
   } catch (err) {
@@ -163,11 +194,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   try {
     let c: Awaited<ReturnType<typeof readCert>>;
     try {
-      c = await readCert(host);
+      c = await readCert(host, dialIp as string);
     } catch {
       // One retry — a slow TLS handshake must not turn a cert incident into
       // an unexplained outage verdict.
-      c = await readCert(host, 12_000);
+      c = await readCert(host, dialIp as string, 12_000);
     }
     tlsMs = c.ms;
     certNotAfter = c.notAfter?.toISOString() ?? null;

@@ -1,4 +1,6 @@
 import { handleUpdate, type TgUpdate } from "@/lib/telegram/adapter";
+import { timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { NextResponse, after } from "next/server";
 
 export const runtime = "nodejs";
@@ -25,8 +27,12 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const expected = process.env.TELEGRAM_WEBHOOK_SECRET;
   if (expected) {
-    const got = req.headers.get("x-telegram-bot-api-secret-token");
-    if (got !== expected) {
+    const got = req.headers.get("x-telegram-bot-api-secret-token") ?? "";
+    // Timing-safe compare over length-normalized digests: a plain string
+    // compare leaks the secret byte-by-byte to a patient client.
+    const a = createHash("sha256").update(expected).digest();
+    const b = createHash("sha256").update(got).digest();
+    if (!timingSafeEqual(a, b)) {
       return NextResponse.json({ ok: false, error: "bad webhook secret" }, { status: 401 });
     }
   }

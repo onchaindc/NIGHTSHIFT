@@ -2,6 +2,24 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@x402/evm", "@x402/fetch", "@x402/core", "@virtuals-protocol/acp-node-v2"],
+  // Baseline security headers. Deliberately NOT a strict CSP: the wallet
+  // connect stack (Privy) and inline bootstrap scripts need more allowance
+  // than a first-pass policy can name safely — a broken CSP would break the
+  // one flow every tester touches. Frame-busting, nosniff, and referrer
+  // minimization carry no such risk.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
+    ];
+  },
   // Client router cache: without this, Next re-fetches the RSC payload from
   // the server on EVERY dynamic-page navigation — including back/forward and
   // revisits seconds apart (the default dynamic staleTime is 0). With a 30s
