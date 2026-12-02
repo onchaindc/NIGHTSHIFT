@@ -56,7 +56,10 @@ async function defaultSend(chatId: string | number, text: string): Promise<void>
       const res = await fetch(`${API_BASE}/bot${token}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: chatId, text }), // plain text: no escaping foot-guns
+        // Plain text (no escaping foot-guns) and NO link previews: bot
+        // messages carry app URLs, and Telegram's auto-fetched preview box
+        // renders as a broken-looking grey placeholder in-app.
+        body: JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true } }),
       });
       if (res.ok) return;
       const payload = await res.text().catch(() => "");
@@ -626,16 +629,20 @@ export async function handleUpdate(update: TgUpdate, deps: TelegramDeps = {}): P
         return;
       }
       const code = await createLinkCode({ id: msg.from.id, username: msg.from.username });
-      const miniApp = appLink("/telegram");
+      const base = resolveWebhookBaseUrl();
+      // The direct signing page prefilled with code + telegram id: one tap
+      // from this message, sign once, done. The Mini App menu button still
+      // works (it auto-issues a fresh code when the identity is unlinked).
+      const signUrl = base ? `${base}/telegram/link?code=${code.code}&tg=${msg.from.id}` : null;
       await send(
         chatId,
         [
           `Your one-time link code: ${code.code}`,
           "",
           "It is bound to THIS Telegram account and expires in 15 minutes.",
-          "To complete the link: open the NIGHTSHIFT Mini App (the bot menu button" + (miniApp ? `, ${miniApp}` : "") + "),",
-          "then sign the link message with your wallet. The signature proves",
-          "ownership — it is NOT a transaction and moves no funds.",
+          signUrl ? `Complete the link in one tap: ${signUrl}` : "Open the NIGHTSHIFT Mini App from the bot menu to complete the link.",
+          "You sign the link message with your wallet — the signature proves",
+          "ownership; it is NOT a transaction and moves no funds.",
         ].join("\n"),
       );
       return;

@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { recoverMessageAddress } from "viem";
 
 import { validateInitData } from "@/lib/telegram/initdata";
-import { completeLink, createLinkCode, linkFor, telegramLinkMessageValid } from "@/lib/telegram/linking";
+import { completeLink, createLinkCode, linkFor } from "@/lib/telegram/linking";
+import { telegramLinkMessageValid } from "@/lib/telegram/link-message";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,12 +33,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "body must be JSON: { code, address, message, signature } or { initData }" }, { status: 400 });
   }
 
-  // Status variant: signed initData in, link status out. Also the check the
-  // Mini App uses to decide between the landing view and the link view.
+  // Status variant — and, with createCode:true, the Mini App's self-service
+  // code issuance: a validated Telegram identity can get its own one-time
+  // code without visiting the bot first (it is THEIR identity; the code
+  // expires in 15 minutes and is single-use, so there is nothing to abuse).
   if (typeof body.initData === "string" && body.code === undefined) {
     const validated = validateInitData(body.initData);
     if (!validated.ok) return NextResponse.json({ error: validated.reason }, { status: 401 });
     const link = await linkFor(validated.user.id);
+    if (body.createCode === true && !link) {
+      const code = await createLinkCode({ id: validated.user.id, username: validated.user.username });
+      return NextResponse.json({
+        telegramUserId: validated.user.id,
+        linked: false,
+        code: code.code,
+        expiresAt: new Date(code.expiresAt).toISOString(),
+      });
+    }
     return NextResponse.json({
       telegramUserId: validated.user.id,
       linked: Boolean(link),
