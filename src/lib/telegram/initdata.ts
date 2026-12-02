@@ -56,17 +56,52 @@ export function dataCheckString(raw: string): string {
     if (!part) continue;
     const eq = part.indexOf("=");
     const key = eq === -1 ? part : part.slice(0, eq);
-    if (key === "hash") continue; // the only excluded field, per the Bot API docs
+    if (key === "hash") continue; // the hash itself never signs its own string
     pairs.push(part);
   }
   pairs.sort();
   return pairs.join("\n");
 }
 
+/**
+ * The second canonicalization: `hash` AND `signature` excluded.
+ *
+ * WHY TWO: Telegram's docs are genuinely ambiguous about the `signature`
+ * field newer clients put in initData. The third-party (Ed25519) rules say
+ * "all received fields (except hash and signature)"; the bot-token HMAC
+ * section does not mention it. Real clients have shipped both behaviors
+ * across versions, and which one produced a given initData cannot be told
+ * from the string alone. So the validator accepts the HMAC over EITHER
+ * canonical string — both are keyed by the same bot-token secret, so a
+ * forger without the token can produce neither. Fail-closed still holds:
+ * no token, no match; a wrong hash under both variants, no session.
+ */
+export function dataCheckStringExcludingSignature(raw: string): string {
+  const pairs: string[] = [];
+  for (const part of raw.split("&")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const key = eq === -1 ? part : part.slice(0, eq);
+    if (key === "hash" || key === "signature") continue;
+    pairs.push(part);
+  }
+  pairs.sort();
+  return pairs.join("\n");
+}
+
+function hmacHash(checkString: string, token: string): string {
+  const secret = createHmac("sha256", "WebAppData").update(token).digest();
+  return createHmac("sha256", secret).update(checkString).digest("hex");
+}
+
 /** The HMAC verification, exposed for tests: hex hash over the check string. */
 export function computeInitDataHash(raw: string, token: string): string {
-  const secret = createHmac("sha256", "WebAppData").update(token).digest();
-  return createHmac("sha256", secret).update(dataCheckString(raw)).digest("hex");
+  return hmacHash(dataCheckString(raw), token);
+}
+
+/** Both candidate hashes a client could have presented for `raw`. */
+export function initDataHashCandidates(raw: string, token: string): [string, string] {
+  return [hmacHash(dataCheckString(raw), token), hmacHash(dataCheckStringExcludingSignature(raw), token)];
 }
 
 /**
@@ -83,10 +118,15 @@ export function validateInitData(raw: string | undefined | null, nowMs: number =
   const presented = params.get("hash") ?? "";
   if (!presented) return { ok: false, reason: "initData carries no hash — it did not come from Telegram" };
 
-  const computed = computeInitDataHash(value, token);
-  const a = Buffer.from(computed, "hex");
-  const b = Buffer.from(presented, "hex");
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  // Accept the HMAC over either canonicalization (see dataCheckString… above).
+  // Constant-time compare against each candidate; on match, proceed.
+  const [withSig, withoutSig] = initDataHashCandidates(value, token);
+  const presentedBuf = Buffer.from(presented, "hex");
+  const matches = [withSig, withoutSig].some((candidate) => {
+    const c = Buffer.from(candidate, "hex");
+    return c.length === presentedBuf.length && timingSafeEqual(c, presentedBuf);
+  });
+  if (!matches) {
     return { ok: false, reason: "initData failed the Telegram signature check" };
   }
 
