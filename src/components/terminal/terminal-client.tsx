@@ -24,6 +24,7 @@ import { ResultView } from "@/components/result-view";
 import { vibrate } from "@/lib/haptics";
 import { fetchEscrowAccount, formatMicroUsd, type EscrowAccount } from "@/lib/telegraph/ledger";
 import { ESCROW_DEPOSIT_UUSDC, approveAndDepositEscrow, escrowAvailable } from "@/lib/escrow/fund";
+import { filterIntents } from "@/lib/terminal/intent-search";
 
 export interface TerminalIntentSummary {
   intent: string;
@@ -193,11 +194,15 @@ function plainRefusal(code: string | null, message: string | null): string | nul
 
 export default function TerminalClient({
   intents,
+  intentsUnavailable = false,
   initialIntent,
   initialMiner,
   nodeUrl,
 }: {
   intents: TerminalIntentSummary[];
+  /** The node's intent registry could not be read at page build — guided
+   *  picking renders an honest unavailable state instead of "Search 0 intents…". */
+  intentsUnavailable?: boolean;
   initialIntent?: string;
   initialMiner?: string;
   nodeUrl: string;
@@ -385,27 +390,45 @@ export default function TerminalClient({
     }
   }, [answer, challenge, failure, previewStatus, scrollToTarget, stage]);
 
+  // While a short-escrow refusal is on screen, keep reading the node's ledger
+  // every 15s (the Counterparty desk does the same). The node's ledger lags
+  // its own deposits at settle time — the round-2 tester sat on a payment
+  // refusal (balance=0) while their funding card showed 0.10 spendable, with
+  // no explanation. When the node catches up and the deposit now covers the
+  // approved amount, coverage flips back and the tester can approve again —
+  // waiting is the remedy, so the app does the waiting.
+  useEffect(() => {
+    if (!signerWallet || escrowCovered !== false) return;
+    const amount =
+      challenge?.payment.scheme === "escrow" && /^\d+$/.test(String(challenge.payment.amount))
+        ? BigInt(challenge.payment.amount)
+        : null;
+    const id = window.setInterval(() => {
+      void escrowAvailable(nodeUrl, signerWallet.address)
+        .then((available) => {
+          if (available === null) return;
+          void fetchEscrowAccount(nodeUrl, signerWallet.address)
+            .then((acct) => acct && setEscrowLedger(acct))
+            .catch(() => {});
+          if (amount !== null && available >= amount) {
+            setEscrowCovered(true);
+            pushLog("The node's escrow ledger caught up — your deposit now covers this ask. Approve again.", "good");
+          }
+        })
+        .catch(() => {});
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [challenge, escrowCovered, nodeUrl, pushLog, signerWallet]);
+
   /* ---- compose helpers --------------------------------------------- */
 
-  const filteredIntents = useMemo(() => {
-    const q = intentQuery.trim().toLowerCase();
-    if (!q) return intents;
-    // Testers type natural phrases ("crypto price usd", "liquidity depth"). A
-    // whole-phrase substring match returns nothing unless that exact phrase
-    // appears, so match EVERY token anywhere in the intent or description
-    // (underscores and hyphens read as spaces); when no intent carries all
-    // tokens, fall back to any-token hits ranked by how many matched.
-    const tokens = q.split(/[\s_-]+/).filter(Boolean);
-    const hay = (i: { intent: string; description: string }) =>
-      `${i.intent} ${i.description}`.toLowerCase().replace(/[_-]+/g, " ");
-    const scored = intents
-      .map((i) => ({ intent: i, hits: tokens.filter((t) => hay(i).includes(t)).length }))
-      .filter((s) => s.hits > 0);
-    const full = scored.filter((s) => s.hits === tokens.length);
-    return (full.length > 0 ? full : scored)
-      .sort((a, b) => b.hits - a.hits)
-      .map((s) => s.intent);
-  }, [intents, intentQuery]);
+  const filteredIntents = useMemo(
+    // Pure matcher in src/lib/terminal/intent-search.ts — tokenized
+    // every-token matching with an any-token fallback, pinned by
+    // tests/intent-search.test.ts (the round-3 tester phrases).
+    () => filterIntents(intents, intentQuery),
+    [intents, intentQuery],
+  );
 
   /** The exact body the node would be paid for, from either mode. */
   const buildSpec = useCallback((): { body: unknown; error?: string } => {
@@ -959,6 +982,14 @@ export default function TerminalClient({
                     Selected: <span className="text-ink">{humanIntent(selectedIntent)}</span>{" "}
                     <button onClick={() => { setSelectedIntent(null); setIntentDetail(null); setMinerId(null); }} className="text-[11px] text-amber hover:text-amber-deep">clear</button>
                   </p>
+                ) : intentsUnavailable ? (
+                  <div className="mt-2 rounded-lg border border-amber/40 bg-amber-soft/40 px-3 py-2.5">
+                    <p className="text-[12px] leading-relaxed text-amber-deep">
+                      The network&apos;s intent registry could not be read just now — guided picking is unavailable, but
+                      nothing else is broken. Reload the page to retry, or open Advanced JSON (Developer mode) to send
+                      a request by hand.
+                    </p>
+                  </div>
                 ) : (
                   <>
                     <div className="mt-2 flex items-center gap-2 rounded-lg border border-edge bg-panel-2 px-3">
@@ -1322,7 +1353,8 @@ export default function TerminalClient({
             <div className="mt-3 rounded-lg border border-teal/30 bg-teal/5 px-3 py-2.5">
               <p className="text-[11.5px] leading-relaxed text-ink-soft">
                 Your Telegraph test USDC balance is short for this ask. Add it once and the payment goes through
-                immediately.
+                immediately. Depositing needs Sepolia ETH for gas — a fresh wallet has none, so pick up free faucet ETH
+                first (the Wallet page links one).
               </p>
               <button
                 type="button"
@@ -1426,6 +1458,13 @@ export default function TerminalClient({
                   The node reserves every delivered-but-unsettled answer against your deposit until its billing settles
                   it — spendable can read 0.00 while your wallet still holds plenty of test USDC. Adding test USDC to
                   the escrow below is what unblocks the next ask.
+                </p>
+              )}
+              {escrowCovered === false && (
+                <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
+                  These numbers refresh every 15 seconds while the payment is refused — the node&apos;s ledger can lag its
+                  own deposits briefly, and nothing is ever charged on a refused payment. If your deposit is on-chain,
+                  the ledger catches up to it here and the ask becomes payable again.
                 </p>
               )}
             </div>

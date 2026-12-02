@@ -25,10 +25,15 @@ export default async function TerminalPage({ searchParams }: { searchParams: Pro
             description: (i.description ?? "").slice(0, 240),
           }))
       : [];
+  // A failed registry read used to look identical to an empty one — the
+  // guided picker rendered "Search 0 intents…" with no explanation and no
+  // way forward. The client now knows the difference and says so.
+  const intentsUnavailable = fetched.status !== "ok";
 
   return (
     <TerminalClient
       intents={intents}
+      intentsUnavailable={intentsUnavailable}
       initialIntent={intent?.toUpperCase()}
       initialMiner={miner ? resolveMinerPin(miner) : undefined}
       nodeUrl={telegraphNodeUrl()}
