@@ -390,7 +390,21 @@ export default function TerminalClient({
   const filteredIntents = useMemo(() => {
     const q = intentQuery.trim().toLowerCase();
     if (!q) return intents;
-    return intents.filter((i) => i.intent.toLowerCase().includes(q) || i.description.toLowerCase().includes(q));
+    // Testers type natural phrases ("crypto price usd", "liquidity depth"). A
+    // whole-phrase substring match returns nothing unless that exact phrase
+    // appears, so match EVERY token anywhere in the intent or description
+    // (underscores and hyphens read as spaces); when no intent carries all
+    // tokens, fall back to any-token hits ranked by how many matched.
+    const tokens = q.split(/[\s_-]+/).filter(Boolean);
+    const hay = (i: { intent: string; description: string }) =>
+      `${i.intent} ${i.description}`.toLowerCase().replace(/[_-]+/g, " ");
+    const scored = intents
+      .map((i) => ({ intent: i, hits: tokens.filter((t) => hay(i).includes(t)).length }))
+      .filter((s) => s.hits > 0);
+    const full = scored.filter((s) => s.hits === tokens.length);
+    return (full.length > 0 ? full : scored)
+      .sort((a, b) => b.hits - a.hits)
+      .map((s) => s.intent);
   }, [intents, intentQuery]);
 
   /** The exact body the node would be paid for, from either mode. */

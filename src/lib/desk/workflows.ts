@@ -1,5 +1,5 @@
 /**
- * The three specialised Deal Desk workflows.
+ * The four specialised Deal Desk workflows.
  *
  * Every capability below references an EXISTING dimension in the verified
  * Mind capability matrix (`src/lib/minds/capabilities.ts`) by mind slug and

@@ -1,7 +1,7 @@
 /**
  * Deal Desk investigation orchestration.
  *
- * The shared layer all three specialised workflows run through:
+ * The shared layer all four specialised workflows run through:
  *
  *   plan     — interpret the guided-form subject into a capability plan:
  *              which verified matrix dimensions to ask, with which params,
