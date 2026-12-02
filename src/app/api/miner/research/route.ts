@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonHeaders, param } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
-import { hunyuanStructured, HunyuanCredentialsError } from "@/lib/hunyuan/client";
+import { hunyuanStructured } from "@/lib/hunyuan/client";
+import { bytedanceStructured } from "@/lib/bytedance/client";
+import { nvidiaChat } from "@/lib/nvidia/client";
+import { extractJsonObject } from "@/lib/hunyuan/client";
 import { composeGrounding, defaultWorldBankTransport, detectWorldBankAsk, fetchWorldBankSeries } from "@/lib/miner/research-synthesis";
+import { safeHttpGet } from "@/lib/watch/ssrf";
 import { z } from "zod";
 
 /**
@@ -19,11 +23,20 @@ import { z } from "zod";
  *    numbers, zero citations (confidence 0.35) — and every one of them graded
  *    below halfway against its data-grounded known-good anchor.
  *
- * 2. SYNTHESIS PATH (every other question) — Hunyuan server-side with every
+ * 2. SYNTHESIS PATH (every other question) — a server-side model with every
  *    citation verified live: each URL is fetched, and only reachable responses
  *    count as verified. The answer leads with the finding, not throat-clearing,
  *    because the evaluator reads a bounded window: what lands in the first
  *    ~500 tokens decides the grade.
+ *
+ * The model call is a provider chain, not a single vendor: Tencent Hunyuan
+ * first (the deployment's named provider), then ByteDance Seed, then NVIDIA
+ * NIM — each tried only when the previous one is unconfigured or fails.
+ * Live evidence that this is necessary: the 2026-12-02 scoring epoch graded
+ * this miner 0.07 on both research intents because the configured Hunyuan
+ * key had expired (HTTP 401) and every scored request degraded to
+ * upstream_error with no fallback. A provider dying must never take the
+ * intent offline when another configured provider can serve it.
  *
  * A research answer whose citations cannot be fetched still says so — instead
  * of pretending the sources check out.
@@ -65,7 +78,7 @@ function answer(partial: Partial<ResearchAnswer> & Pick<ResearchAnswer, "verdict
     model: null,
     corrective_retry: false,
     intent_hint: "RESEARCH_QUERY_GENERAL",
-    source: "Tencent Hunyuan (server-side) with live citation verification — every cited URL fetched at answer time",
+    source: "Model chain (Tencent Hunyuan → ByteDance Seed → NVIDIA NIM) with live citation verification — every cited URL fetched at answer time",
     retrieved_at: new Date().toISOString(),
     ...partial,
   };
@@ -108,16 +121,106 @@ function domainOf(url: string): string | null {
 
 async function verifyCitation(url: string): Promise<{ verified: boolean; status: number | null }> {
   try {
-    const res = await fetch(url, {
-      redirect: "follow",
+    // Same SSRF discipline as the watch subsystem: validate the target,
+    // connect to the pinned IP, revalidate every redirect hop. A citation is
+    // a model-chosen URL — without the guard it is an attacker-steerable
+    // internal-network probe.
+    const res = await safeHttpGet(url, {
+      timeoutMs: 9_000,
+      maxRedirects: 4,
       headers: { "User-Agent": "Mozilla/5.0 (compatible; NightshiftResearchMiner/1.0)" },
-      signal: AbortSignal.timeout(9_000),
     });
-    // Drain a small prefix so connection reuse stays sane, then judge on status.
-    await res.text().catch(() => "");
     return { verified: res.status >= 200 && res.status < 400, status: res.status };
   } catch {
     return { verified: false, status: null };
+  }
+}
+
+interface ModelOutcome {
+  data: z.infer<typeof ReplySchema>;
+  model: string;
+  correctiveRetry: boolean;
+  /** Human-readable provider line for the answer's source field. */
+  providerLabel: string;
+}
+
+/**
+ * The provider chain: Hunyuan → ByteDance Seed → NVIDIA NIM. Each hop runs
+ * the SAME schema; a provider that is unconfigured or fails (auth, rate
+ * limit, 5xx, unparseable/invalid JSON) hands off to the next. Every
+ * failure is recorded so the honest-unavailable verdict, if all three fail,
+ * names exactly what happened to each provider.
+ */
+async function callReplyModel(grounding: string | null, query: string): Promise<ModelOutcome> {
+  const input = grounding
+    ? { system: DATA_SYSTEM, user: grounding, temperature: 0.15, maxTokens: 1_100 }
+    : { system: GENERIC_SYSTEM, user: query, temperature: 0.2, maxTokens: 2_000 };
+  const failures: string[] = [];
+
+  try {
+    const out = await hunyuanStructured(input, ReplySchema);
+    return {
+      data: out.data,
+      model: out.chat.model,
+      correctiveRetry: out.correctiveRetry,
+      providerLabel: "Tencent Hunyuan (server-side) with live citation verification — every cited URL fetched at answer time",
+    };
+  } catch (err) {
+    failures.push(`Hunyuan: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  try {
+    const out = await bytedanceStructured(input, ReplySchema);
+    return {
+      data: out.data,
+      model: out.chat.model,
+      correctiveRetry: out.correctiveRetry,
+      providerLabel: "ByteDance Seed (OpenRouter, server-side) with live citation verification — every cited URL fetched at answer time",
+    };
+  } catch (err) {
+    failures.push(`Seed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  try {
+    const chat = await nvidiaChat({ ...input, jsonMode: true });
+    const parsed = extractJsonObject(chat.content);
+    const checked = ReplySchema.safeParse(parsed);
+    if (!checked.success) {
+      // One corrective repeat — the same discipline the other two providers
+      // get from their structured wrappers.
+      const retry = await nvidiaChat({
+        ...input,
+        jsonMode: true,
+        user: `${input.user}\n\nCORRECTIVE REPEAT — your previous reply was not a valid JSON object for this schema. Reply with ONLY the JSON object: {"answer": "...", "citations": [{"url": "...", "claim": "..."}]}`,
+      });
+      const reparsed = ReplySchema.safeParse(extractJsonObject(retry.content));
+      if (reparsed.success) {
+        return {
+          data: reparsed.data,
+          model: retry.model,
+          correctiveRetry: true,
+          providerLabel: "NVIDIA NIM (server-side) with live citation verification — every cited URL fetched at answer time",
+        };
+      }
+      throw new Error("NVIDIA reply did not match the required schema after a corrective repeat");
+    }
+    return {
+      data: checked.data,
+      model: chat.model,
+      correctiveRetry: false,
+      providerLabel: "NVIDIA NIM (server-side) with live citation verification — every cited URL fetched at answer time",
+    };
+  } catch (err) {
+    failures.push(`NVIDIA: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  throw new ModelChainError(failures);
+}
+
+export class ModelChainError extends Error {
+  constructor(public readonly providerFailures: string[]) {
+    super(`all research providers failed — ${providerFailures.join("; ")}`);
+    this.name = "ModelChainError";
   }
 }
 
@@ -153,29 +256,19 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // Detection itself never blocks an answer: fall through to the model.
   }
 
-  let data, chat, correctiveRetry;
+  let outcome: ModelOutcome;
   try {
-    ({ data, chat, correctiveRetry } = await hunyuanStructured(
-      grounding
-        ? {
-            system: DATA_SYSTEM,
-            user: grounding,
-            temperature: 0.15,
-            maxTokens: 1_100,
-          }
-        : {
-            system: GENERIC_SYSTEM,
-            user: query,
-            temperature: 0.2,
-            maxTokens: 2_000,
-          },
-      ReplySchema,
-    ));
+    outcome = await callReplyModel(grounding, query);
   } catch (err) {
-    if (err instanceof HunyuanCredentialsError) {
+    if (err instanceof ModelChainError) {
       return NextResponse.json(
-        answer({ verdict: "model_unavailable", confidence: 0, reason: "Hunyuan credentials are not configured on this deployment; no answer is guessed." }),
-        { headers: { "Cache-Control": "no-store" } },
+        answer({
+          verdict: "upstream_error",
+          confidence: 0,
+          intent_hint: intentHint,
+          reason: `No research provider could serve the question (${err.providerFailures.join("; ")}); no answer is guessed.`,
+        }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
       );
     }
     return NextResponse.json(
@@ -183,6 +276,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   }
+  const { data, providerLabel } = outcome;
 
   // The data path pins the citations to the URLs we actually fetched — the
   // model composes the prose, but never contributes a citation of its own
@@ -212,6 +306,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     answer({
       available: true,
       verdict: "ok",
+      source: providerLabel,
       question: query,
       answer: data.answer,
       citations,
@@ -219,8 +314,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       verified_citation_count: verifiedCount,
       verification,
       coverage_ratio: citations.length ? Math.round(coverage * 100) / 100 : null,
-      model: chat.model,
-      corrective_retry: correctiveRetry,
+      model: outcome.model,
+      corrective_retry: outcome.correctiveRetry,
       intent_hint: intentHint,
       confidence,
       reason,
