@@ -23,6 +23,7 @@ import { missingPaidCredentials } from "@/lib/telegraph/client";
 import { claimUpdate } from "./offsets";
 import { humanize } from "@/lib/ui/humanize";
 import { resolveWebhookBaseUrl } from "./webhook-register";
+import { createLinkCode, linkFor, unlink } from "./linking";
 import type { TaskRecord, ExecutionEventType } from "@/lib/engine/types";
 
 const API_BASE = "https://api.telegram.org";
@@ -124,9 +125,24 @@ export interface TgUpdate {
     "/approve <id-prefix> approve a plan awaiting approval",
     "/reject <id-prefix> reject a plan awaiting approval",
     "",
+    "Discover (read-only; opens the real surfaces):",
+    "/investigations recent desk investigations and their reports",
+    "/acp the intelligence catalog you can buy on the ACP protocol",
+    "/desk YOUR ACP buyer jobs — phases, escrow, deliverables",
+    "/commerce the agent-commerce surface: marketplace, capacity, reseller",
+    "/tallymark miners under evaluation and their recent results",
+    "/activity the latest tasks, payments and deliveries",
+    "",
+    "Link your account:",
+    "/link bind this Telegram account to your wallet (one-time code, signed once; NOT a transaction)",
+    "/whoami what this Telegram account is linked to",
+    "/unlink detach the wallet",
+    "",
     "Every purchase is checked against the task's spending limit and the",
     "network's actual 402 price before any payment is signed. Nothing is",
-    "ever switched from free to paid behind your back.",
+    "ever switched from free to paid behind your back. Payments move on",
+    "Base through the ACP escrow — Telegram Stars are never used for",
+    "NIGHTSHIFT services.",
   ].join("\n");
 
 function shortId(id: string): string {
@@ -336,6 +352,89 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Deep link into a real frontend surface, only when a public base URL exists. */
+function appLink(path: string): string | null {
+  const base = resolveWebhookBaseUrl();
+  return base ? `${base}${path}` : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Discovery surfaces (read-only)                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The discovery commands show REAL data through the SAME server stores the
+ * web frontend reads — never a parallel implementation. Every card ends
+ * with the deep link into the corresponding production page when the
+ * deployment has a public base URL.
+ */
+async function investigationsView(): Promise<string> {
+  const { listDeskInvestigations } = await import("@/lib/desk/store");
+  const { deskSubjectLine } = await import("@/lib/desk/create");
+  const invs = await listDeskInvestigations();
+  if (!invs.length) return "No desk investigations have been opened yet. The web desk starts them: " + (appLink("/desk") ?? "(no public URL configured)");
+  const top = invs.slice(0, 5);
+  const lines = top.map((inv) => {
+    const head = `${inv.reference} — ${inv.status}${inv.report ? " · report ready" : ""}`;
+    return `${head}\n${deskSubjectLine(inv).slice(0, 120)}`;
+  });
+  const link = appLink("/desk");
+  return ["Recent desk investigations:", "", ...lines, link ? "" : "", link ?? ""].filter(Boolean).join("\n").trim();
+}
+
+async function acpCatalogView(): Promise<string> {
+  const { ACP_OFFERINGS } = await import("@/lib/acp/offerings");
+  const lines = ACP_OFFERINGS.map((o) => `${o.name ?? o.id} — $${(o.priceUsdCents / 100).toFixed(2)}${o.description ? `\n${o.description.slice(0, 100)}` : ""}`);
+  const link = appLink("/buyer");
+  return ["Intelligence you can buy on the ACP protocol (Base escrow, USDC):", "", ...lines, link ? "" : "", link ?? ""].filter(Boolean).join("\n").trim();
+}
+
+async function buyerDeskView(senderTgId: number | undefined, sender: string): Promise<string> {
+  if (!senderTgId) return "Telegram did not provide your user id, so your buyer jobs cannot be looked up.";
+  const link = await linkFor(senderTgId);
+  if (!link) return "Your Telegram account is not linked to a wallet yet — send /link first, then /desk shows YOUR ACP jobs.";
+  const { listBuyerJobs, buildBuyerJobView } = await import("@/lib/acp/buyer");
+  const jobs = await listBuyerJobs(link.address);
+  if (!jobs.length) return `No ACP buyer jobs for ${link.address.slice(0, 8)}… yet.`;
+  const views = await Promise.all(jobs.slice(0, 6).map((j) => buildBuyerJobView(j)));
+  const lines = views.map((v) => `${v.buyer.jobId} — ${v.phaseLabel ?? v.phase}`);
+  const deskLink = appLink("/buyer");
+  return ["Your ACP buyer jobs:", "", ...lines, deskLink ? "" : "", deskLink ?? ""].filter(Boolean).join("\n").trim();
+}
+
+async function commerceView(): Promise<string> {
+  const link = appLink("/overview");
+  return [
+    "Agent commerce — the surfaces that already exist:",
+    "• Marketplace: publish requirements, receive offers, accept delivery",
+    "• Capacity: book provider capacity as a service",
+    "• Reseller packages: resell NIGHTSHIFT intelligence under your own brand",
+    "• Transactions: per-wallet receipts and margins",
+    link ? `\nOpen: ${link}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function tallymarkView(): Promise<string> {
+  const { persistence } = await import("@/lib/storage");
+  const runs = await persistence().listMinerRuns(20);
+  if (!runs.length) return "No miner executions recorded yet.";
+  const ok = runs.filter((r) => r.verdict !== null).length;
+  const avgLatency = Math.round(runs.reduce((n, r) => n + r.latencyMs, 0) / runs.length);
+  const lines = runs.slice(0, 5).map((r) => `${r.slug} · ${r.intent} · ${r.verdict ?? "no verdict"} · ${r.latencyMs} ms`);
+  const link = appLink("/miners");
+  return [`Miners under evaluation — ${ok}/${runs.length} recent runs with a verdict, avg ${avgLatency} ms:`, "", ...lines, link ? "" : "", link ?? ""].filter(Boolean).join("\n").trim();
+}
+
+async function activityView(): Promise<string> {
+  const tasks = await listTasks();
+  const recent = tasks.slice(0, 5);
+  const lines = recent.map((t) => `${shortId(t.id)} — ${t.state.toUpperCase()} — ${clampLine(t.goal, 80)}`);
+  const link = appLink("/activity");
+  return ["Latest engine activity:", "", ...(lines.length ? lines : ["(no tasks yet)"]), link ? "" : "", link ?? ""].filter(Boolean).join("\n").trim();
+}
+
 /* ------------------------------------------------------------------ */
 /* Update handling                                                     */
 /* ------------------------------------------------------------------ */
@@ -490,6 +589,77 @@ export async function handleUpdate(update: TgUpdate, deps: TelegramDeps = {}): P
       }
       await send(chatId, "Plan approved, executing.");
       await runWithProgress(task.id, chatId, engine, approveTask(task.id, engine), send);
+      return;
+    }
+    case "/investigations": {
+      await send(chatId, await investigationsView());
+      return;
+    }
+    case "/acp": {
+      await send(chatId, await acpCatalogView());
+      return;
+    }
+    case "/desk": {
+      await send(chatId, await buyerDeskView(msg.from?.id, sender));
+      return;
+    }
+    case "/commerce": {
+      await send(chatId, await commerceView());
+      return;
+    }
+    case "/tallymark": {
+      await send(chatId, await tallymarkView());
+      return;
+    }
+    case "/activity": {
+      await send(chatId, await activityView());
+      return;
+    }
+    case "/link": {
+      if (!msg.from?.id) {
+        await send(chatId, "Telegram did not provide your user id; linking needs it.");
+        return;
+      }
+      const existing = await linkFor(msg.from.id);
+      if (existing) {
+        await send(chatId, `Already linked: ${existing.address.slice(0, 8)}…${existing.address.slice(-4)} as ${existing.role}. Use /unlink first to rebind.`);
+        return;
+      }
+      const code = await createLinkCode({ id: msg.from.id, username: msg.from.username });
+      const miniApp = appLink("/telegram");
+      await send(
+        chatId,
+        [
+          `Your one-time link code: ${code.code}`,
+          "",
+          "It is bound to THIS Telegram account and expires in 15 minutes.",
+          "To complete the link: open the NIGHTSHIFT Mini App (the bot menu button" + (miniApp ? `, ${miniApp}` : "") + "),",
+          "then sign the link message with your wallet. The signature proves",
+          "ownership — it is NOT a transaction and moves no funds.",
+        ].join("\n"),
+      );
+      return;
+    }
+    case "/whoami": {
+      if (!msg.from?.id) {
+        await send(chatId, "Telegram did not provide your user id.");
+        return;
+      }
+      const link = await linkFor(msg.from.id);
+      if (!link) {
+        await send(chatId, "Not linked. Send /link to bind this Telegram account to your wallet.");
+        return;
+      }
+      await send(chatId, `Linked: ${link.address.slice(0, 8)}…${link.address.slice(-4)} as ${link.role} (since ${link.linkedAt.slice(0, 10)}).`);
+      return;
+    }
+    case "/unlink": {
+      if (!msg.from?.id) {
+        await send(chatId, "Telegram did not provide your user id.");
+        return;
+      }
+      const removed = await unlink(msg.from.id);
+      await send(chatId, removed ? "Wallet detached from this Telegram account." : "Nothing to detach — this account was not linked.");
       return;
     }
     default:

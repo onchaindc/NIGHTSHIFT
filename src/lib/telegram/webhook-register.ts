@@ -73,6 +73,56 @@ interface TelegramApiOk<T> {
  * pending updates comparisons on some transitions of state; the risk of a
  * no-op HTTP call outweighs nothing here).
  */
+const BOT_COMMANDS = [
+  { command: "goal", description: "Free research — refused, never silently paid, when no free capability fits" },
+  { command: "paid", description: "Explicit paid research via Telegraph — waits for your /approve" },
+  { command: "tasks", description: "Your recent goals" },
+  { command: "status", description: "One task in detail: /status <id prefix>" },
+  { command: "approve", description: "Approve a plan awaiting approval" },
+  { command: "reject", description: "Reject a plan awaiting approval" },
+  { command: "investigations", description: "Recent desk investigations and reports" },
+  { command: "acp", description: "The intelligence catalog purchasable via ACP" },
+  { command: "desk", description: "Your ACP buyer jobs — phases and escrow" },
+  { command: "commerce", description: "Agent commerce: marketplace, capacity, reseller" },
+  { command: "tallymark", description: "Miners under evaluation and recent results" },
+  { command: "activity", description: "Latest tasks, payments and deliveries" },
+  { command: "link", description: "Bind this Telegram account to your wallet" },
+  { command: "whoami", description: "What this Telegram account is linked to" },
+  { command: "unlink", description: "Detach the linked wallet" },
+];
+
+/**
+ * Idempotent bot-surface registration: the command list and the Mini App
+ * menu button. Runs whenever the webhook reconciles (server boot + daily
+ * scheduler tick) — cheap no-ops when Telegram already holds the right
+ * values, and the ONLY path that propagates the command list, which is why
+ * it runs even when the webhook URL is already current.
+ */
+async function registerBotSurface(token: string, fetchFn: typeof fetch): Promise<void> {
+  const calls: Array<[string, Record<string, unknown>]> = [["/setMyCommands", { commands: BOT_COMMANDS }]];
+  const base = resolveWebhookBaseUrl();
+  if (base) {
+    calls.push(["/setChatMenuButton", { menu_button: { type: "web_app", text: "NIGHTSHIFT", web_app: { url: `${base}/telegram` } } }]);
+  }
+  for (const [method, body] of calls) {
+    try {
+      const res = await fetchFn(`${API_BASE}/bot${token}${method}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        console.error(`telegram ${method} failed: HTTP ${res.status}`);
+        continue;
+      }
+      const out = (await res.json()) as TelegramApiOk<unknown>;
+      if (!out.ok) console.error(`telegram ${method} rejected: ${out.description ?? "unknown error"}`);
+    } catch (err) {
+      console.error(`telegram ${method} request failed:`, err instanceof Error ? err.message : err);
+    }
+  }
+}
+
 export async function reconcileTelegramWebhook(fetchFn: typeof fetch = fetch): Promise<WebhookReconcileResult> {
   const missing = missingBotCredentials();
   if (missing.length) {
@@ -97,6 +147,7 @@ export async function reconcileTelegramWebhook(fetchFn: typeof fetch = fetch): P
     return { action: "skipped", detail: `getWebhookInfo rejected: ${info.description ?? "unexpected payload"}` };
   }
   if (info.result.url === expected) {
+    await registerBotSurface(token, fetchFn); // commands + menu button ride every reconcile
     return { action: "current", detail: `webhook URL already points at ${expected}` };
   }
   // The existing URL is wrong (often a dead deployment host, the exact
@@ -117,5 +168,6 @@ export async function reconcileTelegramWebhook(fetchFn: typeof fetch = fetch): P
     return { action: "skipped", detail: `setWebhook request failed: ${err instanceof Error ? err.message : String(err)}` };
   }
   console.log(`telegram webhook reconciled: URL changed to ${expected}`);
+  await registerBotSurface(token, fetchFn);
   return { action: "registered", detail: `webhook URL set to ${expected}` };
 }
