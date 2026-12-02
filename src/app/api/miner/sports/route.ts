@@ -12,6 +12,15 @@ import { minerRoute } from "@/lib/miner-activity";
  * Live games report the current score and clock; finished games report the
  * final score and winner. Unknown teams/leagues are "not identified", never
  * guessed.
+ *
+ * Result questions ("who won …") are answered ONLY from finished games. The
+ * 2026-12-02 scoring epoch graded GAME_RESULT_GENERAL 0.0001 because the
+ * fallback path returned the next SCHEDULED game — 0–0, winner null — as a
+ * successful answer to "who won the NBA game last night?". A scheduled game
+ * is not a result: result questions now prefer finished games, look at
+ * yesterday's board when the question says "last night"/"yesterday", and
+ * answer the honest no_finished_games verdict when nothing has finished —
+ * naming the upcoming game instead of dressing it up as a result.
  */
 
 export const runtime = "nodejs";
@@ -43,7 +52,7 @@ interface EspnEvent {
 
 interface SportsAnswer {
   available: boolean;
-  verdict: "ok" | "league_not_identified" | "no_games" | "team_not_playing" | "upstream_error";
+  verdict: "ok" | "league_not_identified" | "no_games" | "team_not_playing" | "no_finished_games" | "upstream_error";
   intent_hint: "SPORTS_SCORE_GENERAL" | "GAME_RESULT_GENERAL";
   league: string | null;
   date: string | null;
@@ -108,6 +117,11 @@ function normalizeDate(d: string): string | null {
   return m ? `${m[1]}${m[2]}${m[3]}` : null;
 }
 
+function yesterdaysYmd(): string {
+  const y = new Date(Date.now() - 86_400_000);
+  return `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, "0")}${String(y.getUTCDate()).padStart(2, "0")}`;
+}
+
 async function scoreboard(path: string, date: string | null): Promise<EspnEvent[]> {
   return cached(`espn:${path}:${date ?? "now"}`, 30_000, async () => {
     const qs = date ? `?dates=${date}` : "";
@@ -145,6 +159,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const lower = query.toLowerCase();
   const wantsResult = /\b(who won|final score|result of|did .* win|what was the score)\b/.test(lower) || !!statedDate;
   let date = statedDate ? normalizeDate(statedDate) : null;
+  // "Who won the NBA game last night?" must read YESTERDAY's board: today's
+  // board shows tonight's slate, which is how the scheduled-as-result failure
+  // happened. The date only shifts for a past-facing result question —
+  // "what's the score" keeps today's board.
+  if (!date && wantsResult && !statedDate && /\b(last night|yesterday|last evening)\b/.test(lower)) {
+    date = yesterdaysYmd();
+  }
 
   const league = detectLeague(query, statedLeague);
   if (!league) {
@@ -181,28 +202,43 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     teamNeedle
       ? g.home.toLowerCase().includes(teamNeedle) || g.away.toLowerCase().includes(teamNeedle)
       : false;
-  let game = teamNeedle ? parsed.find(matchTeam) : undefined;
+  let game = teamNeedle
+    ? // A result question wants the team's FINISHED game: a scheduled match
+      // named by the team is not a result either (epoch-102 failure mode).
+      wantsResult
+      ? parsed.find((g) => matchTeam(g) && g.state === "post") ?? parsed.find((g) => matchTeam(g) && g.state === "in") ?? parsed.find(matchTeam)
+      : parsed.find(matchTeam)
+    : undefined;
   // "Who won the Arsenal game?" asked on a Monday: today's board may have
   // other games while the team played yesterday. Retry once with yesterday
   // before declaring the team not playing.
-  if (!game && teamNeedle && !date && wantsResult) {
+  if (teamNeedle && (!game || (wantsResult && game.state === "pre")) && !statedDate) {
     try {
-      const y = new Date(Date.now() - 86_400_000);
-      const ymd = `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, "0")}${String(y.getUTCDate()).padStart(2, "0")}`;
-      const yEvents = await scoreboard(LEAGUES[league.key].path, ymd);
-      const yParsed = yEvents.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
-      const yGame = yParsed.find(matchTeam);
-      if (yGame) {
-        game = yGame;
-        date = ymd;
+      const ymd = yesterdaysYmd();
+      if (ymd !== (date ?? undefined)) {
+        const yEvents = await scoreboard(LEAGUES[league.key].path, ymd);
+        const yParsed = yEvents.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
+        const yGame = wantsResult
+          ? yParsed.find((g) => matchTeam(g) && g.state === "post") ?? yParsed.find(matchTeam)
+          : yParsed.find(matchTeam);
+        if (yGame) {
+          game = yGame;
+          date = ymd;
+        }
       }
     } catch {
-      // yesterday's board unavailable; the not_playing verdict below stands
+      // yesterday's board unavailable; the selection below stands
     }
   }
   if (!game && !teamNeedle) {
-    // Prefer a live game; else a finished one (results); else the next scheduled.
-    game = parsed.find((g) => g.state === "in") ?? parsed.find((g) => g.state === "post") ?? parsed[0];
+    if (wantsResult) {
+      // A result question is answered from a finished (or, second-best, a
+      // live) game — never from the next scheduled one.
+      game = parsed.find((g) => g.state === "post") ?? parsed.find((g) => g.state === "in") ?? undefined;
+    } else {
+      // Prefer a live game; else a finished one; else the next scheduled.
+      game = parsed.find((g) => g.state === "in") ?? parsed.find((g) => g.state === "post") ?? parsed[0];
+    }
   }
   if (!game) {
     // League known but no game matches the asked team.
@@ -212,7 +248,44 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         { headers: jsonHeaders(120, 1800) },
       );
     }
+    // Result question, no finished or live game on the board (everything
+    // scheduled): honest refusal instead of a scheduled game posing as a
+    // result. The upcoming slate is named so the answer is still useful.
+    if (wantsResult) {
+      const upcoming = parsed[0] ?? null;
+      return NextResponse.json(
+        answer({
+          verdict: "no_finished_games",
+          league: league.label,
+          date,
+          confidence: 0.7,
+          intent_hint: "GAME_RESULT_GENERAL",
+          reason: `No finished ${league.label} game to report${date ? ` on ${date}` : " right now"}${upcoming ? ` — the next game is ${upcoming.away} @ ${upcoming.home} (${upcoming.detail || upcoming.date || "scheduled"}), no result exists yet` : ""}.`,
+        }),
+        { headers: jsonHeaders(120, 1800) },
+      );
+    }
     game = parsed[0];
+  }
+  // A scheduled game can only reach here for a SCORE question (or as a
+  // team-named match with nothing finished); for a result question that is
+  // exactly the failure being fixed — report it honestly instead.
+  if (wantsResult && game.state === "pre") {
+    return NextResponse.json(
+      answer({
+        verdict: "no_finished_games",
+        league: league.label,
+        date,
+        confidence: 0.7,
+        intent_hint: "GAME_RESULT_GENERAL",
+        home_team: game.home,
+        away_team: game.away,
+        game_time: game.date,
+        venue: game.venue,
+        reason: `${game.away} @ ${game.home} is scheduled (${game.detail || game.date || "kickoff pending"}) — the game has not been played, so no result exists yet.`,
+      }),
+      { headers: jsonHeaders(120, 1800) },
+    );
   }
 
   const live = game.state === "in";

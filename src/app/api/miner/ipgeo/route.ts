@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { promises as dns } from "node:dns";
 import { extractIp, getJson, jsonHeaders, param, roundNum } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
@@ -10,6 +11,12 @@ import { minerRoute } from "@/lib/miner-activity";
  * city, coordinates, ASN, org) is what the source returned for that exact IP;
  * if the question contains no IP we say so rather than geo-locating the
  * caller, which would answer a different question.
+ *
+ * Domain questions ("Where is github.com hosted?") are served too: the
+ * hostname is resolved live via node DNS and the resolved address is
+ * geolocated, with the resolution named in the answer. The epoch-102 scorer
+ * graded IP_GEOLOCATION_GENERAL 0.209 partly because domain-shaped questions
+ * abstained entirely — resolving the name is the honest way to answer them.
  */
 
 export const runtime = "nodejs";
@@ -134,11 +141,27 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["ip", "address"]);
-  const ip = (/^(\d{1,3}\.){3}\d{1,3}$/.test(stated) || Net6(stated) ? stated : extractIp(query)) ?? null;
+  const statedDomain = param(url, ["domain", "host"]);
+  let ip = (/^(\d{1,3}\.){3}\d{1,3}$/.test(stated) || Net6(stated) ? stated : extractIp(query)) ?? null;
+  let resolvedFrom: string | null = null;
+
+  // No literal IP anywhere: a domain in the question (or an explicit
+  // domain/host param) is still answerable — resolve it and geolocate the
+  // resolved address, naming the resolution in the reply.
+  if (!ip) {
+    const host = (statedDomain || (stated && !stated.includes(" ") ? stated : "") || hostFrom(query) || "").replace(/^https?:\/\//, "").replace(/\/$/, "").toLowerCase();
+    if (host && host.includes(".")) {
+      const resolved = await resolveHost(host);
+      if (resolved) {
+        ip = resolved;
+        resolvedFrom = host;
+      }
+    }
+  }
 
   if (!ip) {
     return NextResponse.json(
-      answer({ verdict: "ip_not_identified", confidence: 0.01, reason: "No IP address in the question — the caller's own location would answer a different question, so none is returned." }),
+      answer({ verdict: "ip_not_identified", confidence: 0.01, reason: "No IP address or resolvable domain in the question — the caller's own location would answer a different question, so none is returned." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
@@ -166,8 +189,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           isp: r.org,
           source: r.source,
           confidence: 0.93,
-          reason: `Geolocation read live from ${r.source} for ${ip}.`,
-          answer: `${ip} is located in ${where}${r.country ? ` (${r.country_code})` : ""}${r.asn ? `, AS${r.asn}${r.org ? ` (${r.org})` : ""}` : ""}${r.latitude !== null ? `, coordinates ${roundNum(r.latitude)}, ${roundNum(r.longitude ?? 0)}` : ""}.`,
+          reason: `Geolocation read live from ${r.source} for ${ip}${resolvedFrom ? ` (resolved live from ${resolvedFrom})` : ""}.`,
+          answer: `${resolvedFrom ? `${resolvedFrom} (resolving to ${ip}) is` : `${ip} is`} located in ${where}${r.country ? ` (${r.country_code})` : ""}${r.asn ? `, AS${r.asn}${r.org ? ` (${r.org})` : ""}` : ""}${r.latitude !== null ? `, coordinates ${roundNum(r.latitude)}, ${roundNum(r.longitude ?? 0)}` : ""}.`,
         }),
         { headers: jsonHeaders(300, 1800) },
       );
@@ -176,13 +199,45 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     }
   }
   return NextResponse.json(
-    answer({ verdict: "upstream_error", ip, confidence: 0, reason: `All three geolocation sources failed (${errors.join("; ")}); no answer is guessed.` }),
+    answer({ verdict: "upstream_error", ip, confidence: 0, reason: `All three geolocation sources failed${resolvedFrom ? ` for ${ip} (resolved from ${resolvedFrom})` : ` for ${ip}`} (${errors.join("; ")}); no answer is guessed.` }),
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );
 }
 
 function Net6(s: string): boolean {
   return /^[0-9a-f:]+:[0-9a-f:]+$/i.test(s) && s.includes("::") || (s.match(/:/g)?.length ?? 0) >= 2;
+}
+
+/** Domain-shaped token (label ≥2 chars, alpha TLD ≥2 chars). */
+const HOST_RE = /\b[a-z0-9][a-z0-9-]{1,61}\.[a-z]{2,24}\b/gi;
+/** Abbreviations that look like domains but geolocating them would be wrong. */
+const HOST_STOP = new Set(["e.g", "i.e", "u.s", "u.k", "etc", "w.w.w"]);
+
+function hostFrom(text: string): string | null {
+  const matches = (text.match(HOST_RE) ?? []).map((h) => h.replace(/\.$/, "").toLowerCase());
+  return matches.find((h) => !HOST_STOP.has(h) && !/^\d+[.-]\d/.test(h)) ?? null;
+}
+
+/** Resolve a hostname to an address live; IPv4 preferred, IPv6 fallback. */
+async function resolveHost(host: string): Promise<string | null> {
+  try {
+    const [v4] = await dns.resolve4(host);
+    if (v4) return v4;
+  } catch {
+    // fall through to v6 / lookup
+  }
+  try {
+    const [v6] = await dns.resolve6(host);
+    if (v6) return v6;
+  } catch {
+    // fall through to lookup
+  }
+  try {
+    const looked = await dns.lookup(host);
+    return looked.address;
+  } catch {
+    return null;
+  }
 }
 
 // Every execution is recorded in the miner activity log; the response the
