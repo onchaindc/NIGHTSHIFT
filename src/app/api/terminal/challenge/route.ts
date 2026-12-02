@@ -26,7 +26,23 @@ export async function POST(req: Request) {
 
   if (res.status !== 402) {
     const text = await res.text().catch(() => "");
-    return NextResponse.json({ error: "node did not challenge", status: res.status, body: text.slice(0, 200) }, { status: 502 });
+    // A challenge refusal is almost always a specific node verdict (unroutable
+    // intent, miner offline, escrow short). Extract it so the client can show
+    // WHY instead of the generic "node did not challenge".
+    let reason = text.slice(0, 200);
+    try {
+      const parsed = JSON.parse(text) as { error?: unknown; message?: unknown; detail?: unknown };
+      const first = [parsed.error, parsed.message, parsed.detail].find(
+        (v) => typeof v === "string" && v.trim().length > 0,
+      );
+      if (first) reason = (first as string).slice(0, 200);
+    } catch {
+      /* non-JSON body — keep the raw slice */
+    }
+    return NextResponse.json(
+      { error: "node did not challenge", status: res.status, body: text.slice(0, 200), reason },
+      { status: 502 },
+    );
   }
 
   const challenge = decodeChallenge(res.headers.get("payment-required"));
