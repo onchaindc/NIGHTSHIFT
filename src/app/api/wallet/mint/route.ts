@@ -4,7 +4,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 
 import { paidCredentialsConfigured } from "@/lib/telegraph/client";
-import { FAUCET_CREDIT_USD_CENTS, grantCredits } from "@/lib/wallet/credits";
+import { FAUCET_CREDIT_USD_CENTS, getCreditLedger, grantCredits } from "@/lib/wallet/credits";
 
 /**
  * POST /api/wallet/mint — give a connected wallet 10 test USDC.
@@ -25,6 +25,14 @@ const abi = parseAbi([
 
 const recentMints = new Map<string, number>();
 const COOLDOWN_MS = 60_000;
+
+/** Has this address already received its one-time faucet credit? The credit
+ *  ledger is persistent, so this survives serverless instance recycles —
+ *  unlike the in-memory cooldown, which only softens bursts. */
+async function faucetCreditAlreadyGranted(address: string): Promise<boolean> {
+  const ledger = await getCreditLedger(address);
+  return ledger.entries.some((e) => e.label.startsWith("Faucet"));
+}
 
 export const maxDuration = 60;
 
@@ -70,9 +78,22 @@ export async function POST(req: Request) {
       args: [address as `0x${string}`],
     });
     if (balance > 0n) {
-      // Already funded on-chain — the faucet still tops up the in-app spend
-      // credit (the 60s cooldown above and the per-user daily cap keep this
-      // from being a farm; the cap bounds what credit can actually spend).
+      // Already funded on-chain. The faucet tops up the in-app spend credit
+      // ONCE per address lifetime (persistent check below); before this
+      // guard, every call to this branch granted another $10 — a wallet
+      // farm could loop it and the per-user daily cap could not bound what
+      // N farmed wallets spend together.
+      if (await faucetCreditAlreadyGranted(address)) {
+        const prior = await getCreditLedger(address);
+        return NextResponse.json(
+          {
+            error: "This wallet already holds test USDC and has already received its faucet spend credit.",
+            creditsGrantedUsdCents: 0,
+            creditBalanceUsdCents: prior.balanceUsdCents,
+          },
+          { status: 409 },
+        );
+      }
       const ledger = await grantCredits(address, FAUCET_CREDIT_USD_CENTS, "Faucet top-up — in-app spend credit");
       return NextResponse.json(
         {
@@ -91,12 +112,18 @@ export async function POST(req: Request) {
       args: [address as `0x${string}`, MINT_AMOUNT],
     });
     recentMints.set(keyName, Date.now());
-    const ledger = await grantCredits(address, FAUCET_CREDIT_USD_CENTS, "Faucet mint — in-app spend credit");
+    // The mint succeeds every time the on-chain balance is zero — but the
+    // $10 credit is granted once per address (a wallet that drains its USDC
+    // and re-mints must not farm the credit).
+    const alreadyGranted = await faucetCreditAlreadyGranted(address);
+    const ledger = alreadyGranted
+      ? await getCreditLedger(address)
+      : await grantCredits(address, FAUCET_CREDIT_USD_CENTS, "Faucet mint — in-app spend credit");
 
     return NextResponse.json({
       hash,
       amount: "10",
-      creditsGrantedUsdCents: FAUCET_CREDIT_USD_CENTS,
+      creditsGrantedUsdCents: alreadyGranted ? 0 : FAUCET_CREDIT_USD_CENTS,
       creditBalanceUsdCents: ledger.balanceUsdCents,
     });
   } catch (err) {
