@@ -94,6 +94,17 @@ async function updateJob(job: AcpJobRecord, status: AcpJobRecord["status"], deta
   job.status = status;
   job.statusDetail = detail;
   await saveAcpJob(job);
+  // The buyer's phone: the job lifecycle reaching the linked wallet on
+  // Telegram. Best-effort, deduped per status inside the notify module — a
+  // failed or absent notification can never perturb the pipeline here.
+  const { notifyBuyerJobStatus } = await import("@/lib/telegram/buyer-notify");
+  await notifyBuyerJobStatus({
+    clientAddress: job.clientAddress,
+    jobKey: job.key,
+    jobId: job.jobId,
+    status,
+    detail,
+  }).catch(() => {});
 }
 
 /**
