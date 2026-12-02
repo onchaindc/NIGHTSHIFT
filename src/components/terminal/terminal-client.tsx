@@ -584,7 +584,25 @@ export default function TerminalClient({
           });
           const ch = await chRes.json();
           if (!ch.offer) {
-            setFailure({ heading: "Could not get payment challenge", detail: ch.error ?? "unknown" });
+            // The route carries the node's own verdict (HTTP status + reason).
+            // Show it — the bare "node did not challenge" sent users hunting.
+            const rawReason =
+              typeof ch.reason === "string" && ch.reason.trim().length > 0
+                ? ch.reason.trim()
+                : typeof ch.body === "string"
+                  ? ch.body
+                  : "";
+            const statusPart = typeof ch.status === "number" ? `HTTP ${ch.status}` : "";
+            const detail = [statusPart, rawReason].filter(Boolean).join(" · ") || (ch.error ?? "unknown");
+            if (/insufficient escrow/i.test(detail) && signerWallet) {
+              // Same remedy as the delivery step: a short escrow gets the
+              // top-up card, not a dead end.
+              setEscrowCovered(false);
+              void fetchEscrowAccount(nodeUrl, signerWallet.address)
+                .then((acct) => acct && setEscrowLedger(acct))
+                .catch(() => {});
+            }
+            setFailure({ heading: "Could not get payment challenge", detail });
             return;
           }
           // Never sign a challenge that changed after the user approved it.
