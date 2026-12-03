@@ -43,7 +43,7 @@ import { WalletSignIn } from "@/components/wallet-sign-in";
 export const metadata: Metadata = {
   title: "Overview",
   description:
-    "The operational picture: what is running, what waits on you, what came back, and which network services are configured.",
+    "tasks: what is running, what waits on you, what came back, and which network services are configured.",
 };
 
 export const dynamic = "force-dynamic";
@@ -584,15 +584,15 @@ export default async function OverviewPage() {
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div>
           <p className="x-label !text-[11px]">OVERVIEW</p>
-          <h1 className="x-display-1 mt-2 text-balance text-ink">The operational picture.</h1>
+          <h1 className="x-display-1 mt-2 text-balance text-ink">tasks.</h1>
         </div>
-        <p className={`pb-1.5 text-[11.5px] ${failedNames.size > 0 ? "text-risk" : "text-ink-faint"}`} role={failedNames.size > 0 ? "status" : undefined}>
-          {failedNames.size === 0
-            ? signedIn
-              ? "All record stores readable"
-              : "Sign in to read your records"
-            : `${failedNames.size} record ${failedNames.size === 1 ? "store" : "stores"} unreadable — partial view`}
-        </p>
+        {failedNames.size > 0 ? (
+          <p className="pb-1.5 text-[11.5px] text-risk" role="status">
+            {`${failedNames.size} record ${failedNames.size === 1 ? "store" : "stores"} unreadable — partial view`}
+          </p>
+        ) : signedIn ? null : (
+          <p className="pb-1.5 text-[11.5px] text-ink-faint">Sign in to read your records</p>
+        )}
       </header>
 
       {snapshot.ok ? <SnapshotStrip stats={snapshot.value} failedNames={failedNames} /> : <FailureNote what="operational snapshot" />}
