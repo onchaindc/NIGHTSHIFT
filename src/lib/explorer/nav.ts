@@ -7,11 +7,10 @@
  *   Overview · Minds · Investigations · Buyer Desk · Wallet
  *
  * `Investigations` is the umbrella for the two clearly distinct workspaces,
- * Deal Desk (/desk) and Assurance (/assurance). `Network` (the Telegraph
- * catalog and its family) is a secondary destination: its live directory band
- * lives on the Overview (/overview#network) — services are reachable from the
- * home page, and the header keeps a quiet link into that section — never a
- * primary tab.
+ * Deal Desk (/desk) and Assurance (/assurance). `Reliability` (the Service
+ * Assurance workflow, /reliability) is a secondary destination like `Network`:
+ * a product surface in its own right, reached from the quiet header cluster —
+ * the five primary tabs stay the way customers name the existing work.
  */
 export type NavItem = {
   href: string;
@@ -43,6 +42,10 @@ export const NETWORK_DIRECTORIES: NavItem[] = [
 ];
 
 export const SECONDARY_NAV: NavItem[] = [
+  {
+    href: "/reliability",
+    label: "Reliability",
+  },
   {
     href: "/overview#network",
     label: "Network",
