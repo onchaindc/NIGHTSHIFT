@@ -2,6 +2,7 @@ import { listTasks } from "@/lib/engine/store";
 import { defaultSpendLimit } from "@/lib/engine/engine";
 import { isPayerAddress, requestAuthorized, userAddressFromRequest } from "@/lib/api/auth";
 import { creditBalanceOf } from "@/lib/wallet/credits";
+import { isVercelRuntime, persistenceMode } from "@/lib/storage";
 
 /**
  * Per-user daily spend cap for payer-funded paid runs.
@@ -83,7 +84,7 @@ export function requestedSpendCeilingCents(spendLimitUsdCents: number | undefine
 
 export type PaidRunGate =
   | { kind: "allow"; operator: boolean; userAddress: string | null }
-  | { kind: "deny"; status: 401 | 403; error: string };
+  | { kind: "deny"; status: 401 | 403 | 503; error: string };
 
 /**
  * Shared gate for Mind run routes that can spend: the operator passes, a
@@ -102,6 +103,18 @@ export async function paidRunGate(req: Request, label: string, ceilingCents?: nu
       kind: "deny",
       status: 401,
       error: `sign in with your wallet to run ${label}; the free modes stay open to everyone`,
+    };
+  }
+  // A serverless deployment without its durable store must never take money:
+  // credit balances and task records would live in per-instance /tmp files and
+  // vanish between requests (the moved-team incident: the faucet "granted"
+  // $10.00 that every later request read back as $0.00, while paid runs kept
+  // debiting a ledger nobody could see). Refuse loudly instead of lying.
+  if (isVercelRuntime() && persistenceMode() !== "postgres") {
+    return {
+      kind: "deny",
+      status: 503,
+      error: `paid runs are disabled: this deployment's durable store is not configured (DATABASE_URL missing or unreachable), so credit balances would not survive between requests and nothing may be charged. Free modes stay open.`,
     };
   }
   // The user's own in-app credit is the budget now — the deployment payer no

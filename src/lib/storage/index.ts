@@ -652,7 +652,13 @@ class PostgresPersistence implements Persistence {
   async writeNamed<T>(name: string, value: T): Promise<void> {
     await this.ready();
     const client = dbSql();
-    await client`insert into ns_kv (name, data) values (${name}, ${JSON.stringify(value)}::jsonb)
+    // client.json() binds the parameter as jsonb: the stored document is a
+    // proper jsonb OBJECT. The previous `${JSON.stringify(value)}::jsonb`
+    // form double-encoded under postgres.js v4 (v4 re-serializes string
+    // parameters, so the cast produced a jsonb STRING scalar — every row
+    // needed the read-time string decode, and raw SQL clients saw garbage).
+    // Reads still decode the legacy string shape either way.
+    await client`insert into ns_kv (name, data) values (${name}, ${client.json(value as never)})
       on conflict (name) do update set data = excluded.data, updated_at = now()`;
   }
   async deleteNamed(name: string): Promise<void> {
@@ -672,7 +678,7 @@ class PostgresPersistence implements Persistence {
       const raw = locked.length === 0 ? null : locked[0].data;
       const current = raw === null ? null : ((typeof raw === "string" ? (JSON.parse(raw) as T) : (raw as T)) ?? null);
       const next = (await mutate(current)) as T;
-      await tx`insert into ns_kv (name, data) values (${name}, ${JSON.stringify(next)}::jsonb)
+      await tx`insert into ns_kv (name, data) values (${name}, ${tx.json(next as never)})
         on conflict (name) do update set data = excluded.data, updated_at = now()`;
       return next;
     })) as T;

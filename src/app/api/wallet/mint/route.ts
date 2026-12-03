@@ -5,7 +5,7 @@ import { sepolia } from "viem/chains";
 
 import { paidCredentialsConfigured } from "@/lib/telegraph/client";
 import { FAUCET_CREDIT_USD_CENTS, getCreditLedger, grantCredits } from "@/lib/wallet/credits";
-import { persistence } from "@/lib/storage";
+import { persistence, persistenceMode, isVercelRuntime } from "@/lib/storage";
 
 /**
  * POST /api/wallet/mint — give a connected wallet 10 test USDC.
@@ -81,6 +81,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "A valid wallet address is required." }, { status: 400 });
   }
   const address = getAddress(input);
+
+  // A serverless deployment without its durable store must not hand out credit
+  // or on-chain mints: the grant would be written to per-instance /tmp and
+  // read back as $0.00 by the very next request (the moved-team incident) —
+  // the user is told their credit topped up while nothing survived. Refuse
+  // loudly until persistence is durable again.
+  if (isVercelRuntime() && persistenceMode() !== "postgres") {
+    return NextResponse.json(
+      {
+        error:
+          "The faucet is unavailable: this deployment's durable store is not configured (DATABASE_URL missing or unreachable), so a credit grant would be lost between requests. Nothing was charged or granted — set the database first.",
+      },
+      { status: 503 },
+    );
+  }
 
   const key = process.env.TELEGRAPH_EVM_PRIVATE_KEY;
   if (!paidCredentialsConfigured() || !key) {
