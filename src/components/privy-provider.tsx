@@ -30,7 +30,7 @@ export function AppPrivyProvider({
       appId={appId}
       config={{
         appearance: {
-          theme: "light",
+          theme: "dark",
           accentColor: "#0f766e",
           walletChainType: "ethereum-only",
         },

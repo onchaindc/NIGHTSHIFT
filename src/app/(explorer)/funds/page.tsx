@@ -1,11 +1,10 @@
 "use client";
 
-import { createPortal } from "react-dom";
-
 import { usePrivy, useWallets, useConnectWallet, useCreateWallet, useSendTransaction } from "@privy-io/react-auth";
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Check, Wallet, Plus, LogOut, ArrowDownToLine, ArrowUpFromLine, X, Coins, RefreshCw } from "lucide-react";
 
+import { ModalShell } from "@/components/overlay/modal";
 import { SpendAllowance } from "@/components/wallet/spend-allowance";
 import { formatMicroUsd } from "@/lib/telegraph/ledger";
 
@@ -195,7 +194,7 @@ function WalletCard({
             className="inline-flex items-center gap-1.5 rounded-lg border border-teal/40 bg-teal/10 px-3 py-1.5 text-[12px] text-teal transition-colors hover:bg-teal/15 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Coins size={13} />
-            {minting ? "Minting…" : coolLeft > 0 ? `Minted ✓ · faucet ready in ${coolLeft}s` : "Mint 10 Telegraph USDC"}
+            <span className="tabular">{minting ? "Minting…" : coolLeft > 0 ? `Minted ✓ · faucet ready in ${coolLeft}s` : "Mint 10 Telegraph USDC"}</span>
           </button>
         )}
         {onDeposit && (
@@ -321,16 +320,10 @@ function WithdrawModal({
   };
 
   return (
-createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center bg-night/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      {/* Dialogs fit the viewport and scroll internally — never off-screen. */}
-      <div
-        className="x-modal-panel w-full max-w-sm rounded-2xl border border-edge bg-panel p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalShell open onClose={onClose} label="Withdraw Sepolia ETH" width="max-w-sm">
         <div className="flex items-center justify-between">
           <p className="text-[14px] font-medium text-ink">Withdraw</p>
-          <button type="button" onClick={onClose} className="grid h-7 w-7 place-items-center rounded text-ink-faint hover:text-ink">
+          <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded text-ink-faint hover:text-ink">
             <X size={15} />
           </button>
         </div>
@@ -342,6 +335,7 @@ createPortal(
             value={to}
             onChange={(e) => setTo(e.target.value.trim())}
             placeholder="0x…"
+            autoFocus
             className="mt-1 w-full rounded-lg border border-edge bg-panel-2 px-3 py-2 tabular text-[13px] text-ink placeholder:text-ink-faint focus:border-teal/50 focus:outline-none"
           />
         </label>
@@ -371,10 +365,8 @@ createPortal(
         >
           {sending ? "Sending…" : "Send"}
         </button>
-      </div>
-    </div>
-  , document.body)
-);
+    </ModalShell>
+  );
 }
 
 interface CreditEntryView {
@@ -880,16 +872,11 @@ export default function FundsPage() {
         <SpendAllowance />
       </section>
 
-      {showDeposit &&
-        createPortal(
-        <div className="fixed inset-0 z-50 grid place-items-center bg-night/60 p-4 backdrop-blur-sm" onClick={() => setShowDeposit(null)}>
-          <div
-            className="x-modal-panel w-full max-w-sm rounded-2xl border border-edge bg-panel p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+      {showDeposit && (
+        <ModalShell open onClose={() => setShowDeposit(null)} label="Deposit — fund your in-app wallet" width="max-w-sm">
             <div className="flex items-center justify-between">
               <p className="text-[14px] font-medium text-ink">Deposit</p>
-              <button type="button" onClick={() => setShowDeposit(null)} className="grid h-7 w-7 place-items-center rounded text-ink-faint hover:text-ink">
+              <button type="button" onClick={() => setShowDeposit(null)} className="grid h-9 w-9 place-items-center rounded text-ink-faint hover:text-ink">
                 <X size={15} />
               </button>
             </div>
@@ -907,10 +894,8 @@ export default function FundsPage() {
             >
               Copy address
             </button>
-          </div>
-        </div>
-        , document.body)
-      }
+        </ModalShell>
+      )}
 
       {showWithdraw && (
         <WithdrawModal

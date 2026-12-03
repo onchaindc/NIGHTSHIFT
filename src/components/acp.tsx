@@ -180,6 +180,7 @@ export default function Acp() {
         ) : (
           <div className="mt-3 overflow-hidden rounded-2xl border border-edge bg-panel">
             <div className="overflow-x-auto">
+              <p className="border-b border-edge bg-panel-3 px-3.5 py-1.5 text-[10.5px] text-ink-faint sm:hidden">Swipe sideways for every column.</p>
               <table className="w-full min-w-[720px] text-left text-[11.5px]">
                 <thead>
                   <tr className="border-b border-edge text-[10.5px] uppercase tracking-wide text-ink-faint">
