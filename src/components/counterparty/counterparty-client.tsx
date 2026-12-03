@@ -36,6 +36,7 @@ import type { CounterpartyClassification } from "@/lib/counterparty/intel";
 import { ESCROW_DEPOSIT_UUSDC, approveAndDepositEscrow, escrowAvailable } from "@/lib/escrow/fund";
 import { fetchEscrowAccount, formatMicroUsd, type EscrowAccount } from "@/lib/telegraph/ledger";
 import { ReportDisclosure } from "@/components/report/collapsible";
+import PramanVerifyCard from "@/components/counterparty/praman-verify-card";
 
 export interface CounterpartyGuarantees {
   intent: string;
@@ -158,6 +159,22 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
   const [escrowShort, setEscrowShort] = useState<{ requiredUusdc: bigint; ledger: EscrowAccount | null } | null>(null);
   const [fundingEscrow, setFundingEscrow] = useState(false);
   const [escrowNotice, setEscrowNotice] = useState<string | null>(null);
+
+  /* ---- Praman Desk cross-verification (#55) prefill, frozen to the probed request ---- */
+  const pramanRequest =
+    probe.kind === "challenge"
+      ? probe.offer.request
+      : { company: company.trim(), jurisdiction: jurisdiction.trim() || undefined };
+  const pramanQuestion = `Corporate registry lookup — ${pramanRequest.company}${pramanRequest.jurisdiction ? ` (jurisdiction ${pramanRequest.jurisdiction})` : ""}`;
+  const pramanAnswer =
+    analysis?.kind === "analyzed" && analysis.committed
+      ? Object.entries(analysis.committed)
+          .map(
+            ([key, value]) =>
+              `${FIELD_LABELS[key] ?? key}: ${typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)}`,
+          )
+          .join("; ")
+      : "";
 
   /* ---- probe (unpaid) ------------------------------------------------ */
 
@@ -1042,6 +1059,9 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
               </ReportDisclosure>
             </div>
           </section>
+        )}
+        {analysis?.kind === "analyzed" && (
+          <PramanVerifyCard question={pramanQuestion} answer={pramanAnswer} />
         )}
       </div>
     </div>
