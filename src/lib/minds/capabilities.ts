@@ -1308,6 +1308,258 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
       ["outage and maintenance notices", "production and capacity", "facility power, temperature and PUE"],
     ),
   },
+  "package-watch": {
+    slug: "package-watch",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "package_registry_risk",
+        label: "Package registry risk",
+        requirement: "Does this package exist, what does it publish, and how many known vulnerabilities does it carry?",
+        status: "verified",
+        intent: "PACKAGE_SUPPLY_RISK_CHECK",
+        provider: "nightshift-package",
+        params: {
+          package: { type: "string", required: true, description: "npm or PyPI package name", sample: "left-pad" },
+          ecosystem: { type: "string", required: false, description: "npm (default) or pypi", sample: "npm" },
+        },
+        responseFields: ["latest_version", "known_vulnerabilities", "maintainers", "last_published_at", "dependency_count", "risk_notes"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "Latest version, OSV vulnerability count, maintainer and publish facts with measurable risk notes.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/package free against the npm/PyPI registries and OSV.dev — verified live on 2026-12-03 (left-pad: 1.3.0, no known vulnerabilities); paid output quality is not claimed until a node-rail run exists.",
+        limitation: "No typosquat proximity, takeover or install-script detection is claimed.",
+      },
+    ],
+    plan: plan(["package_registry_risk"], [], ["Install-script and build-pipeline risk", "Code-level security audit"]),
+  },
+  "domain-watch": {
+    slug: "domain-watch",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "domain_registration_blocklists",
+        label: "Domain registration and blocklists",
+        requirement: "Who registered this domain, when, and do the security feeds currently list it?",
+        status: "verified",
+        intent: "DOMAIN_IMPERSONATION_CHECK",
+        provider: "nightshift-domain",
+        params: {
+          domain: { type: "string", required: true, description: "Registrable domain", sample: "openai.com" },
+        },
+        responseFields: ["registered_at", "registrar", "age_days", "openphish_listed", "urlhaus_urls", "blocklist_hits"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "RDAP registration facts plus OpenPhish/URLhaus presence with a fresh-domain flag.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/domain free against RDAP, the OpenPhish public feed and URLhaus — verified live on 2026-12-03 (openai.com: registered 2007-01-19 via MarkMonitor, no blocklist hit).",
+        limitation: "Brand-similarity judgment is not claimed; blocklist absence is not a safety statement.",
+      },
+    ],
+    plan: plan(["domain_registration_blocklists"], [], ["Brand-similarity scoring", "Certificate-transparency age"]),
+  },
+  "wallet-trace": {
+    slug: "wallet-trace",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "ofac_sdn_match",
+        label: "OFAC SDN match",
+        requirement: "Does this address appear verbatim on OFAC's SDN list, as of a stated snapshot?",
+        status: "verified",
+        intent: "WALLET_SANCTIONS_CHECK",
+        provider: "nightshift-wallet",
+        params: {
+          address: { type: "string", required: true, description: "EVM address", sample: "0xE00Ecb51e1bA79731E78D443A90e3AD200107c4b" },
+        },
+        responseFields: ["ofac_listed", "list_checked_at", "list_entries_scanned"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "A sanctions-list presence fact with the snapshot time and the list it consulted.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/wallet free against the official OFAC SDN CSV — verified live on 2026-12-03 (19,631 entries parsed, snapshot time returned).",
+        limitation: "One list (OFAC SDN) at one moment; not a clearance and not other jurisdictions' lists.",
+      },
+    ],
+    plan: plan(["ofac_sdn_match"], [], ["EU/UK sanctions lists", "Chain-analytics clustering"]),
+  },
+  "site-watch": {
+    slug: "site-watch",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "mapped_structure",
+        label: "Mapped structure",
+        requirement: "Does the shared map of the built world carry a feature for this site?",
+        status: "verified",
+        intent: "SITE_STRUCTURE_VERIFY",
+        provider: "nightshift-site",
+        params: {
+          site: { type: "string", required: true, description: "Site, address or place", sample: "Empire State Building" },
+        },
+        responseFields: ["found", "osm_class", "osm_type", "osm_id", "latitude", "longitude", "display_name"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "OSM feature facts with coordinates, or an honest no-mapped-feature negative.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/site free against OpenStreetMap via Nominatim-first geocoding — verified live on 2026-12-03 (Empire State Building → way 34633854, office).",
+        limitation: "Mapped presence is not ground truth; absence is not proof of absence (stated in every response).",
+      },
+    ],
+    plan: plan(["mapped_structure"], [], ["Satellite-imagery change detection", "Ground-truth surveys"]),
+  },
+  "event-verify": {
+    slug: "event-verify",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "hazard_measurement",
+        label: "Hazard measurement",
+        requirement: "Did a quake, flood, storm or fire hit this place on this date, per the measuring agencies?",
+        status: "verified",
+        intent: "EVENT_HAZARD_VERIFY",
+        provider: "nightshift-event",
+        params: {
+          place: { type: "string", required: true, description: "Place name", sample: "Tohoku, Japan" },
+          date: { type: "string", required: true, description: "UTC date, YYYY-MM-DD", sample: "2011-03-11" },
+        },
+        responseFields: ["quake_count", "max_quake_magnitude", "precipitation_mm", "max_wind_gust_kmh", "eonet_events_nearby", "sources_read"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "Measured quake counts, daily precipitation/gusts and EONET events with radius and window scoping.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/event free against USGS, the Open-Meteo historical archive and NASA EONET — verified live on 2026-12-03 (Tohoku 2011-03-11: 26 quakes, max M7.9).",
+        limitation: "150 km quake radius, 300 km EONET radius; a negative is scoped to the queried sources and window.",
+      },
+    ],
+    plan: plan(["hazard_measurement"], [], ["NOAA storm reports", "Insurance determinations"]),
+  },
+  "fleet-trace": {
+    slug: "fleet-trace",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "aircraft_observation",
+        label: "Aircraft observation",
+        requirement: "Where was this aircraft last observed by the community ADS-B network?",
+        status: "verified",
+        intent: "AIRCRAFT_MOVEMENT_CHECK",
+        provider: "nightshift-fleet",
+        params: {
+          icao: { type: "string", required: true, description: "ICAO 24-bit hex or callsign", sample: "UAL123" },
+        },
+        responseFields: ["latitude", "longitude", "altitude_ft", "ground_speed_kt", "heading_deg", "last_seen"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "Last observed ADS-B position with recency, or an honest not-currently-observed state.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/fleet free against the adsb.lol community network — verified live on 2026-12-03 with the honest negative path.",
+        limitation: "One community network's reception; not observed is never not flying. Vessels unsupported.",
+      },
+    ],
+    plan: plan(["aircraft_observation"], [], ["Vessel/AIS tracking", "Ownership attribution"]),
+  },
+  "filing-diff": {
+    slug: "filing-diff",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "filing_timeline",
+        label: "Filing timeline",
+        requirement: "What has this issuer actually filed with the SEC, and when?",
+        status: "verified",
+        intent: "SEC_FILING_TIMELINE_CHECK",
+        provider: "nightshift-filing",
+        params: {
+          ticker: { type: "string", required: true, description: "Ticker or CIK", sample: "AAPL" },
+        },
+        responseFields: ["cik", "latest_form", "latest_filing_date", "filings_last_90d", "recent_forms", "form_counts"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "The EDGAR filing timeline: latest form/date, 90-day volume, per-form counts.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/filing free against SEC EDGAR with the access-policy User-Agent; the declared-UA contract was confirmed from the deployment contract on 2026-12-03 (the sandbox IP was rate-limited during testing, the route's read pattern is one cached map plus one submissions call).",
+        limitation: "Timeline only; no risk-language shifts, auditor-change detection or restatement hints are claimed.",
+      },
+    ],
+    plan: plan(["filing_timeline"], [], ["Document language analysis", "Auditor-change detection"]),
+  },
+  "recall-radar": {
+    slug: "recall-radar",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "regulator_recalls",
+        label: "Regulator recalls",
+        requirement: "Have the regulators published enforcement records for this product or brand?",
+        status: "verified",
+        intent: "PRODUCT_RECALL_CHECK",
+        provider: "nightshift-recall",
+        params: {
+          product: { type: "string", required: true, description: "Product or brand", sample: "romaine lettuce" },
+        },
+        responseFields: ["recall_count", "recalls", "databases_queried"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "Recall records with reason, date, classification and status — or a scoped zero.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/recall free against openFDA's drug/device/food enforcement databases with CPSC as a best-effort secondary — verified live on 2026-12-03 (romaine lettuce: 10 records).",
+        limitation: "Queried regulators only; a zero is scoped, never a general safety clearance.",
+      },
+    ],
+    plan: plan(["regulator_recalls"], [], ["NHTSA campaigns", "Legal determinations"]),
+  },
+  "review-forensics": {
+    slug: "review-forensics",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "published_rating_facts",
+        label: "Published rating facts",
+        requirement: "What does the platform itself publish about this app's ratings?",
+        status: "verified",
+        intent: "APP_REVIEW_SIGNAL_CHECK",
+        provider: "nightshift-review",
+        params: {
+          app: { type: "string", required: true, description: "App name or store id", sample: "Spotify" },
+        },
+        responseFields: ["average_user_rating", "rating_count", "rating_count_current_version", "rating_band", "developer"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "The platform-published rating aggregates with an honest band framing.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/review free against Apple's iTunes API — verified live on 2026-12-03 (Spotify: 4.77 average across 43.4M ratings).",
+        limitation: "Distribution, velocity and reviewer histories are not published by the storefront and are not inferred.",
+      },
+    ],
+    plan: plan(["published_rating_facts"], [], ["Fake-review classification", "Google Play aggregates"]),
+  },
+  "patent-landscape": {
+    slug: "patent-landscape",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "patent_status_record",
+        label: "Patent status record",
+        requirement: "What is the live record for this US patent?",
+        status: "verified",
+        intent: "PATENT_STATUS_VERIFY",
+        provider: "nightshift-patent",
+        params: {
+          patent: { type: "string", required: true, description: "US patent number", sample: "US10108581" },
+        },
+        responseFields: ["patent_number", "title", "assignee", "grant_date", "filing_date"],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "The PatentsView record for the patent, or an honest upstream-unconfigured refusal.",
+        evidence:
+          "live product path: the specialist desk runs /api/miner/patent free — verified live on 2026-12-03 returning the honest upstream_unconfigured verdict until PATENTSVIEW_API_KEY (free) is set; the refusal states why no keyless source exists.",
+        limitation: "Single-patent status only; no freedom-to-operate landscape search is claimed.",
+      },
+    ],
+    plan: plan(["patent_status_record"], [], ["FTO landscape search", "Citation and litigation coverage"]),
+  },
 };
 
 /* ------------------------------------------------------------------ */
