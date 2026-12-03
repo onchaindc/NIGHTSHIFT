@@ -173,6 +173,45 @@ export async function acpSdkInstalled(): Promise<boolean> {
 }
 
 /**
+ * Pre-flight shape check on the Privy wallet-AUTHORIZATION key, run BEFORE the
+ * SDK gets it. The SDK signs every Privy wallet-API server call with this key
+ * via @privy-io/node's generateAuthorizationSignature, whose importer demands
+ * a base64-encoded PKCS#8 P-256 (secp256r1) private key — optionally prefixed
+ * `wallet-auth:` or `wallet-api:` — and throws the opaque "Invalid wallet
+ * authorization private key" for anything else. The value most often mistaken
+ * here is an EVM private key (0x + 32-byte secp256k1 hex): it never decodes to
+ * PKCS#8, so startup dies with an error that names nothing actionable. The
+ * EVM signing key itself never leaves Privy (walletId identifies it server-
+ * side); this variable must be the P-256 authorization key exported from the
+ * Privy dashboard for the SAME app that owns the wallet. Only key SHAPE is
+ * inspected here — the value is never logged.
+ */
+export function assertPrivyAuthorizationKeyShape(key: string): void {
+  const stripped = key.replace(/^wallet-auth:/, "").replace(/^wallet-api:/, "").trim();
+  if (/^0x[0-9a-fA-F]{64}$/.test(stripped)) {
+    throw new Error(
+      "ACP_SIGNER_PRIVATE_KEY holds an EVM-style hex private key, but the ACP SDK needs the Privy wallet-AUTHORIZATION key: a base64 PKCS#8 P-256 key exported from the Privy dashboard (register its public key as the app's wallet-authorization key). The EVM key stays inside Privy — it is never set here.",
+    );
+  }
+  let bytes: Buffer;
+  try {
+    bytes = Buffer.from(stripped, "base64");
+  } catch {
+    throw new Error(
+      "ACP_SIGNER_PRIVATE_KEY is not valid base64 — set the Privy wallet-AUTHORIZATION key (base64 PKCS#8 P-256 from the Privy dashboard).",
+    );
+  }
+  // The exact check @privy-io/node performs: PKCS#8 DER for a P-256 key always
+  // carries the 04 20 OCTET-STRING header before the 32-byte scalar. Matching
+  // it here means the SDK never sees a key we already know it will reject.
+  if (bytes.indexOf(Buffer.from([0x04, 0x20])) === -1) {
+    throw new Error(
+      "ACP_SIGNER_PRIVATE_KEY does not decode to a PKCS#8 P-256 private key (the 04 20 DER marker is missing) — set the Privy wallet-AUTHORIZATION key from the Privy dashboard, not an EVM private key or a random secret.",
+    );
+  }
+}
+
+/**
  * The live transport, wired to the ACTUAL `acp-node-v2` v0.1.15 surface
  * (verified against dist/*.d.ts, not the marketing quickstart):
  *
@@ -196,6 +235,9 @@ export async function acpSdkInstalled(): Promise<boolean> {
  * calls; the EVM key never leaves Privy.
  */
 export async function createRealAcpTransport(cfg: AcpConfig): Promise<AcpTransport> {
+  // Fail on the key's shape HERE, with instructions, instead of inside Privy's
+  // importer mid-startup with an opaque message (the moved-team incident).
+  assertPrivyAuthorizationKeyShape(cfg.signerKey);
   const sdk = (await import("@virtuals-protocol/acp-node-v2")) as typeof AcpSdk;
 
   const provider = await sdk.PrivyAlchemyEvmProviderAdapter.create({
