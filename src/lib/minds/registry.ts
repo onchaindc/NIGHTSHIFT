@@ -307,6 +307,238 @@ export const MINDS: MindDefinition[] = [
       "ERCOT price coverage is not a global energy market view.",
     ],
   },
+  {
+    slug: "package-watch",
+    name: "Package Watch",
+    domain: "Digital · Supply chain",
+    summary: "Registry facts, OSV vulnerabilities and measurable risk flags for npm and PyPI packages.",
+    problem:
+      "Dependency decisions are made from vibes and READMEs. Whether a package exists, who maintains it, when it last published and how many known vulnerabilities it carries are registry facts — checkable, and rarely checked.",
+    responsibilities: [
+      "Registry identity: existence, latest version and ecosystem, read from npm/PyPI directly.",
+      "Maintenance shape: maintainer count, last publish, dependency count.",
+      "Known vulnerabilities: OSV.dev's set for the package, with ids.",
+      "Measurable flags only: single-maintainer and publish-staleness notes.",
+    ],
+    capabilities: ["Dependency diligence", "Supply-chain review", "Vulnerability exposure"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — the pinned miner route /api/miner/package answers free from the npm/PyPI registries and OSV.dev, verified live on 2026-12-03 (left-pad: 1.3.0, no known vulnerabilities).",
+    nextStep: "Add typosquat proximity against popular packages and install-script detection.",
+    boundaries: [
+      "No typosquat proximity, maintainer-takeover or install-script analysis is claimed.",
+      "A clear OSV result is not a security audit of the code.",
+    ],
+    href: "/minds/specialists?s=package",
+  },
+  {
+    slug: "domain-watch",
+    name: "Domain Watch",
+    domain: "Digital · Infrastructure",
+    summary: "RDAP registration facts and live OpenPhish/URLhaus blocklist checks for a domain.",
+    problem:
+      "Phishing infrastructure is judged on looks. Registration date, registrar and current blocklist membership are public facts that a judgment needs — and they are answerable in seconds, keylessly.",
+    responsibilities: [
+      "Registration facts: registered_at, registrar and lifecycle status from RDAP.",
+      "Blocklist presence: OpenPhish public feed and URLhaus host lookups.",
+      "Fresh-domain flag: registration age surfaced when under 30 days.",
+    ],
+    capabilities: ["Phishing-infrastructure triage", "Brand-protection intake", "Vendor domain checks"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/domain answers free from RDAP (rdap.org), the OpenPhish public feed and URLhaus, verified live on 2026-12-03 (openai.com: registered 2007-01-19 via MarkMonitor, no blocklist hit).",
+    nextStep: "Add brand-similarity scoring and certificate-transparency age signals.",
+    boundaries: [
+      "Impersonation is a judgment; the desk returns the facts that judgment needs.",
+      "A blocklist miss is not a safety statement.",
+    ],
+    href: "/minds/specialists?s=domain",
+  },
+  {
+    slug: "wallet-trace",
+    name: "Wallet Trace",
+    domain: "Digital · Compliance",
+    summary: "An OFAC SDN check for an EVM address, stated as one fact about one list at one moment.",
+    problem:
+      "Sanctions exposure questions get answered loosely. The checkable core is narrow and factual: does this address appear verbatim in OFAC's own SDN list, as of a stated snapshot?",
+    responsibilities: [
+      "OFAC SDN scan: the official CSV, digital-currency addresses extracted from entry remarks.",
+      "Exact-match verdict: ofac_listed true/false with the snapshot time.",
+      "Scope statement: the check names the list it consulted and nothing else.",
+    ],
+    capabilities: ["Sanctions screening", "Counterparty onboarding", "Compliance triage"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/wallet scans the OFAC SDN list (19,631 entries parsed in the live check on 2026-12-03) and answers free.",
+    nextStep: "Add additional sanctioned lists (EU, UK OFSI) with the same exact-match honesty.",
+    boundaries: [
+      "A clear result is not a clearance or a legal opinion.",
+      "Other jurisdictions' lists are not consulted today.",
+    ],
+    href: "/minds/specialists?s=wallet",
+  },
+  {
+    slug: "site-watch",
+    name: "Site Watch",
+    domain: "Physical · Verification",
+    summary: "Whether the shared map of the built world knows a site — OSM facts, honestly framed.",
+    problem:
+      "'Is there actually something built there?' is usually answered with a screenshot. OpenStreetMap's mapped-object facts (class, type, osm id) are checkable in seconds — with the honest caveat that mapped presence is not ground truth.",
+    responsibilities: [
+      "Feature resolution: Nominatim-first geocoding returning osm_type/osm_id/class/type.",
+      "Coordinates and place context: country, admin region, display name.",
+      "Honest negatives: no mapped feature is reported as absence from the map, never absence from the world.",
+    ],
+    capabilities: ["Site diligence intake", "Address verification", "Physical-presence checks"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/site answers free from OpenStreetMap via Nominatim (verified live on 2026-12-03: Empire State Building → way 34633854, office).",
+    nextStep: "Add satellite-imagery change detection once a credentialed imagery source is configured.",
+    boundaries: [
+      "Mapped presence is not ground truth and absence is not proof of absence — the response states this itself.",
+      "Imagery analysis is out of scope until a keyless imagery source exists.",
+    ],
+    href: "/minds/specialists?s=site",
+  },
+  {
+    slug: "event-verify",
+    name: "Event Verify",
+    domain: "Physical · Hazards",
+    summary: "Hazard claims checked against the measuring agencies: USGS, Open-Meteo archive, NASA EONET.",
+    problem:
+      "Parametric payouts and insurance claims rest on 'did a hail/flood/fire/quake actually hit this place on this date'. The agencies measure those events; the measured numbers are the answer.",
+    responsibilities: [
+      "Earthquakes: USGS event counts and max magnitude within 150 km on the UTC date.",
+      "Weather: the day's measured precipitation, gusts and max temperature at the coordinates.",
+      "Fire and storms: NASA EONET events within 300 km and the date window.",
+      "Scoping: every negative names its radius, window and sources.",
+    ],
+    capabilities: ["Parametric-claim verification", "Event diligence", "Hazard exposure checks"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/event answers free from USGS, Open-Meteo's historical archive and NASA EONET (verified live on 2026-12-03: Tōhoku 2011-03-11 → 26 quakes, max M7.9).",
+    nextStep: "Add NOAA storm reports and Copernicus flood markers as further sources.",
+    boundaries: [
+      "No-hazard-evidence is scoped to the queried sources, radii and window.",
+      "A hazard verdict is not an insurance determination.",
+    ],
+    href: "/minds/specialists?s=event",
+  },
+  {
+    slug: "fleet-trace",
+    name: "Fleet Trace",
+    domain: "Physical · Movement",
+    summary: "Last observed ADS-B position for an aircraft — aircraft-only, stated plainly.",
+    problem:
+      "Aircraft movement questions deserve a live observation source, and the community ADS-B network is one. Vessels have no keyless equivalent, so this Mind covers aircraft and says so instead of pretending.",
+    responsibilities: [
+      "Live observation: ICAO hex or callsign to position, altitude, speed, heading, squawk.",
+      "Last-seen honesty: observations carry their recency.",
+      "Negative framing: not observed by THIS network is never not flying.",
+    ],
+    capabilities: ["Aircraft movement checks", "Fleet exposure intake", "Route-sanity verification"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/fleet reads the adsb.lol community network, free, with the not-currently-observed state rendered honestly.",
+    nextStep: "Add registration/ownership lookups and a vessel screen if a keyless AIS source appears.",
+    boundaries: [
+      "One community network's reception coverage.",
+      "Vessel tracking is unsupported until a keyless AIS source exists.",
+    ],
+    href: "/minds/specialists?s=fleet",
+  },
+  {
+    slug: "filing-diff",
+    name: "Filing Diff",
+    domain: "Financial · Disclosure",
+    summary: "The verified SEC filing timeline a language-diff analysis would be built on.",
+    problem:
+      "Filing change analysis starts from a timeline nobody shares. EDGAR's own submissions API gives the checkable core: what was filed, when, and in what volume.",
+    responsibilities: [
+      "Identity: ticker/CIK resolution through EDGAR's company map.",
+      "Timeline: latest form and date, filings in the last 90 days, recent-form list.",
+      "Shape: per-form counts over the recent history.",
+    ],
+    capabilities: ["Disclosure monitoring", "Issuer diligence", "Filing-change intake"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/filing answers free from SEC EDGAR with the access-policy User-Agent. Language-shift analysis is named as the next dimension, not claimed.",
+    nextStep: "Add document parsing and auditor-change detection over the timeline.",
+    boundaries: [
+      "No risk-language analysis, auditor-change detection or restatement hints are claimed.",
+      "A filing timeline is not investment research.",
+    ],
+    href: "/minds/specialists?s=filing",
+  },
+  {
+    slug: "recall-radar",
+    name: "Recall Radar",
+    domain: "Financial · Product safety",
+    summary: "Recall records from the regulators themselves: openFDA plus CPSC.",
+    problem:
+      "Supplier risk starts with recalls the regulators already published. Whether a product or brand has enforcement records is a database query, answered in seconds and verifiable at the source.",
+    responsibilities: [
+      "Regulator records: openFDA drug/device/food enforcement, CPSC as best-effort secondary.",
+      "Record detail: product, reason, date, classification and status.",
+      "Honest zeros: openFDA's no-match 404 read as zero, scoped to the queried databases.",
+    ],
+    capabilities: ["Supplier screening", "Product-safety diligence", "Recall monitoring"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/recall answers free from openFDA's enforcement databases (verified live on 2026-12-03: 'romaine lettuce' → 10 enforcement records).",
+    nextStep: "Add NHTSA and CPSC full coverage once their endpoints are stable from the deployment.",
+    boundaries: [
+      "No-recalls-found is scoped to the queried databases at this moment.",
+      "A recall record is not a legal determination against a supplier.",
+    ],
+    href: "/minds/specialists?s=recall",
+  },
+  {
+    slug: "review-forensics",
+    name: "Review Forensics",
+    domain: "Financial · Marketplaces",
+    summary: "The platform-published rating facts for an app — and an honest line under them.",
+    problem:
+      "Review credibility arguments rest on data nobody publishes. The verifiable core is the platform's own aggregates: average rating, rating count, current-version rating.",
+    responsibilities: [
+      "Rating facts: average, count, current-version count from Apple's public API.",
+      "Band framing: the average stated in its honest band.",
+      "Unavailable-data honesty: distribution, velocity and reviewer histories are named unavailable.",
+    ],
+    capabilities: ["App diligence", "Marketplace credibility intake", "Review-signal checks"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk — /api/miner/review reads Apple's iTunes API free (verified live on 2026-12-03: Spotify → 4.77 average across 43.4M ratings).",
+    nextStep: "Add Google Play aggregates and cross-store deltas.",
+    boundaries: [
+      "Full fake-review forensics needs data the storefront does not publish; nothing is inferred.",
+      "A rating average is not a fraud verdict.",
+    ],
+    href: "/minds/specialists?s=review",
+  },
+  {
+    slug: "patent-landscape",
+    name: "Patent Landscape",
+    domain: "Financial · IP",
+    summary: "US patent status records from PatentsView — with a configured-or-refusing honesty.",
+    problem:
+      "Patent status is checked from screenshots and memory. PatentsView's API returns the record; it needs a free key, so this Mind either answers from the live source or refuses honestly — never guesses.",
+    responsibilities: [
+      "Record lookup: title, assignee, grant date, filing date, application number.",
+      "Configured-or-refusing: no key on the deployment means an upstream_unconfigured verdict that says why.",
+      "Source honesty: every response names the keyed-source reality instead of pretending a keyless patent search exists.",
+    ],
+    capabilities: ["IP diligence intake", "Patent status verification", "Assignee checks"],
+    status: "available",
+    statusNote:
+      "Live at the specialist desk once PATENTSVIEW_API_KEY (free) is configured on the deployment; until then the desk returns the honest upstream_unconfigured verdict, verified live on 2026-12-03.",
+    nextStep: "Set the free PatentsView key on the deployment, then add citation and family coverage.",
+    boundaries: [
+      "Single-patent status only; freedom-to-operate landscape search is a different product.",
+      "No keyless patent-search source exists and none is pretended.",
+    ],
+    href: "/minds/specialists?s=patent",
+  },
 ];
 
 export function mindBySlug(slug: string): MindDefinition | undefined {
@@ -323,7 +555,7 @@ export const MIND_STATUS_LABEL: Record<MindStatus, string> = {
   planned: "Planned",
 };
 
-/** Stable catalogue index (01–10) for editorial numbering. */
+/** Stable catalogue index (01–NN) for editorial numbering. */
 export function mindIndex(slug: string): string {
   const i = MINDS.findIndex((m) => m.slug === slug);
   return String(i + 1).padStart(2, "0");
