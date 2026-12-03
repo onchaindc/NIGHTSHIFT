@@ -26,6 +26,12 @@ export const maxDuration = 60;
  */
 export async function POST(req: Request) {
   const expected = process.env.TELEGRAM_WEBHOOK_SECRET;
+  if (!expected && process.env.NODE_ENV === "production") {
+    // Fail closed in production: an unset secret would let anyone forge
+    // Telegram updates and drive the bot's flows (paid runs still park at
+    // the approval gate, but the free paths become a spam rail).
+    return NextResponse.json({ ok: false, error: "webhook secret not configured" }, { status: 503 });
+  }
   if (expected) {
     const got = req.headers.get("x-telegram-bot-api-secret-token") ?? "";
     // Timing-safe compare over length-normalized digests: a plain string

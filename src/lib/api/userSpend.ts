@@ -44,6 +44,38 @@ export async function userPaidSpend24h(owner: string): Promise<UserSpendStanding
   };
 }
 
+/** Approval-time standing: settled spend in the window PLUS the ceiling of
+ *  every OTHER plan still parked in awaiting_approval (each pending plan
+ *  reserves its ceiling), excluding the task being approved. This closes the
+ *  create-then-approve timing gap: a burst of paid tasks created against a
+ *  zero-spent ledger cannot be approved afterwards for several times the
+ *  daily cap — the FIRST approvals fit, the rest are refused until spend or
+ *  rejection frees room. Creation keeps using userPaidSpend24h, so seeding
+ *  several plans before approving any remains a legitimate flow. */
+export async function userPaidSpendStandingForApproval(
+  owner: string,
+  excludeTaskId?: string,
+): Promise<UserSpendStanding> {
+  const tasks = await listTasks();
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const wanted = owner.toLowerCase();
+  let spent = 0;
+  for (const task of tasks) {
+    if ((task.owner ?? "").toLowerCase() !== wanted) continue;
+    for (const entry of task.spend?.entries ?? []) {
+      if (entry.ts >= cutoff && entry.source === "telegraph") spent += entry.amountUsdCents;
+    }
+    if (excludeTaskId && task.id === excludeTaskId) continue;
+    if (task.state === "awaiting_approval") spent += Math.round(task.spend?.limitUsdCents ?? 0);
+  }
+  const capCents = userDailySpendCapCents();
+  return {
+    spentCents: spent,
+    capCents,
+    allowsAdditional: (requested: number) => spent + Math.max(0, requested) <= capCents,
+  };
+}
+
 /** The ceiling a user-requested paid task would carry (body limit or the deployment default). */
 export function requestedSpendCeilingCents(spendLimitUsdCents: number | undefined): number {
   return Math.round(spendLimitUsdCents ?? defaultSpendLimit());

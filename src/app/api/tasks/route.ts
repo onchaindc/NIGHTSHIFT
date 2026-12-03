@@ -47,6 +47,10 @@ export async function POST(req: NextRequest) {
 
   const goal = typeof body.goal === "string" ? body.goal.trim() : "";
   if (!goal) return NextResponse.json({ error: "goal is required" }, { status: 400 });
+  // Storage bound: the goal is persisted on the task record and rendered in
+  // history; 2,000 chars is generous for a real objective and keeps a
+  // signed-in caller from writing unbounded rows.
+  const boundedGoal = goal.slice(0, 2_000);
 
   // How this operation may answer. A free request can NEVER become a paid
   // operation (the planner refuses instead), and a paid request is always
@@ -90,7 +94,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const task = await createTask({
-      goal,
+      goal: boundedGoal,
       spendLimitUsdCents,
       requiresApproval: !isFree,
       origin: { source: "web" },
