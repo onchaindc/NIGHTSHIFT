@@ -136,6 +136,18 @@ describe("counterparty evidence classification", () => {
     expect(c.missing).toContain("jurisdiction");
   });
 
+  it("carries our GLEIF register-authority cross-check into meta when supplied, and leaves it unset otherwise", () => {
+    const withCheck = classifyCounterpartyEvidence({
+      payloadResponse: { legal_name: "Siemens Energy AG", lei: "5299005CHJZ14D4FDJ62" },
+      gleifRegister: { authority: "RA000304", checkedAt: "2026-12-03T10:00:00.000Z" },
+    });
+    expect(withCheck.meta.gleifRegisterAuthority).toBe("RA000304");
+    expect(withCheck.meta.gleifRegisterCheckedAt).toBe("2026-12-03T10:00:00.000Z");
+    const withoutCheck = classifyCounterpartyEvidence({ payloadResponse: { legal_name: "Siemens Energy AG" } });
+    expect(withoutCheck.meta.gleifRegisterAuthority).toBeUndefined();
+    expect(withoutCheck.meta.gleifRegisterCheckedAt).toBeUndefined();
+  });
+
   it("flags a router summary that disagrees with the committed payload", () => {
     const c = classifyCounterpartyEvidence({
       payloadResponse: { ...ATLAS_PAYLOAD, active: true },
@@ -204,6 +216,7 @@ describe("counterparty evidence classification", () => {
 
 import {
   resolveLegalIdentity,
+  fetchGleifRegisterAuthority,
   probeCounterparty,
   canonEntityName,
 } from "@/lib/counterparty/intel";
@@ -278,6 +291,51 @@ describe("resolveLegalIdentity (free GLEIF public API)", () => {
   it("canonicalizes names for comparison", () => {
     expect(canonEntityName("MARA Holdings, Inc.")).toBe("mara holdings inc");
     expect(canonEntityName("  MARA  HOLDINGS  ")).toBe("mara holdings");
+  });
+});
+
+describe("fetchGleifRegisterAuthority (display-only GLEIF cross-check, added 2026-12-03)", () => {
+  const LEI = "5299005CHJZ14D4FDJ62"; // Siemens Energy AG — live-verified read: register authority RA000304
+  const RA_RECORD = {
+    data: {
+      attributes: {
+        entity: { registeredAt: { id: "RA000304", other: null }, registeredAs: "HRB 252581" },
+        registration: { validatedAt: { id: "RA000304", other: null }, status: "ISSUED" },
+      },
+    },
+  };
+  const recordResponse = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status });
+
+  it("reads the register authority from the by-LEI record", async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL) => recordResponse(RA_RECORD));
+    const out = await fetchGleifRegisterAuthority(LEI, fetchImpl as unknown as typeof fetch);
+    expect(out?.authority).toBe("RA000304");
+    expect(typeof out?.checkedAt).toBe("string");
+    expect(String(fetchImpl.mock.calls[0][0])).toContain(LEI);
+  });
+
+  it("falls back to registration.validatedAt when entity.registeredAt is absent", async () => {
+    const fetchImpl = vi.fn(async () =>
+      recordResponse({ data: { attributes: { registration: { validatedAt: { id: "RA000585" } } } } }),
+    );
+    expect((await fetchGleifRegisterAuthority(LEI, fetchImpl as unknown as typeof fetch))?.authority).toBe("RA000585");
+  });
+
+  it("returns null when the record carries no authority, is non-OK, or the fetch throws", async () => {
+    const noAuthority = vi.fn(async () => recordResponse({ data: { attributes: { entity: { registeredAs: "HRB 252581" } } } }));
+    expect(await fetchGleifRegisterAuthority(LEI, noAuthority as unknown as typeof fetch)).toBeNull();
+    const notOk = vi.fn(async () => recordResponse({}, 503));
+    expect(await fetchGleifRegisterAuthority(LEI, notOk as unknown as typeof fetch)).toBeNull();
+    const throwing = vi.fn(async () => { throw new Error("down"); });
+    expect(await fetchGleifRegisterAuthority(LEI, throwing as unknown as typeof fetch)).toBeNull();
+  });
+
+  it("never fetches for a malformed or blank LEI", async () => {
+    const fetchImpl = vi.fn(async () => recordResponse(RA_RECORD));
+    expect(await fetchGleifRegisterAuthority("not-an-lei", fetchImpl as unknown as typeof fetch)).toBeNull();
+    expect(await fetchGleifRegisterAuthority("   ", fetchImpl as unknown as typeof fetch)).toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 

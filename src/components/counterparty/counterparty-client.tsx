@@ -853,6 +853,11 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
                 <dt className="text-ink-faint">Payer</dt>
                 <dd className="break-all tabular text-ink">{signerWallet ? signerWallet.address : <span className="text-amber-deep">no wallet connected</span>}</dd>
               </dl>
+              <p className="text-[11.5px] leading-relaxed text-ink-faint">
+                New wallet? Funding the escrow is two Ethereum Sepolia transactions and needs a little
+                Sepolia ETH for gas — pick up free faucet ETH first. The test USDC itself mints free on
+                the Wallet page.
+              </p>
               <label className="mt-1 flex cursor-pointer items-start gap-2.5 rounded-lg border border-edge bg-panel-2 p-3">
                 <input
                   type="checkbox"
@@ -962,13 +967,14 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
               )}
 
               {/* supporting evidence — secondary: one tap away, counted */}
-              {classification && (classification.meta.register || classification.meta.license || classification.meta.sources.length > 0 || classification.meta.confidence !== undefined) && (
+              {classification && (classification.meta.register || classification.meta.license || classification.meta.gleifRegisterAuthority || classification.meta.sources.length > 0 || classification.meta.confidence !== undefined) && (
                 <ReportDisclosure
                   title="Supporting evidence"
                   count={
                     (classification.meta.confidence !== undefined ? 1 : 0) +
                     (classification.meta.register ? 1 : 0) +
                     (classification.meta.license ? 1 : 0) +
+                    (classification.meta.gleifRegisterAuthority ? 1 : 0) +
                     classification.meta.sources.length
                   }
                 >
@@ -977,6 +983,18 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
                       <p>Provider confidence: <span className="tabular text-ink">{Math.round(classification.meta.confidence * 100)}%</span></p>
                     )}
                     {classification.meta.register && <p>Register: <span className="text-ink">{classification.meta.register}</span></p>}
+                    {classification.meta.gleifRegisterAuthority && (
+                      <p>
+                        GLEIF register authority <span className="text-ink-faint">(our live cross-check)</span>:{" "}
+                        <span className="tabular text-ink">{classification.meta.gleifRegisterAuthority}</span>
+                        {classification.meta.gleifRegisterCheckedAt && (
+                          <span className="text-ink-faint">
+                            {" "}— read {new Date(classification.meta.gleifRegisterCheckedAt).toISOString().slice(0, 10)} from api.gleif.org with the committed LEI
+                          </span>
+                        )}
+                        ; the provider did not return it.
+                      </p>
+                    )}
                     {classification.meta.crossCheckNote && (
                       <p>
                         Cross-check: <span className="text-ink">{classification.meta.crossCheckNote}</span>

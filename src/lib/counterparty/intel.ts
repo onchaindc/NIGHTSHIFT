@@ -26,7 +26,11 @@
  *      vs the paid body's summary fields, the payload's own cross-check,
  *      and the requested jurisdiction). Nothing is fabricated: a field the
  *      provider did not return is reported missing, and a conflict is
- *      reported as a conflict — never silently resolved.
+ *      reported as a conflict — never silently resolved. One cross-check is
+ *      ours, not the provider's: when the committed answer carries a LEI, the
+ *      register authority behind it is read live from GLEIF and rendered under
+ *      its own clearly labeled line — a provider field is never filled in
+ *      from it.
  */
 
 import {
@@ -231,6 +235,55 @@ export async function resolveLegalIdentity(
   }
 }
 
+/**
+ * The register authority behind one LEI, read live from GLEIF's free public
+ * registry (GET /api/v1/lei-records/{lei}). Display-only cross-check for the
+ * result card: a committed answer often names the register NUMBER but not
+ * WHICH register issued it, and two companies can share a register number —
+ * GLEIF's `entity.registeredAt.id` (e.g. RA000304 for the commercial register
+ * behind Siemens Energy AG, live-verified 2026-12-03) disambiguates. Falls
+ * back to `registration.validatedAt.id`. NEVER merged into the provider-facts
+ * list: this is our own check, rendered under its own clearly labeled line,
+ * and a provider field stays "not provided by the provider". Never throws:
+ * any failure (no/malformed LEI, non-200, timeout, unparseable body, missing
+ * authority) returns null and the card simply shows no cross-check line.
+ */
+export interface GleifRegisterAuthority {
+  /** GLEIF registration-authority code, e.g. "RA000304". */
+  authority: string;
+  /** ISO timestamp of the read, shown so a buyer knows how fresh it is. */
+  checkedAt: string;
+}
+
+export async function fetchGleifRegisterAuthority(
+  lei: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GleifRegisterAuthority | null> {
+  const id = lei.trim().toUpperCase();
+  if (!/^[A-Z0-9]{20}$/.test(id)) return null;
+  try {
+    const res = await fetchImpl(`https://api.gleif.org/api/v1/lei-records/${id}`, {
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const parsed = (await res.json().catch(() => null)) as {
+      data?: {
+        attributes?: {
+          entity?: { registeredAt?: { id?: string } };
+          registration?: { validatedAt?: { id?: string } };
+        };
+      };
+    } | null;
+    const authority =
+      parsed?.data?.attributes?.entity?.registeredAt?.id ?? parsed?.data?.attributes?.registration?.validatedAt?.id;
+    if (typeof authority !== "string" || !authority) return null;
+    return { authority, checkedAt: new Date().toISOString() };
+  } catch {
+    return null;
+  }
+}
+
 /** Loose canonical form for identity-name comparison. */
 export function canonEntityName(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -403,6 +456,10 @@ export interface CounterpartyClassification {
     license?: string;
     crossCheckSource?: string;
     crossCheckNote?: string;
+    /** Our own live GLEIF cross-check: the register authority behind the committed LEI. */
+    gleifRegisterAuthority?: string;
+    /** When that GLEIF read happened (ISO) — the card shows it for freshness. */
+    gleifRegisterCheckedAt?: string;
     sources: string[];
   };
 }
@@ -430,8 +487,10 @@ export function classifyCounterpartyEvidence(args: {
   payloadResponse: Record<string, unknown>;
   bodyResult?: Record<string, unknown> | null;
   request?: CounterpartyRequest | null;
+  /** Our live GLEIF register-authority read (keyed by the committed LEI, display-only). */
+  gleifRegister?: GleifRegisterAuthority | null;
 }): CounterpartyClassification {
-  const { payloadResponse, bodyResult, request } = args;
+  const { payloadResponse, bodyResult, request, gleifRegister } = args;
   const facts: CounterpartyFact[] = [];
   const missing: CounterpartyField[] = [];
   const disagreements: CounterpartyDisagreement[] = [];
@@ -522,6 +581,10 @@ export function classifyCounterpartyEvidence(args: {
     if (typeof cc.source === "string") meta.crossCheckSource = cc.source;
     if (typeof cc.note === "string") meta.crossCheckNote = cc.note;
   }
+  if (gleifRegister) {
+    meta.gleifRegisterAuthority = gleifRegister.authority;
+    meta.gleifRegisterCheckedAt = gleifRegister.checkedAt;
+  }
   const sources = payloadResponse.sources;
   if (Array.isArray(sources)) {
     meta.sources = sources.filter((s): s is string => typeof s === "string" && s.length > 0).slice(0, 10);
@@ -571,8 +634,15 @@ export async function analyzeCounterparty(
     return { kind: "unverified", signalHash, verification };
   }
   const committed = committedResponseOf(verification.record);
+  // The display-only GLEIF cross-check: when the committed answer carries a
+  // LEI, read the register authority behind it live from GLEIF so the card can
+  // show WHICH register issued the number (providers rarely name it, and two
+  // companies can share a register number). A failed or absent read leaves the
+  // meta fields unset — nothing is filled in on the provider's behalf.
+  const gleifRegister =
+    committed && typeof committed.lei === "string" ? await fetchGleifRegisterAuthority(committed.lei) : null;
   const classification = committed
-    ? classifyCounterpartyEvidence({ payloadResponse: committed, bodyResult, request })
+    ? classifyCounterpartyEvidence({ payloadResponse: committed, bodyResult, request, gleifRegister })
     : null;
   return { kind: "analyzed", signalHash, verification, committed, classification };
 }
