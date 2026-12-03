@@ -20,11 +20,21 @@ const REQUIRED = [
   "SanctionsDesk",
   "CaseLedger",
   "EnergyWatch",
+  "Package Watch",
+  "Domain Watch",
+  "Wallet Trace",
+  "Site Watch",
+  "Event Verify",
+  "Fleet Trace",
+  "Filing Diff",
+  "Recall Radar",
+  "Review Forensics",
+  "Patent Landscape",
 ];
 
 describe("Minds registry", () => {
-  it("contains all eleven specialists in catalogue order", () => {
-    expect(MINDS).toHaveLength(11);
+  it("contains all twenty-one specialists in catalogue order", () => {
+    expect(MINDS).toHaveLength(21);
     expect(MINDS.map((m) => m.name)).toEqual(REQUIRED);
   });
 
@@ -34,6 +44,7 @@ describe("Minds registry", () => {
     for (const slug of slugs) expect(slug).toMatch(/^[a-z0-9-]+$/);
     expect(mindIndex(MINDS[0].slug)).toBe("01");
     expect(mindIndex(MINDS[10].slug)).toBe("11");
+    expect(mindIndex(MINDS[20].slug)).toBe("21");
   });
 
   it("gives every Mind a complete, non-placeholder definition", () => {
@@ -63,6 +74,16 @@ describe("Minds registry", () => {
       "sanctionsdesk",
       "caseledger",
       "energywatch",
+      "package-watch",
+      "domain-watch",
+      "wallet-trace",
+      "site-watch",
+      "event-verify",
+      "fleet-trace",
+      "filing-diff",
+      "recall-radar",
+      "review-forensics",
+      "patent-landscape",
     ]);
     // Bespoke investigation routes.
     expect(available.find((m) => m.slug === "bitcoin-mining-intelligence")?.href).toBe("/minds/bitcoin-mining");
@@ -133,8 +154,8 @@ describe("catalogue API", () => {
       }>;
       foundation: unknown[];
     };
-    expect(body.minds).toHaveLength(11);
-    expect(body.minds.filter((m) => m.status === "available")).toHaveLength(11);
+    expect(body.minds).toHaveLength(21);
+    expect(body.minds.filter((m) => m.status === "available")).toHaveLength(21);
     expect(body.minds.find((m) => m.slug === "index-reconstitution-desk")?.investigation).toBe(
       "/minds/index-desk",
     );
@@ -160,11 +181,11 @@ describe("catalogue API", () => {
 });
 
 describe("catalogue rendering", () => {
-  it("lists all eleven Minds as available without promoting coverage to a launch path", () => {
+  it("lists all twenty-one Minds as available without promoting coverage to a launch path", () => {
     const html = renderToStaticMarkup(<MindsPage />);
     for (const name of REQUIRED) expect(html).toContain(name);
     expect(html).toContain(MIND_STATUS_LABEL.available);
-    expect(html).toContain("11 available");
+    expect(html).toContain("21 available");
     expect(html).not.toContain(MIND_STATUS_LABEL.in_development);
     expect(html.split("/minds/index-desk").length - 1).toBeGreaterThanOrEqual(1);
     // Counterparty is a catalogue card, not a footnote.
