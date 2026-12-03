@@ -15,6 +15,7 @@ export const UA =
  */
 import http from "node:http";
 import https from "node:https";
+import zlib from "node:zlib";
 
 function coreRequest(
   urlStr: string,
@@ -39,9 +40,20 @@ function coreRequest(
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", () =>
-          resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8"), headers: res.headers }),
-        );
+        res.on("end", () => {
+          let body = Buffer.concat(chunks);
+          // Some upstreams refuse identity encoding and REQUIRE gzip; when a
+          // caller opted into gzip, transparently decompress so every reader
+          // below keeps seeing plain text.
+          if ((res.headers["content-encoding"] ?? "") === "gzip") {
+            try {
+              body = zlib.gunzipSync(body);
+            } catch {
+              // leave the raw bytes; the JSON/text parse will report honestly
+            }
+          }
+          resolve({ status: res.statusCode ?? 0, text: body.toString("utf8"), headers: res.headers });
+        });
       },
     );
     req.on("timeout", () => {
@@ -66,11 +78,36 @@ export async function getAllow404<T = unknown>(url: string, timeoutMs = 12_000):
   return { status, body: parsed as T | null };
 }
 
-/** Keyless JSON GET with timeout; non-2xx throws with the upstream's status. */
-export async function getJson<T = unknown>(url: string, timeoutMs = 12_000): Promise<T> {
-  const { status, text } = await coreRequest(url, { timeoutMs, headers: { Accept: "application/json" } });
+/** Keyless JSON GET with timeout; non-2xx throws with the upstream's status.
+ *  Optional extra headers for upstreams that require a declared caller UA
+ *  (SEC EDGAR's access policy) or an API key header. */
+export async function getJson<T = unknown>(url: string, timeoutMs = 12_000, headers?: Record<string, string>): Promise<T> {
+  const { status, text } = await coreRequest(url, { timeoutMs, headers: { Accept: "application/json", ...(headers ?? {}) } });
   if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
   return JSON.parse(text) as T;
+}
+
+/** GET that follows up to 4 redirects (RDAP's rdap.org bootstrap always 302s
+ *  to the authoritative server) and hands the caller the final status even on
+ *  404, with the parsed JSON body when one exists. */
+export async function getAllow404Follow<T = unknown>(url: string, timeoutMs = 15_000): Promise<{ status: number; body: T | null }> {
+  let current = url;
+  for (let hops = 0; hops < 4; hops++) {
+    const { status, text, headers } = await coreRequest(current, { timeoutMs, headers: { Accept: "application/json" } });
+    if (status >= 300 && status < 400) {
+      const loc = Array.isArray(headers.location) ? headers.location[0] : headers.location;
+      if (!loc) return { status, body: null };
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    if (status < 200 || status >= 300) return { status, body: null };
+    try {
+      return { status, body: JSON.parse(text) as T };
+    } catch {
+      return { status, body: null };
+    }
+  }
+  return { status: 0, body: null };
 }
 
 /** Keyless GET returning raw text (XML, CSV, plain numbers); follows redirects. */
@@ -101,6 +138,22 @@ export async function postForm<T = unknown>(
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body,
+    timeoutMs,
+  });
+  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
+  return JSON.parse(text) as T;
+}
+
+/** Keyless JSON POST (OSV.dev, JSON APIs that reject form encoding). */
+export async function postJson<T = unknown>(
+  url: string,
+  payload: unknown,
+  timeoutMs = 15_000,
+): Promise<T> {
+  const { status, text } = await coreRequest(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(payload),
     timeoutMs,
   });
   if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
