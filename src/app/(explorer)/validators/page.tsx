@@ -45,6 +45,7 @@ export default async function ValidatorsPage() {
       </p>
 
       <div className="mt-10 overflow-x-auto rounded-lg border border-edge">
+        <p className="border-b border-edge bg-panel-3 px-3 py-1.5 text-[10.5px] text-ink-faint sm:hidden">Swipe sideways for every column.</p>
         <table className="w-full min-w-[720px] text-[12.5px]">
           <thead className="bg-panel-3">
             <tr>

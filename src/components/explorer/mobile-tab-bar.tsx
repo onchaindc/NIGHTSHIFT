@@ -55,7 +55,7 @@ export function MobileTabBar() {
                   <span aria-hidden className="absolute inset-x-0 top-0 mx-auto h-[2px] w-7 rounded-b-full bg-teal" />
                 )}
                 <Icon size={19} strokeWidth={active ? 2.1 : 1.6} aria-hidden />
-                <span className={`w-full truncate text-center ${active ? "font-semibold" : "font-medium"}`}>{item.label}</span>
+                <span className="w-full truncate text-center font-medium">{item.label}</span>
               </Link>
             );
           })}

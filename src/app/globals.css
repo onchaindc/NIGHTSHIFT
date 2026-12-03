@@ -322,12 +322,26 @@ textarea {
     box-shadow 0.15s ease,
     transform 0.15s ease;
 }
-.btn-primary:hover {
-  background: #2b2f36;
-  box-shadow:
-    0 3px 10px rgba(22, 24, 29, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  transform: translateY(-1px);
+/* Touch comfort: on coarse pointers every action button reaches the 44px
+   touch floor, however dense the surrounding row is. Desktop keeps its
+   compact scale; only the pointer matters. */
+@media (pointer: coarse) {
+  .btn-primary,
+  .btn-secondary,
+  .btn-signal,
+  .btn-quiet {
+    min-height: 2.75rem;
+  }
+}
+
+@media (hover: hover) {
+  .btn-primary:hover {
+    background: #2b2f36;
+    box-shadow:
+      0 3px 10px rgba(22, 24, 29, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    transform: translateY(-1px);
+  }
 }
 .btn-primary:active {
   transform: translateY(0);
@@ -386,11 +400,13 @@ textarea {
     box-shadow 0.15s ease,
     transform 0.15s ease;
 }
-.btn-quiet:hover {
-  border-color: var(--color-edge-strong);
-  color: var(--color-ink);
-  box-shadow: 0 2px 6px rgba(22, 24, 29, 0.07);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .btn-quiet:hover {
+    border-color: var(--color-edge-strong);
+    color: var(--color-ink);
+    box-shadow: 0 2px 6px rgba(22, 24, 29, 0.07);
+    transform: translateY(-1px);
+  }
 }
 .btn-quiet:disabled {
   opacity: 0.5;
@@ -419,10 +435,12 @@ textarea {
     box-shadow 0.15s ease,
     transform 0.15s ease;
 }
-.btn-secondary:hover {
-  border-color: var(--color-ink-soft);
-  box-shadow: 0 2px 8px rgba(22, 24, 29, 0.09);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .btn-secondary:hover {
+    border-color: var(--color-ink-soft);
+    box-shadow: 0 2px 8px rgba(22, 24, 29, 0.09);
+    transform: translateY(-1px);
+  }
 }
 .btn-secondary:active {
   transform: translateY(0);

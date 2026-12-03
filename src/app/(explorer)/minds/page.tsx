@@ -188,7 +188,7 @@ export default function MindsPage() {
           <ul className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
             {MIND_FOUNDATION.map((pillar) => (
               <li key={pillar.id} className="flex items-baseline justify-between gap-3 border-b border-edge/70 pb-2">
-                <span className="text-[12px] text-ink-soft">{pillar.name}</span>
+                <span className="min-w-0 truncate text-[12px] text-ink-soft">{pillar.name}</span>
                 <span className="whitespace-nowrap text-[10px] text-ink-faint">
                   {pillar.state === "ready" ? "Ready" : "Partial"}
                 </span>

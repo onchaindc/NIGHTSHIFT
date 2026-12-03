@@ -91,9 +91,12 @@ describe("Wallet page — organized sections backed by the real ledgers", () => 
   });
 
   it("dialogs fit the viewport and scroll internally", () => {
+    // Both funds dialogs render through the shared ModalShell, which owns the
+    // containment class: panels fit the viewport, scroll internally and never
+    // scroll the page behind them.
+    const shell = src("src/components/overlay/modal.tsx");
+    expect(shell).toContain("x-modal-panel");
     const page = src("src/app/(explorer)/funds/page.tsx");
-    expect(page).toContain("x-modal-panel");
-    // Both modals use the shared containment class.
-    expect(page.split("x-modal-panel").length - 1).toBeGreaterThanOrEqual(2);
+    expect(page.split("ModalShell").length - 1).toBeGreaterThanOrEqual(3);
   });
 });

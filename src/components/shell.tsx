@@ -259,7 +259,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2.5 px-1" title="Live status from the real task store and configured integrations">
               <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${state.dot}`} />
               <p className={`text-[12px] ${state.tone}`}>{state.label}</p>
-              <p className="ml-auto text-right text-[10.5px] text-ink-faint">{state.note}</p>
+              <p className="ml-auto min-w-0 truncate text-right text-[10.5px] text-ink-faint">{state.note}</p>
             </div>
           </div>
         </header>

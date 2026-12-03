@@ -39,7 +39,7 @@ export function NavLinks({
               }`
             : `rounded-lg px-3 py-1.5 text-[13px] transition-all duration-150 ${
                 active
-                  ? "bg-panel font-medium text-ink shadow-[0_1px_2px_rgba(22,24,29,0.06)] ring-1 ring-edge"
+                  ? "bg-panel text-ink shadow-[0_1px_2px_rgba(22,24,29,0.06)] ring-1 ring-edge"
                   : "text-ink-soft hover:bg-panel-3 hover:text-ink"
               }`;
 

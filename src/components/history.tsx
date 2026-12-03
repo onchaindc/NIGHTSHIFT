@@ -150,7 +150,7 @@ export default function HistoryView() {
               onClick={() => setFilter(f.id)}
               className={`min-h-10 rounded-md border px-3.5 py-2 text-[12.5px] transition-colors ${
                 filter === f.id
-                  ? "border-ink bg-ink font-medium text-night"
+                  ? "border-ink bg-ink text-night"
                   : "border-edge bg-panel-2 text-ink-soft hover:border-edge-strong hover:text-ink"
               }`}
             >

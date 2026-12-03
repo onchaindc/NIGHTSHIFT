@@ -126,8 +126,13 @@ describe("paid runs start directly — the confirmation gate is gone", () => {
     // A filled transform animation on a page root made that root the
     // containing block for position:fixed — the withdraw dialog appeared
     // mid-document. Portals to document.body are immune to every ancestor.
+    // Funds dialogs go through the shared ModalShell, which owns the portal
+    // (plus scroll lock and Escape); ConfirmPaidRun keeps its own portal.
+    const shell = src("src/components/overlay/modal.tsx");
+    expect(shell).toContain("createPortal");
+    expect(shell).toContain("document.body");
     const funds = src("src/app/(explorer)/funds/page.tsx");
-    expect(funds).toContain("createPortal");
+    expect(funds).toContain("ModalShell");
     const confirm = src("src/components/confirm-paid-run.tsx");
     expect(confirm).toContain("createPortal");
   });

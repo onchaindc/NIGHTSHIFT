@@ -170,7 +170,7 @@ function NodeVerdict({ verdict }: { verdict: unknown }) {
         <summary className="cursor-pointer text-[11px] text-ink-faint transition-colors hover:text-ink-soft">
           Technical details
         </summary>
-        <pre className="mt-1.5 overflow-x-auto rounded-lg bg-panel-2 p-2 font-mono text-[10.5px] leading-relaxed text-ink-soft">{JSON.stringify(v, null, 2).slice(0, 1200)}</pre>
+        <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-panel-2 p-2 font-mono text-[10.5px] leading-relaxed text-ink-soft">{JSON.stringify(v, null, 2).slice(0, 1200)}</pre>
       </details>
     </div>
   );
@@ -904,7 +904,7 @@ export default function TerminalClient({
 
       </div>
 
-      <ol className="mt-8 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-edge bg-panel/60 px-3 py-2 text-[11.5px] text-ink-faint">
+      <ol className="mt-8 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-edge bg-panel/60 px-3 py-2 text-[11.5px] text-ink-faint">
         {([["compose", "Write"], ["preview", "Price"], ["executing", "Pay"], ["result", "Answer"]] as const).map(([s, label], i) => {
           const active = stage === s;
           const done = ["compose", "preview", "executing", "result"].indexOf(stage) > i;
@@ -1281,7 +1281,7 @@ export default function TerminalClient({
                 <div className="mt-3 rounded-lg border border-edge bg-panel p-2.5">
                   <p className="x-label">What would be sent</p>
                   <p className="tabular mt-1 text-[10.5px] text-ink-faint">POST {bodyPlan.path}</p>
-                  <pre className="mt-1 overflow-x-auto font-mono text-[10.5px] leading-relaxed text-ink-soft">{JSON.stringify(bodyPlan.body, null, 2).slice(0, 1200)}</pre>
+                  <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10.5px] leading-relaxed text-ink-soft">{JSON.stringify(bodyPlan.body, null, 2).slice(0, 1200)}</pre>
                 </div>
               )}
             </div>

@@ -224,10 +224,10 @@ function RecentSection({ rows, failed }: { rows: ActivityRow[]; failed: boolean 
               <Link href={r.href} className="group flex items-center justify-between gap-3 px-4 py-2 transition-colors hover:bg-panel-3">
                 <span className="min-w-0">
                   <span className="flex min-w-0 items-baseline gap-2">
-                    <span className="w-[64px] shrink-0 text-[10px] font-medium uppercase tracking-wide text-ink-faint">{r.kindLabel}</span>
-                    <span className={`truncate text-[12.5px] font-medium ${r.failed ? "text-risk" : "text-ink"}`}>{r.title}</span>
+                    <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-ink-faint">{r.kindLabel}</span>
+                    <span className={`min-w-0 truncate text-[12.5px] font-medium ${r.failed ? "text-risk" : "text-ink"}`}>{r.title}</span>
                   </span>
-                  <span className="mt-0.5 block truncate pl-[72px] text-[11px] text-ink-faint">{r.meta}</span>
+                  <span className="mt-0.5 block truncate text-[11px] text-ink-faint">{r.meta}</span>
                 </span>
                 <span className="tabular shrink-0 text-[10.5px] text-ink-faint">{timeOf(r.ts)}</span>
               </Link>

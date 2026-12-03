@@ -824,6 +824,7 @@ function MiningReportView({
         <div>
           <p className="x-label">Evidence ledger</p>
           <div className="mt-2 overflow-x-auto">
+            <p className="mb-1 text-[10.5px] text-ink-faint sm:hidden">Swipe sideways for every column.</p>
             <table className="w-full min-w-[560px] text-left text-[11.5px]">
               <thead className="text-[10px] uppercase tracking-[0.1em] text-ink-faint">
                 <tr className="border-b border-edge">

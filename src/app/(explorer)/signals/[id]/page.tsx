@@ -114,7 +114,7 @@ export default async function SignalDetailPage({ params }: { params: Promise<{ i
               <summary className="cursor-pointer px-3.5 py-2.5 text-[11.5px] text-ink-faint transition-colors hover:text-ink-soft">
                 Technical details
               </summary>
-              <pre className="max-h-80 overflow-auto border-t border-edge px-3.5 py-3 font-mono text-[11px] leading-relaxed text-ink-soft">{answer}</pre>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t border-edge px-3.5 py-3 font-mono text-[11px] leading-relaxed text-ink-soft">{answer}</pre>
             </details>
           </section>
         )}
