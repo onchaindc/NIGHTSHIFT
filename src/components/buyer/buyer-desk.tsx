@@ -37,6 +37,7 @@ import { CommerceDesk } from "@/components/commerce/commerce-desk";
 import { Layers } from "lucide-react";
 import { JobPanel } from "@/components/buyer/job-panel";
 import { Storefront } from "./storefront";
+import { PeerBuyPanel } from "@/components/peers/peer-buy-panel";
 import { RequestConfig } from "./request-config";
 import { ReviewStage } from "./review-stage";
 import { HistoryView } from "./history-view";
@@ -677,6 +678,10 @@ export function BuyerDesk() {
               </div>
             </div>
           )}
+
+          {/* NIGHTSHIFT as a customer of the network: buy from other teams'
+              miners (#55). Self-contained panel — own fetch, own ledger. */}
+          <PeerBuyPanel />
         </>
       )}
 

@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BrainCircuit, FileSearch, Handshake, LayoutGrid, Wallet, type LucideIcon } from "lucide-react";
+import { BrainCircuit, CircleDollarSign, FileSearch, Handshake, LayoutGrid, Wallet, type LucideIcon } from "lucide-react";
 
 import { PRIMARY_NAV, navItemActive, type NavItem } from "@/lib/explorer/nav";
 
 /**
- * The phone's map: the five primary destinations, driven by the one shared
+ * The phone's map: the primary destinations, driven by the one shared
  * navigation contract (src/lib/explorer/nav.ts) so the tab bar and the desktop
  * header can never drift apart. The header stays pinned to the top for
  * wayfinding and the global Ask action.
@@ -17,6 +17,7 @@ const ICONS: Record<string, LucideIcon> = {
   "/minds": BrainCircuit,
   "/investigations": FileSearch,
   "/buyer": Handshake,
+  "/money": CircleDollarSign,
   "/funds": Wallet,
 };
 
