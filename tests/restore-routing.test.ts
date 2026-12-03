@@ -212,16 +212,18 @@ describe("navigation: five primary destinations, Network secondary, one shared c
     const investigations = PRIMARY_NAV.find((i: { label: string }) => i.label === "Investigations");
     expect(investigations?.activeFor).toEqual(expect.arrayContaining(["/investigations", "/desk", "/assurance"]));
     // Network is a secondary destination, not a primary tab, and it lands in
-    // the Overview band that holds the family (moved from Minds).
+    // the Overview band that holds the family (moved from Minds). Reliability
+    // (the Service Assurance workflow) joins the quiet secondary cluster.
     expect(PRIMARY_NAV.some((i: { label: string }) => i.label === "Network")).toBe(false);
-    expect(SECONDARY_NAV.map((i: { label: string }) => i.label)).toEqual(["Network"]);
-    expect(SECONDARY_NAV[0].href).toBe("/overview#network");
-    expect(SECONDARY_NAV[0].activeFor).toEqual(
+    expect(SECONDARY_NAV.map((i: { label: string }) => i.label)).toEqual(["Reliability", "Network"]);
+    const networkSecondary = SECONDARY_NAV.find((i: { label: string }) => i.label === "Network")!;
+    expect(networkSecondary.href).toBe("/overview#network");
+    expect(networkSecondary.activeFor).toEqual(
       expect.arrayContaining(["/miners", "/intents", "/validators", "/evaluators", "/signals", "/developers"]),
     );
     // Activity is the user's own record history (it belongs to the Wallet's
     // transactions surface), not a network directory.
-    expect(SECONDARY_NAV[0].activeFor).not.toContain("/activity");
+    expect(networkSecondary.activeFor).not.toContain("/activity");
   });
 
   it("the Network family band lives on the Overview and carries all six directories", async () => {
