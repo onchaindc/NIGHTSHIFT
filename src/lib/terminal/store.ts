@@ -43,7 +43,25 @@ function goalText(spec: AskRequestSpec): string {
   if (spec.intent !== undefined && spec.params !== undefined) {
     return `Terminal ask (${spec.intent}), guided parameters`;
   }
-  return typeof spec.query === "string" ? spec.query : "Terminal ask";
+  // The goal text comes from the request verbatim; the cap keeps a single
+  // oversized (or hostile) query from writing an unbounded row into the
+  // task store. 600 chars is generous for a real ask and matches the way
+  // miner-run records already bound their recorded questions.
+  return typeof spec.query === "string" ? `${spec.query.slice(0, 600)}` : "Terminal ask";
+}
+
+/** Storage-bound guard for the recorded request payload: past 8 KB the full
+ *  body is replaced by a size-honest preview, so no caller — signed in or
+ *  not — can write an arbitrarily large JSON blob into the task store. */
+function boundedRequest(value: unknown): unknown {
+  let json: string;
+  try {
+    json = JSON.stringify(value) ?? "";
+  } catch {
+    return { unserializable: true };
+  }
+  if (json.length <= 8_192) return value;
+  return { truncated: true, sizeBytes: json.length, preview: json.slice(0, 1_200) };
 }
 
 /** Shared scaffolding so every record stays one task-record shape. */
@@ -107,7 +125,7 @@ export async function recordTerminalOutcome(
       const cents = Math.round(Number(receipt.amount_uusdc) / 10_000);
       const events: ExecutionEvent[] = [
         ev(ts, "goal_accepted", `Terminal ask submitted through the approved offer on ${outcome.offer.network}`, {
-          request: outcome.requestSent ?? requestBody,
+          request: boundedRequest(outcome.requestSent ?? requestBody),
           offer: outcome.offer,
         }),
         ...(outcome.offer
@@ -146,7 +164,7 @@ export async function recordTerminalOutcome(
         intent: outcome.intent ?? receipt.intent ?? null,
         miner: outcome.minerName ?? (outcome.minerId != null ? String(outcome.minerId) : receipt.miner != null ? String(receipt.miner) : null),
         endpointPath: outcome.urlPath,
-        request: outcome.requestSent ?? requestBody,
+        request: boundedRequest(outcome.requestSent ?? requestBody),
         offer: outcome.offer,
         ...(payerAddress ? { payerAddress } : {}),
         ...(typeof outcome.durationMs === "number" ? { durationMs: outcome.durationMs } : {}),
@@ -232,7 +250,7 @@ export async function recordTerminalOutcome(
       intent: spec.intent ?? null,
       miner: spec.minerId ?? null,
       endpointPath: carried.urlPath,
-      request: carried.requestSent ?? requestBody,
+      request: boundedRequest(carried.requestSent ?? requestBody),
       ...(carried.offer ? { offer: carried.offer } : {}),
       ...(payerAddress ? { payerAddress } : {}),
     };

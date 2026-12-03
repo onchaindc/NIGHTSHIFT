@@ -3,13 +3,25 @@ import { telegraphNodeUrl, telegraphFetch, decodeChallenge, extractReceipt } fro
 import { recordTerminalOutcome } from "@/lib/terminal/store";
 import { payerFromSettlement } from "@/lib/terminal/activity";
 import { normalizeAskPath } from "@/lib/terminal/paths";
+import { userAddressFromRequest } from "@/lib/api/auth";
 import type { AskRequestSpec, ExecuteOutcome } from "@/lib/terminal/ask";
+import type { TelegraphReceipt } from "@/lib/engine/types";
 
 /** POST /api/terminal/complete — send a signed payment, record activity, return the answer. */
 export const maxDuration = 60;
 
 function normalizePayer(value: unknown): string | null {
   return typeof value === "string" && /^0x[a-fA-F0-9]{40}$/.test(value) ? value : null;
+}
+
+/** Payer attribution policy: the client's `payer` field is honored only when
+ *  a verified session cookie proves the caller owns that address. Every
+ *  other source is node-authoritative — the settlement header or the
+ *  receipt the node itself wrote. Without this gate, an anonymous caller
+ *  could record a failed attempt (with attacker-controlled goal text) as
+ *  owned by any victim wallet and have it surface in that wallet's history. */
+function payerFromReceipt(receipt: TelegraphReceipt | null): string | null {
+  return normalizePayer(receipt?.payer);
 }
 
 /** Rebuild the ask spec from the exact body that was signed. */
@@ -78,6 +90,19 @@ export async function POST(req: Request) {
   const payload = (input.body ?? {}) as Record<string, unknown>;
   const spec = specFromPayload(payload);
   const claimedPayer = normalizePayer(input.payer);
+  // Trust boundary: the claimed payer is only usable for attribution when the
+  // caller's own signed-in session matches it.
+  const sessionPayer = userAddressFromRequest(req);
+  const trustedClaim =
+    claimedPayer && sessionPayer && claimedPayer.toLowerCase() === sessionPayer.toLowerCase()
+      ? claimedPayer
+      : null;
+  // Size guard before anything is forwarded or recorded: the node (and the
+  // activity store) must not absorb unbounded request bodies.
+  const bodyJson = JSON.stringify(input.body ?? {});
+  if (bodyJson.length > 200_000) {
+    return NextResponse.json({ error: "request body too large (200 KB limit)" }, { status: 413 });
+  }
 
   const node = telegraphNodeUrl();
   let res: Response | null = null;
@@ -88,7 +113,7 @@ export async function POST(req: Request) {
         "Content-Type": "application/json",
         [paymentHeaderName]: paymentHeader,
       },
-      body: JSON.stringify(input.body ?? {}),
+      body: bodyJson,
       signal: AbortSignal.timeout(55_000),
     });
   } catch (err) {
@@ -97,7 +122,7 @@ export async function POST(req: Request) {
     const activity = await recordTerminalOutcome(
       { kind: "failed", detail },
       spec,
-      claimedPayer ?? undefined,
+      trustedClaim ?? undefined,
     );
     return NextResponse.json({ status: 502, error: detail, activity: activityRef(activity) });
   }
@@ -123,9 +148,9 @@ export async function POST(req: Request) {
       ? String((parsed as { signal_hash?: string }).signal_hash ?? "")
       : "";
 
-  // The signed proof is authoritative; the client's value is only a fallback
-  // for responses that arrive without one.
-  const payer = payerFromSettlement(paymentResponse) ?? claimedPayer ?? undefined;
+  // The signed proof is authoritative; the node's receipt is the next
+  // authority; the client value is only trusted when the session owns it.
+  const payer = payerFromSettlement(paymentResponse) ?? payerFromReceipt(receipt) ?? trustedClaim ?? undefined;
 
   if (res.status === 200 && signalHash) {
     if (receipt) {
@@ -190,7 +215,7 @@ export async function POST(req: Request) {
     res.status === 402
       ? { kind: "payment_rejected", detail }
       : { kind: "failed", status: res.status, detail };
-  const activity = await recordTerminalOutcome(outcome, spec, payer);
+  const activity = await recordTerminalOutcome(outcome, spec, payerFromSettlement(paymentResponse) ?? trustedClaim ?? undefined);
 
   return NextResponse.json({
     status: res.status,

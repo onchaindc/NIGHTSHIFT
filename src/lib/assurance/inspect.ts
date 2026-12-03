@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { inspectMint, inspectWallet, isValidSolanaAddress, solanaCluster, solanaRpcUrl } from "./solana";
+import { inspectMint, inspectWallet, isValidSolanaAddress, solanaCluster, solanaRpcLabel } from "./solana";
 import type { AssuranceEvidence, Investigation } from "./types";
 
 function walletFacts(wallet: Awaited<ReturnType<typeof inspectWallet>>): Record<string, string | number | boolean | null> {
@@ -38,7 +38,7 @@ export async function inspectInvestigation(inv: Investigation): Promise<Inspecti
   const evidence: AssuranceEvidence[] = [];
   const notes: string[] = [];
   const observedAt = new Date().toISOString();
-  const rpcUrl = solanaRpcUrl();
+  const rpcUrl = solanaRpcLabel();
   const cluster = solanaCluster();
 
   const mint = isValidSolanaAddress(tokenMint) ? await inspectMint(tokenMint) : null;

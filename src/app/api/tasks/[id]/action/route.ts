@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { approveTask, rejectTask, defaultDeps } from "@/lib/engine/engine";
 import { getTask } from "@/lib/engine/store";
 import { callerIdentity } from "@/lib/api/auth";
+import { userPaidSpendStandingForApproval } from "@/lib/api/userSpend";
 import { listAcpJobs, getAcpJob } from "@/lib/acp/store";
 import { listBuyerJobs } from "@/lib/acp/buyer";
 import { getDeskInvestigation } from "@/lib/desk/store";
@@ -95,6 +96,23 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   try {
     if (body.action === "approve") {
+      // Approval-time cap re-check for wallet users: settled spend in the
+      // window plus the ceilings of OTHER pending plans must leave room for
+      // THIS task's ceiling. Creation-time checks alone were TOCTOU-bypassable
+      // (create a burst against a zero-spent ledger, approve them all after).
+      // Operators skip it — the payer wallet fronts its own runs.
+      if (identity.kind === "user") {
+        const ceiling = Math.round(existing.spend?.limitUsdCents ?? 0);
+        const standing = await userPaidSpendStandingForApproval(identity.address, existing.id);
+        if (!standing.allowsAdditional(ceiling)) {
+          return NextResponse.json(
+            {
+              error: `daily spend cap reached: approving this run would put this wallet past the ${(standing.capCents / 100).toFixed(2)} USD per-day allowance for payer-funded runs (settled ${(standing.spentCents / 100).toFixed(2)} USD plus other pending plans). Reject or let plans settle to free room.`,
+            },
+            { status: 403 },
+          );
+        }
+      }
       // The state transition happens inside approveTask as the plan starts;
       // respond as soon as it is accepted, then keep running in the
       // background. Clients poll the task record for live progress.
