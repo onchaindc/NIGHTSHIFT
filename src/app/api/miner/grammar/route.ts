@@ -26,7 +26,7 @@ interface LtMatch {
 
 interface GrammarAnswer {
   available: boolean;
-  verdict: "ok" | "text_not_provided" | "upstream_error";
+  verdict: "ok" | "text_not_provided" | "text_too_long" | "upstream_error";
   language: string;
   text_length: number;
   has_errors: boolean | null;
@@ -99,6 +99,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (!payload) {
     return NextResponse.json(
       answer({ verdict: "text_not_provided", confidence: 0.01, reason: "No text to check — pass `text` (or put the sentence in `query`)." }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
+  // The full text is forwarded verbatim to the third-party grammar service.
+  // Without a cap, a multi-megabyte `text` param turns this free miner into
+  // an outbound-bandwidth and quota-drain loop; 10 KB covers any real check.
+  if (payload.length > 10_000) {
+    return NextResponse.json(
+      answer({ verdict: "text_too_long", confidence: 0.01, reason: "Text is limited to 10,000 characters per check." }),
       { headers: jsonHeaders(60, 600) },
     );
   }

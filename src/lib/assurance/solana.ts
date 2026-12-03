@@ -26,6 +26,20 @@ export function solanaRpcUrl(): string {
   return (process.env.SOLANA_RPC_URL || DEFAULT_SOLANA_RPC).replace(/\/+$/, "");
 }
 
+/** Public-safe endpoint label: protocol + host only. Provider URLs commonly
+ *  embed the API key in the query string (Helius, Triton, ...), so the full
+ *  URL must never reach a response body, an error message, a stored evidence
+ *  ref or the UI. Reads always use solanaRpcUrl() internally; everything
+ *  returned to callers carries only this label. */
+export function solanaRpcLabel(): string {
+  try {
+    const u = new URL(solanaRpcUrl());
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return "(configured Solana RPC)";
+  }
+}
+
 export function solanaCluster(): string {
   const explicit = (process.env.SOLANA_CLUSTER || "").trim();
   if (explicit) return explicit;
@@ -122,7 +136,9 @@ async function rpc<T>(method: string, params: unknown[], timeoutMs = 12_000): Pr
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    throw new SolanaReadError(`Solana RPC unreachable (${rpcUrl}): ${err instanceof Error ? err.message : String(err)}`);
+    // The endpoint label, never the URL: a credentialed RPC provider URL must
+    // not leak through an error message on an unauthenticated route.
+    throw new SolanaReadError(`Solana RPC unreachable (${solanaRpcLabel()}): ${err instanceof Error ? err.message : String(err)}`);
   }
   if (!res.ok) {
     throw new SolanaReadError(`Solana RPC returned HTTP ${res.status} for ${method}`);
@@ -231,7 +247,7 @@ export async function inspectWallet(address: string, mint: string): Promise<Wall
       signatures: [],
       oldestSignatureBlockTime: null,
       newestSignatureBlockTime: null,
-      rpcUrl: solanaRpcUrl(),
+      rpcUrl: solanaRpcLabel(),
       slot: null,
       readAt: new Date().toISOString(),
     };
@@ -269,7 +285,7 @@ export async function inspectWallet(address: string, mint: string): Promise<Wall
     signatures,
     oldestSignatureBlockTime: blockTimes.length > 0 ? Math.min(...blockTimes) : null,
     newestSignatureBlockTime: blockTimes.length > 0 ? Math.max(...blockTimes) : null,
-    rpcUrl: tokenState.rpcUrl,
+    rpcUrl: solanaRpcLabel(),
     slot: tokenState.slot ?? balance.result.context?.slot ?? null,
     readAt: new Date().toISOString(),
     ...(historyUnavailable ? { historyUnavailable } : {}),
@@ -281,7 +297,7 @@ export async function inspectMint(mint: string): Promise<MintInspection> {
   if (!isValidSolanaAddress(mint)) {
     throw new SolanaReadError(`mint ${mint} is not a valid Solana address`);
   }
-  const { result, rpcUrl } = await rpc<{
+  const { result } = await rpc<{
     context: RpcContext;
     value: {
       owner: string;
@@ -313,18 +329,18 @@ export async function inspectMint(mint: string): Promise<MintInspection> {
     freezeAuthority: info.freezeAuthority ?? null,
     isInitialized: info.isInitialized !== false,
     programOwner: value.owner,
-    rpcUrl,
+    rpcUrl: solanaRpcLabel(),
     slot: result.context?.slot ?? null,
     readAt: new Date().toISOString(),
   };
 }
 
 export async function getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number; rpcUrl: string }> {
-  const { result, rpcUrl } = await rpc<{ context: RpcContext; value: { blockhash: string; lastValidBlockHeight: number } }>(
+  const { result } = await rpc<{ context: RpcContext; value: { blockhash: string; lastValidBlockHeight: number } }>(
     "getLatestBlockhash",
     [{ commitment: "confirmed" }],
   );
-  return { ...result.value, rpcUrl };
+  return { ...result.value, rpcUrl: solanaRpcLabel() };
 }
 
 export interface SignatureStatus {
@@ -341,7 +357,6 @@ export interface SignatureStatus {
  * transaction is reported as on-chain; everything else stays unverified.
  */
 export async function checkSignature(signature: string): Promise<SignatureStatus> {
-  const rpcUrl = solanaRpcUrl();
   const { result } = await rpc<{
     context: RpcContext;
     value: Array<{ slot: number; confirmations: number | null; err: unknown; confirmationStatus?: string } | null>;
@@ -349,7 +364,7 @@ export async function checkSignature(signature: string): Promise<SignatureStatus
 
   const entry = result.value?.[0] ?? null;
   if (!entry) {
-    return { found: false, status: "not_found", slot: null, confirmationStatus: null, err: null, rpcUrl };
+    return { found: false, status: "not_found", slot: null, confirmationStatus: null, err: null, rpcUrl: solanaRpcLabel() };
   }
   const err = entry.err ? JSON.stringify(entry.err) : null;
   const confirmed = entry.confirmationStatus === "confirmed" || entry.confirmationStatus === "finalized" || entry.confirmations === null;
@@ -359,7 +374,7 @@ export async function checkSignature(signature: string): Promise<SignatureStatus
     slot: entry.slot ?? null,
     confirmationStatus: entry.confirmationStatus ?? (entry.confirmations === null ? "finalized" : null),
     err,
-    rpcUrl,
+    rpcUrl: solanaRpcLabel(),
   };
 }
 

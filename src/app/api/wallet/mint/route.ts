@@ -5,6 +5,7 @@ import { sepolia } from "viem/chains";
 
 import { paidCredentialsConfigured } from "@/lib/telegraph/client";
 import { FAUCET_CREDIT_USD_CENTS, getCreditLedger, grantCredits } from "@/lib/wallet/credits";
+import { persistence } from "@/lib/storage";
 
 /**
  * POST /api/wallet/mint — give a connected wallet 10 test USDC.
@@ -25,6 +26,36 @@ const abi = parseAbi([
 
 const recentMints = new Map<string, number>();
 const COOLDOWN_MS = 60_000;
+
+/** One payer-signed on-chain mint per address per day — persisted, unlike the
+ *  in-memory cooldown. Every mint is a real Sepolia transaction signed by the
+ *  deployment's payer key, so a script looping fresh addresses (each with a
+ *  zero balance) would otherwise drain gas indefinitely; the credit grant was
+ *  already persistent-gated, the MINT itself was not. The claim is taken via
+ *  updateNamed, which serializes concurrent callers on the same document, so
+ *  a burst of parallel requests yields exactly one claim. A failed mint
+ *  releases the claim so a transient RPC error does not lock a user out. */
+const MINT_CLAIM_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function mintClaimKey(address: string): string {
+  return `ns_faucet_mint:${address.toLowerCase()}`;
+}
+
+async function tryClaimOnChainMint(address: string): Promise<boolean> {
+  let claimed = false;
+  await persistence().updateNamed<{ ts: number }>(mintClaimKey(address), (current) => {
+    if (current && typeof current.ts === "number" && Date.now() - current.ts < MINT_CLAIM_WINDOW_MS) {
+      return current;
+    }
+    claimed = true;
+    return { ts: Date.now() };
+  });
+  return claimed;
+}
+
+async function releaseOnChainMintClaim(address: string): Promise<void> {
+  await persistence().updateNamed<{ ts: number }>(mintClaimKey(address), () => ({ ts: 0 }));
+}
 
 /** Has this address already received its one-time faucet credit? The credit
  *  ledger is persistent, so this survives serverless instance recycles —
@@ -105,12 +136,30 @@ export async function POST(req: Request) {
       );
     }
 
-    const hash = await walletClient.writeContract({
-      address: TELEGRAPH_USDC,
-      abi,
-      functionName: "mint",
-      args: [address as `0x${string}`, MINT_AMOUNT],
-    });
+    if (!(await tryClaimOnChainMint(address))) {
+      return NextResponse.json(
+        {
+          error:
+            "This wallet already received its on-chain faucet mint in the last 24 hours. The in-app spend credit top-up stays once per address.",
+        },
+        { status: 429 },
+      );
+    }
+
+    let hash: string;
+    try {
+      hash = await walletClient.writeContract({
+        address: TELEGRAPH_USDC,
+        abi,
+        functionName: "mint",
+        args: [address as `0x${string}`, MINT_AMOUNT],
+      });
+    } catch (err) {
+      // A failed mint releases the daily claim — a transient RPC error must
+      // not lock a real user out for a day.
+      await releaseOnChainMintClaim(address);
+      throw err;
+    }
     recentMints.set(keyName, Date.now());
     // The mint succeeds every time the on-chain balance is zero — but the
     // $10 credit is granted once per address (a wallet that drains its USDC

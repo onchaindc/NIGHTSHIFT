@@ -77,7 +77,9 @@ export async function POST(req: NextRequest) {
         "Read-only inspection of live Solana state. Existence and balances are facts; history is best-effort from a public RPC and is not proof of absence of activity.",
     });
   } catch (err) {
-    const detail = err instanceof SolanaReadError ? err.message : err instanceof Error ? err.message : String(err);
+    const raw = err instanceof SolanaReadError ? err.message : err instanceof Error ? err.message : String(err);
+    // Belt and braces: no credentialed endpoint URL may leave through an error body.
+    const detail = raw.replace(/https?:\/\/[^\s)"']+/g, "[rpc endpoint]");
     return NextResponse.json({ error: `Solana read failed: ${detail}` }, { status: 502 });
   }
 }
