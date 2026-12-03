@@ -3,12 +3,14 @@ import { cached, extractHost, getAllow404Follow, getText, jsonHeaders, param, po
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
- * Track 1 specialist — DOMAIN_IMPERSONATION_CHECK.
+ * Track 1 specialist — serves the canonical intent URL_SAFE_GENERAL.
  *
- * "Is this domain safe / who is behind it?" — answered from keyless public
+ * "Is this domain/URL listed as malicious?" — answered from keyless public
  * infrastructure only: RDAP (rdap.org) gives registration date, registrar
  * and lifecycle status; the OpenPhish public feed and URLhaus give live
- * blocklist facts. The scored fields are registered_at and registrar.
+ * phishing/malware blocklist facts. Canonical input param is url (a full URL
+ * or bare host). Canonical output fields (detections, sources, safe, host,
+ * url, checked_at, summary) sit alongside the fleet's own registration facts.
  * Impersonation is a judgment — this specialist returns the facts a judgment
  * needs (fresh registration, blocklist presence) and never labels a domain
  * malicious without a blocklist hit.
@@ -21,6 +23,12 @@ interface RdapAnswer {
   available: boolean;
   verdict: "ok" | "blocklisted" | "unregistered" | "domain_not_identified" | "upstream_error";
   domain: string | null;
+  host: string | null;
+  url: string | null;
+  safe: boolean | null;
+  detections: number | null;
+  sources: string[] | null;
+  checked_at: string | null;
   registered: boolean | null;
   registered_at: string | null;
   age_days: number | null;
@@ -31,6 +39,8 @@ interface RdapAnswer {
   blocklist_hits: string[] | null;
   source: string;
   retrieved_at: string;
+  as_of: string | null;
+  summary: string | null;
   answer: string | null;
   confidence: number;
   reason: string;
@@ -40,6 +50,12 @@ function answer(partial: Partial<RdapAnswer> & Pick<RdapAnswer, "verdict" | "con
   return {
     available: false,
     domain: null,
+    host: null,
+    url: null,
+    safe: null,
+    detections: null,
+    sources: null,
+    checked_at: null,
     registered: null,
     registered_at: null,
     age_days: null,
@@ -50,6 +66,8 @@ function answer(partial: Partial<RdapAnswer> & Pick<RdapAnswer, "verdict" | "con
     blocklist_hits: [],
     source: "RDAP (rdap.org) + OpenPhish public feed + URLhaus (keyless)",
     retrieved_at: new Date().toISOString(),
+    as_of: null,
+    summary: null,
     answer: null,
     ...partial,
   };
@@ -114,11 +132,12 @@ async function urlhausHost(domain: string): Promise<number> {
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
-  const url = new URL(req.url);
-  const query = param(url, ["query", "q"]);
-  const stated = param(url, ["domain", "host"]);
-  const raw = (stated || extractHost(query) || query || "").trim().toLowerCase().slice(0, 253);
-  const domain = raw.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
+  const reqUrl = new URL(req.url);
+  const query = param(reqUrl, ["query", "q"]);
+  const stated = param(reqUrl, ["url", "domain", "host"]);
+  const raw = (stated || extractHost(query) || query || "").trim().slice(0, 300);
+  const lowered = raw.toLowerCase();
+  const domain = lowered.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
 
   if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) {
     return NextResponse.json(
@@ -139,12 +158,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         answer({
           verdict: "unregistered",
           domain,
+          host: domain,
+          url: raw,
+          safe: null,
+          detections: phishHosts ? 1 : 0,
+          sources: phishHosts ? ["OpenPhish"] : [],
+          checked_at: new Date().toISOString(),
           registered: false,
           openphish_listed: phishHosts,
           urlhaus_urls: haus === -1 ? null : haus,
           blocklist_hits: phishHosts ? ["OpenPhish"] : [],
           confidence: 0.85,
           reason: `"${domain}" is not registered in RDAP — it resolves to no registration record.`,
+          as_of: new Date().toISOString(),
+          summary: `"${domain}" is not registered in RDAP${phishHosts ? " and appears on the OpenPhish feed" : ""}.`,
         }),
         { headers: jsonHeaders(300, 3600) },
       );
@@ -158,11 +185,22 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
     const verdict: RdapAnswer["verdict"] = hits.length > 0 ? "blocklisted" : "ok";
     const fresh = ageDays !== null && ageDays <= 30;
+    const summaryText =
+      (hits.length
+        ? `${domain} appears on ${hits.join(" and ")} — listed as malicious; do not trust it.`
+        : `${domain} is registered${registeredAt ? ` since ${registeredAt.slice(0, 10)}` : ""} and absent from both blocklists.`) +
+      (fresh && !hits.length ? " Note: the domain is under 30 days old." : "");
     return NextResponse.json(
       answer({
         available: true,
         verdict,
         domain,
+        host: domain,
+        url: raw,
+        safe: hits.length ? false : true,
+        detections: hits.length,
+        sources: hits,
+        checked_at: new Date().toISOString(),
         registered: true,
         registered_at: registeredAt,
         age_days: ageDays,
@@ -176,11 +214,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           `RDAP: registered ${registeredAt ?? "date unavailable"}${rdap.registrar ? ` via ${rdap.registrar}` : ""}.` +
           (hits.length ? ` Blocklisted by ${hits.join(" and ")}.` : " No blocklist hit on OpenPhish or URLhaus.") +
           (fresh && !hits.length ? " Registration is under 30 days old — fresh domains are the standard phishing-infrastructure profile, though not proof of anything." : ""),
-        answer:
-          (hits.length
-            ? `${domain} appears on ${hits.join(" and ")} — do not trust it.`
-            : `${domain} is registered${registeredAt ? ` since ${registeredAt.slice(0, 10)}` : ""} and absent from both blocklists.`) +
-          (fresh && !hits.length ? " Note: the domain is under 30 days old." : ""),
+        as_of: new Date().toISOString(),
+        summary: summaryText,
+        answer: summaryText,
       }),
       { headers: jsonHeaders(120, 900) },
     );
@@ -198,4 +234,4 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 }
 
 // minerId 0 = the node assigns the registration id at registration.
-export const GET = minerRoute({ slug: "nightshift-domain", minerId: 0, intents: ["DOMAIN_IMPERSONATION_CHECK"] }, handle);
+export const GET = minerRoute({ slug: "nightshift-domain", minerId: 0, intents: ["URL_SAFE_GENERAL"] }, handle);

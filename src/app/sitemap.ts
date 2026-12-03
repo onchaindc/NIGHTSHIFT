@@ -24,6 +24,7 @@ const ROUTES: Array<{ path: string; priority: number }> = [
   { path: "/signals", priority: 0.7 },
   { path: "/activity", priority: 0.6 },
   { path: "/developers", priority: 0.6 },
+  { path: "/money", priority: 0.6 },
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

@@ -55,7 +55,7 @@ const TONE_STYLE: Record<Tone, { chip: string; label: string; Icon: typeof Shiel
 };
 
 const NEGATIVE_VERDICTS = new Set(["no_hazard_found", "no_recalls_found", "clear", "no_mapped_feature", "not_currently_observed", "package_not_found", "app_not_found", "patent_not_found", "company_not_found", "unregistered"]);
-const POSITIVE_VERDICTS = new Set(["hazard_observed", "recalls_found", "sanctions_match", "blocklisted"]);
+const POSITIVE_VERDICTS = new Set(["hazard_observed", "recalls_found", "sanctions_match", "possible_match", "blocklisted"]);
 const UNAVAILABLE_VERDICTS = new Set(["cannot_verify", "upstream_unconfigured", "ecosystem_unsupported"]);
 
 function toneOf(verdict: string): Tone {

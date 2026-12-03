@@ -5,12 +5,14 @@
  *
  * Five primary destinations:
  *   Overview · Minds · Investigations · Buyer Desk · Wallet
+ * (Money joined as a sixth: the deployment's own numbers — jobs run, cost,
+ * price, margin — are a product surface, not a settings page.)
  *
  * `Investigations` is the umbrella for the two clearly distinct workspaces,
  * Deal Desk (/desk) and Assurance (/assurance). `Reliability` (the Service
  * Assurance workflow, /reliability) is a secondary destination like `Network`:
  * a product surface in its own right, reached from the quiet header cluster —
- * the five primary tabs stay the way customers name the existing work.
+ * the primary tabs stay the way customers name the existing work.
  */
 export type NavItem = {
   href: string;
@@ -28,6 +30,7 @@ export const PRIMARY_NAV: NavItem[] = [
     activeFor: ["/investigations", "/desk", "/assurance"],
   },
   { href: "/buyer", label: "Buyer Desk" },
+  { href: "/money", label: "Money" },
   { href: "/funds", label: "Wallet" },
 ];
 

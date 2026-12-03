@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *
  * These tests pin the routing contract itself (which page renders which
  * component, which id resolves where) and the navigation contract (one shared
- * nav definition, five primary destinations, Network secondary).
+ * nav definition, six primary destinations, Network secondary).
  */
 
 const { redirectMock, notFoundMock } = vi.hoisted(() => ({
@@ -189,14 +189,15 @@ describe("legacy link compatibility", () => {
   });
 });
 
-describe("navigation: five primary destinations, Network secondary, one shared contract", () => {
-  it("the shared nav contract lists exactly the five primary destinations", async () => {
+describe("navigation: six primary destinations, Network secondary, one shared contract", () => {
+  it("the shared nav contract lists exactly the six primary destinations", async () => {
     const { PRIMARY_NAV, SECONDARY_NAV } = await import("@/lib/explorer/nav");
     expect(PRIMARY_NAV.map((i: { label: string }) => i.label)).toEqual([
       "Overview",
       "Minds",
       "Investigations",
       "Buyer Desk",
+      "Money",
       "Wallet",
     ]);
     expect(PRIMARY_NAV.map((i: { href: string }) => i.href)).toEqual([
@@ -204,6 +205,7 @@ describe("navigation: five primary destinations, Network secondary, one shared c
       "/minds",
       "/investigations",
       "/buyer",
+      "/money",
       "/funds",
     ]);
     // Overview is its own destination, not the landing page.

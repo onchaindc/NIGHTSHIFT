@@ -3,15 +3,18 @@ import { cached, getJson, jsonHeaders, param, roundNum } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
- * Track 1 specialist — SEC_FILING_TIMELINE_CHECK.
+ * Track 1 specialist — serves the canonical intent REGULATORY_FILING_MONITOR_GENERAL.
  *
  * "What has this company actually filed with the SEC, and when?" — answered
- * from SEC EDGAR, keyless (with the SEC's required User-Agent): the ticker
+ * from SEC EDGAR, keyless (with the SEC's required User-Agent): the entity
  * resolves through EDGAR's company_tickers map, and data.sec.gov's
- * submissions API returns the filing history. The scored fields are cik,
- * latest_form and latest_filing_date. Language-change analysis (the
- * FILING-DIFF ambition) needs document parsing and judgment — this specialist
- * ships the verified timeline the analysis would be built on, and says so.
+ * submissions API returns the filing history. Canonical input params are
+ * entity (required) and form (optional exact filter, amendments excluded);
+ * the canonical scored output fields (entity, filing_count, filings, urls,
+ * status, summary, as_of) sit alongside the fleet's own timeline fields.
+ * Language-change analysis (the FILING-DIFF ambition) needs document parsing
+ * and judgment — this specialist ships the verified timeline the analysis
+ * would be built on, and says so.
  */
 
 export const runtime = "nodejs";
@@ -20,7 +23,10 @@ export const maxDuration = 30;
 interface FilingAnswer {
   available: boolean;
   verdict: "ok" | "company_not_found" | "company_not_identified" | "upstream_error";
+  status: string | null;
   company: string | null;
+  entity: string | null;
+  form_filter: string | null;
   cik: string | null;
   ticker: string | null;
   exchange: string | null;
@@ -28,10 +34,15 @@ interface FilingAnswer {
   latest_filing_date: string | null;
   latest_filing_url: string | null;
   filings_last_90d: number | null;
+  filing_count: number | null;
+  filings: string[] | null;
+  urls: string[] | null;
   recent_forms: { form: string; date: string; url: string }[] | null;
   form_counts: Record<string, number> | null;
   source: string;
   retrieved_at: string;
+  as_of: string | null;
+  summary: string | null;
   answer: string | null;
   confidence: number;
   reason: string;
@@ -40,7 +51,10 @@ interface FilingAnswer {
 function answer(partial: Partial<FilingAnswer> & Pick<FilingAnswer, "verdict" | "confidence" | "reason">): FilingAnswer {
   return {
     available: false,
+    status: null,
     company: null,
+    entity: null,
+    form_filter: null,
     cik: null,
     ticker: null,
     exchange: null,
@@ -48,10 +62,15 @@ function answer(partial: Partial<FilingAnswer> & Pick<FilingAnswer, "verdict" | 
     latest_filing_date: null,
     latest_filing_url: null,
     filings_last_90d: null,
+    filing_count: null,
+    filings: null,
+    urls: null,
     recent_forms: null,
     form_counts: null,
     source: "SEC EDGAR submissions + company_tickers (keyless)",
     retrieved_at: new Date().toISOString(),
+    as_of: null,
+    summary: null,
     answer: null,
     ...partial,
   };
@@ -100,12 +119,14 @@ function cikPad(cik: number): string {
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
-  const statedCompany = param(url, ["ticker", "company", "cik"]);
+  const statedCompany = param(url, ["entity", "ticker", "company", "cik"]);
+  const formFilterRaw = param(url, ["form"]);
+  const formFilter = formFilterRaw ? formFilterRaw.trim().toUpperCase() : null;
   const source = (statedCompany || query || "").trim().slice(0, 300);
 
   if (!source) {
     return NextResponse.json(
-      answer({ verdict: "company_not_identified", confidence: 0.01, reason: "No company, ticker or CIK in the request — nothing is guessed." }),
+      answer({ verdict: "company_not_identified", confidence: 0.01, reason: "No entity, ticker or CIK in the request — nothing is guessed." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
@@ -142,7 +163,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     }
     if (!entry) {
       return NextResponse.json(
-        answer({ verdict: "company_not_found", company: source, confidence: 0.85, reason: `"${source}" matches no ticker, CIK or company name in EDGAR's company_tickers map.` }),
+        answer({
+          verdict: "company_not_found",
+          status: "company_not_found",
+          company: source,
+          entity: source,
+          confidence: 0.85,
+          reason: `"${source}" matches no ticker, CIK or company name in EDGAR's company_tickers map.`,
+        }),
         { headers: jsonHeaders(300, 3600) },
       );
     }
@@ -176,16 +204,46 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       }
     }
 
-    const latestIdx = dates.findIndex(Boolean);
+    const latestIdxRaw = dates.findIndex(Boolean);
+    // Canonical contract: when a form filter is supplied, the latest filing,
+    // the count and the listings describe that form exactly (amendments such
+    // as 10-Q/A are a different form and are excluded by the exact match).
+    const filteredIdxs: number[] = [];
+    for (let i = 0; i < Math.min(forms.length, 1000); i++) {
+      if (!formFilter || (forms[i] ?? "").toUpperCase() === formFilter) filteredIdxs.push(i);
+    }
+    const latestIdx = formFilter
+      ? filteredIdxs.find((i) => Boolean(dates[i])) ?? -1
+      : latestIdxRaw;
     const latestForm = latestIdx >= 0 ? forms[latestIdx] : null;
     const latestDate = latestIdx >= 0 ? dates[latestIdx] : null;
-    const latestUrl = recentForms[0]?.url || null;
+    const latestUrl = filteredIdxs.length && recentForms.length
+      ? recentForms.find((rf) => !formFilter || rf.form.toUpperCase() === formFilter)?.url || null
+      : recentForms[0]?.url || null;
+    const filingList = filteredIdxs.slice(0, 10).map((i) => `${forms[i] ?? "?"} filed ${dates[i] ?? "?"}`);
+    const urlList = filteredIdxs
+      .slice(0, 10)
+      .map((i) =>
+        accessions[i] && docs[i]
+          ? `https://www.sec.gov/Archives/edgar/data/${entry.cik_str}/${accessions[i].replace(/-/g, "")}/${docs[i]}`
+          : "",
+      )
+      .filter(Boolean);
+    const resolvedName = sub.name ?? entry.title;
+    const summaryText =
+      formFilter
+        ? `${resolvedName} (${entry.ticker}) latest ${formFilter} filed ${latestDate ?? "not in the recent window"}; ${filteredIdxs.length} ${formFilter} filings in the recent EDGAR window${last90 ? `, ${last90} filings of all forms in the last 90 days` : ""}.`
+        : `${resolvedName} (${entry.ticker}) last filed a ${latestForm ?? "?"} on ${latestDate ?? "?"}` +
+          `${last90 ? `, with ${last90} filings in the last 90 days.` : "."}`;
 
     return NextResponse.json(
       answer({
         available: true,
         verdict: "ok",
-        company: sub.name ?? entry.title,
+        status: "ok",
+        company: resolvedName,
+        entity: resolvedName,
+        form_filter: formFilter,
         cik: cikPad(entry.cik_str),
         ticker: entry.ticker,
         exchange: sub.exchanges?.[0] ?? null,
@@ -193,13 +251,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         latest_filing_date: latestDate,
         latest_filing_url: latestUrl,
         filings_last_90d: roundNum(last90),
+        filing_count: filteredIdxs.length,
+        filings: filingList,
+        urls: urlList,
         recent_forms: recentForms,
         form_counts: Object.fromEntries(Object.entries(counts).slice(0, 12)),
         confidence: 0.97,
-        reason: `EDGAR submissions read live for ${sub.name ?? entry.title} (CIK ${cikPad(entry.cik_str)}): latest filing ${latestForm ?? "?"} on ${latestDate ?? "?"}, ${last90} filings in the last 90 days.`,
-        answer:
-          `${sub.name ?? entry.title} (${entry.ticker}) last filed a ${latestForm ?? "?"} on ${latestDate ?? "?"}` +
-          `${last90 ? `, with ${last90} filings in the last 90 days.` : "."}`,
+        reason: `EDGAR submissions read live for ${resolvedName} (CIK ${cikPad(entry.cik_str)}): ${summaryText}`,
+        as_of: new Date().toISOString(),
+        summary: summaryText,
+        answer: summaryText,
       }),
       { headers: jsonHeaders(300, 3600) },
     );
@@ -207,7 +268,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       answer({
         verdict: "upstream_error",
+        status: "upstream_error",
         company: source,
+        entity: source,
         confidence: 0,
         reason: `EDGAR read failed (${err instanceof Error ? err.message : String(err)}); no verdict is guessed.`,
       }),
@@ -217,4 +280,4 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 }
 
 // minerId 0 = the node assigns the registration id at registration.
-export const GET = minerRoute({ slug: "nightshift-filing", minerId: 0, intents: ["SEC_FILING_TIMELINE_CHECK"] }, handle);
+export const GET = minerRoute({ slug: "nightshift-filing", minerId: 0, intents: ["REGULATORY_FILING_MONITOR_GENERAL"] }, handle);
