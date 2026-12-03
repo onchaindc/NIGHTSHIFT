@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle, ShieldAlert } from "lucide-react";
 
+import { useBodyScrollLock } from "@/components/overlay/modal";
+
 /**
  * The one confirmation gate before any surface starts a PAID run.
  *
@@ -28,6 +30,7 @@ export interface ConfirmPaidRunProps {
 
 export function ConfirmPaidRun({ open, title, body, cost, confirmLabel, busy, onConfirm, onCancel }: ConfirmPaidRunProps) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
