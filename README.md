@@ -9,6 +9,35 @@ NIGHTSHIFT brings Telegraph network discovery, specialist intelligence, evidence
 Production: https://nightshift-telegraph.vercel.app  
 Repository: https://github.com/onchaindc/NIGHTSHIFT
 
+## Try it in 60 seconds
+
+No install, no API key. The paid path costs $0.01 and shows its exact terms before anything signs.
+
+**Web (fastest):**
+
+1. Open [nightshift-telegraph.vercel.app/buyer](https://nightshift-telegraph.vercel.app/buyer) and connect any wallet.
+2. Pick a service — for example **Counterparty Due Diligence** — then **Configure request**.
+3. Click **Fill sample values**, approve the pinned offer, and confirm the paid run ($0.01 USDC on Base).
+4. Watch the job move through its stages. The deliverable is an evidence-backed report where every record carries its source, provenance class, and receipt/signal hashes — see [Every answer ships its receipt](#every-answer-ships-its-receipt).
+
+**Free, nothing signed:**
+
+- Open the [Terminal](https://nightshift-telegraph.vercel.app/terminal), pick a specialist service, and run a **probe** — you see the live offer (provider, terms, price, network) without paying.
+- Or call a specialist endpoint directly:
+
+```bash
+curl "https://nightshift-telegraph.vercel.app/api/miner/wallet?name=LAZARUS%20GROUP"
+```
+
+A live OFAC SDN screen. The answer returns its verdict (`verdict`, `matched`, `match_score`), the named upstream (`sources: ["OFAC SDN list (SDN.CSV + ALT.CSV aliases, treasury.gov, keyless)"]`), and the answer time (`as_of`) — the receipt-and-source shape every answer follows.
+
+**Local:**
+
+```bash
+git clone https://github.com/onchaindc/NIGHTSHIFT.git && cd NIGHTSHIFT
+npm install && npm run dev     # http://localhost:3000
+```
+
 ## What it does
 
 NIGHTSHIFT currently brings four investigation workflows together in the Deal Desk:
@@ -20,7 +49,7 @@ NIGHTSHIFT currently brings four investigation workflows together in the Deal De
 | Asset Intelligence | Investigate digital-asset, mining, and energy-related assets. |
 | Trade & Supplier Intelligence | Examine suppliers, trade records, documents, and logistics-related information. |
 
-The workspace also includes the network Explorer, Terminal, Minds integrations, activity records, developer information, Tencent-powered enterprise intelligence workflows, Virtuals Agent Commerce capabilities, and native OpenClaw/Hermes access through Telegraph MCP.
+The workspace also includes the network Explorer, Terminal, Buyer Desk purchasing, Service Assurance reviews, Minds integrations, activity records, developer information, Tencent-powered enterprise intelligence workflows, Virtuals Agent Commerce capabilities, and native OpenClaw/Hermes access through Telegraph MCP.
 
 The product is designed around a simple distinction: discovering an answer is not the same as establishing that the answer is reliable. NIGHTSHIFT retains the source material and verification outcome so users can see what is known, what failed verification, what remains unconfirmed, and what is analysis.
 
@@ -29,6 +58,8 @@ The product is designed around a simple distinction: discovering an answer is no
 - **Explorer** — discover miners, canonical intents, signals, and network activity.
 - **Terminal** — inspect a specialist service's live offer, approve the exact terms, execute an x402 request, and inspect its receipt and signal.
 - **Deal Desk** — open structured investigations, collect evidence, review discrepancies, and produce an assessment with explicit limitations and next actions.
+- **Buyer Desk** — buy a Deal Desk service directly with your own wallet ($0.01 USDC on Base introductory price): configure the request, approve the pinned terms, pay, and receive the evidence-backed deliverable.
+- **Service Assurance** — run the settlement-assurance matrix (registry identity, sanctions, filings, enrichment, document integrity, contract obligations) with honest per-dimension status, including beneficial ownership declared a first-class gap rather than claimed.
 - **Minds** — expose investigation workflows to Minds through an API-connected tool pattern, with optional report delivery through the supported Builder API configuration.
 - **Enterprise Intelligence** — run structured Decision Assurance reviews and monitor entities and investigations for material evidence changes, contradictions, and stale information.
 - **Agent Commerce** — use the Intent Marketplace, Capacity Exchange, Agent Supply Chain, and Agent Reseller workflows in the Buyer Desk.
@@ -68,6 +99,18 @@ Every evidence item is assigned a provenance class:
 A successful HTTP response is not, by itself, proof of correctness. A node's own `verified` label is not substituted for independent verification. If a committed payload fails re-derivation, NIGHTSHIFT preserves the answer, signal, receipt, and failure reason, but classifies it as `verification_failed`.
 
 Reports distinguish verified facts from failed verification, node-asserted answers, missing information, and analysis. They also preserve provider disagreements rather than silently choosing one value. The final assessment is decision support, not a legal opinion, sanctions clearance, credit rating, or investment recommendation.
+
+## Every answer ships its receipt
+
+Every answer keeps its receipt and its sources, so anyone can re-verify it without trusting NIGHTSHIFT:
+
+- **Terminal answers** return the x402 payment receipt (`receipt_hash`, `tx_hash`) and the Telegraph **signal hash**. The Verify step re-reads the node's record for that signal and independently re-derives the payload before the answer counts as verified; a payload the node cannot reproduce stays `verification_failed`, never quietly upgraded.
+- **Evidence records are typed**: `telegraph_signal` (signal hash), `telegraph_receipt` (receipt and transaction hash), `public_source_lookup` (URL, fetched value, fetch time). The spend ledger reconciles receipts, transactions, signal hashes, and sums before a task can complete.
+- **Deal Desk and buyer deliverables** carry a provenance class on every evidence item (`verified`, `verification_failed`, `unverified`, `missing`, `analysis`) plus the named source; where a public read was made, the exact URL and fetch timestamp are retained.
+- **Specialist endpoints** name their upstream in the answer itself (`sources`, `as_of`, `retrieved_at`), so a claim can be re-checked at the source with one command — see the curl in [Try it in 60 seconds](#try-it-in-60-seconds).
+- **MCP clients** get the same trail: `nightshift_get_task_evidence` returns the evidence records and `nightshift_verify_task` runs the independent verifier, which never trusts a provider's self-reported `verified` flag.
+
+The receipt is part of the deliverable, not a separate promise: resolve the signal hash on the node, re-run the public source read, or inspect the on-chain payment yourself.
 
 ## Terminal and x402 payment flow
 
@@ -212,7 +255,8 @@ NIGHTSHIFT is a Next.js application with a shared server-side task and investiga
 | `src/lib/desk` | Deal Desk investigation records, workflows, evidence, reports, and assessment. |
 | `src/lib/terminal` | x402 probe, approval, execution, and signal-verification flow. |
 | `src/lib/mind` | Mind objective parsing, deterministic plans, and report integration. |
-| `src/lib/acp` | ACP provider boundary, lifecycle handling, mock transport, and real SDK adapter. |
+| `src/lib/assurance` | Settlement-assurance capability matrix, live assurance investigations, and assessment. |
+| `src/lib/acp` | ACP provider boundary, lifecycle handling, mock transport, real SDK adapter, and the buyer-side purchase flow. |
 | `src/lib/mcp` | Streamable HTTP MCP tools and independent task verification. |
 | `src/lib/hunyuan` | Server-side Hunyuan client, Decision Assurance, and Continuous Intelligence. |
 | `src/lib/storage` | Shared persistence interface and storage implementations. |
@@ -264,6 +308,7 @@ Production integrations are enabled through environment configuration. Never com
 | `DATABASE_URL` | Postgres connection string; use a pooled connection URL for serverless deployments where available. |
 | `NIGHTSHIFT_API_TOKEN` | Operator API authorization for privileged operations. |
 | `NIGHTSHIFT_USER_DAILY_SPEND_CENTS` | Optional per-user rolling daily spend cap for payer-funded Mind runs. |
+| `PRIVY_APP_ID` | Privy app id for in-app wallet sessions (sign-in, buyer purchases, Funds). |
 | `MINDS_BUILDER_API_KEY` | Optional Minds Builder API credential for outbound delivery. |
 | `MINDS_BUILDER_ALIAS` | Alias already bound to the intended Mind. |
 | `ACP_ENABLED` | Must be `true` before the real ACP transport can be selected. |
@@ -272,6 +317,8 @@ Production integrations are enabled through environment configuration. Never com
 | `ACP_SIGNER_PRIVATE_KEY` | Privy authorization signer key required by the ACP SDK adapter. Keep it server-side and secret. |
 | `ACP_BUILDER_CODE` | Optional ACP builder code. |
 | `ACP_CHAIN_ID` | ACP EVM chain ID; defaults to Base mainnet (8453) in the current adapter. |
+| `HUNYUAN_API_KEY` | Optional Tencent Hunyuan credential for Decision Assurance and Continuous Intelligence assessment (`HUNYUAN_MODEL` and `HUNYUAN_BASE_URL` optional). |
+| `CRON_SECRET` | Bearer secret Vercel cron sends to the tick routes (`/api/acp/tick`, `/api/watches/scheduler-tick`). |
 
 Only configure the variables for integrations being deliberately enabled. In particular, do not enable ACP real mode merely to test the UI; use the mock/simulation path until the live provider configuration has been checked.
 
@@ -287,11 +334,11 @@ Only configure the variables for integrations being deliberately enabled. In par
 
 ## Current scope and limitations
 
-NIGHTSHIFT is an active product and its integrations have different readiness levels. The Explorer, Terminal, Deal Desk, evidence model, Minds workflow, and ACP provider implementation are part of the codebase. That does not mean every external integration has been exercised end-to-end in production.
+NIGHTSHIFT is an active product and its integrations have different readiness levels. The Explorer, Terminal, Deal Desk, Buyer Desk, Service Assurance, evidence model, Minds workflow, and ACP provider implementation are part of the codebase. That does not mean every external integration has been exercised end-to-end in production.
 
 In particular:
 
-- A live ACP provider connection and controlled end-to-end job still need explicit deployment verification before ACP should be described as operational.
+- The buyer purchasing rail (own-wallet USDC on Base) passed an 11-check live acceptance probe, and every signature is chain-guarded per transaction (network checked before signing, explicit switch requested, signing blocked on mismatch). Provider-side operations should still be confirmed on the ACP status surface before being described as fully exercised in production.
 - Minds outbound delivery depends on valid Builder API credentials and a bound alias.
 - Telegraph answers vary by miner, intent, jurisdiction, and live network availability. A successful request is not a universal reliability guarantee.
 - Reports are evidence-led decision support and do not replace independent legal, financial, compliance, or technical review.
