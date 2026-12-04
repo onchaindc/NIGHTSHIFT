@@ -29,6 +29,9 @@ const TYPE_ACCENT: Record<string, string> = {
   asset_intelligence: "bg-amber/10 text-amber border-amber/30",
   trade_supplier_intelligence: "bg-[--accent]/10 text-[--accent] border-[--accent]/30",
   listing_underwriter: "bg-teal/10 text-teal border-teal/30",
+  stablecoin_treasury: "bg-amber/10 text-amber border-amber/30",
+  crosschain_settlement: "bg-teal/10 text-teal border-teal/30",
+  validator_incidents: "bg-[--accent]/10 text-[--accent] border-[--accent]/30",
 };
 
 function TypeCard({ workflow }: { workflow: DeskWorkflowSummary }) {

@@ -28,6 +28,12 @@ export function deskSubjectLine(inv: DeskInvestigation): string {
       return `${subject.supplierName ?? "Unnamed supplier"} · ${subject.jurisdiction ?? "?"}`;
     case "listing_underwriter":
       return `${subject.tokenSymbol ?? subject.assetName ?? "Unnamed token"} · ${subject.issuerEntity ?? "Issuer not supplied"}`;
+    case "stablecoin_treasury":
+      return `${subject.treasuryName ?? "Unnamed treasury"} · ${subject.tokenSymbol ?? subject.chain ?? "holdings not supplied"}`;
+    case "crosschain_settlement":
+      return `${subject.counterpartyName ?? "Unnamed counterparty"} · ${subject.obligationRef ?? subject.invoiceRef ?? "obligation not supplied"}`;
+    case "validator_incidents":
+      return `Validator ${subject.validatorId ?? "not supplied"} · ${subject.incidentSummary ?? "incident not described"}`;
   }
 }
 
