@@ -13,6 +13,7 @@ import { buildBuyerJobView, listBuyerJobs } from "@/lib/acp/buyer";
 import { listCommerceJobs } from "@/lib/commerce/store";
 import { money } from "@/lib/ui/format";
 import { fetchIntents, fetchMiners, fetchValidators } from "@/lib/explorer/network";
+import { collectFleet, type ProviderLiveStatus } from "@/lib/reliability/telemetry";
 import {
   buildAwaitingBreakdown,
   buildNetworkDirectory,
@@ -72,6 +73,9 @@ const STORE_DEADLINE_MS = 20_000;
 /** The node's public catalogs are memoized server-side; the band still bounds
  *  the whole read so a slow node can never stall the page's first paint. */
 const NETWORK_DEADLINE_MS = 8_000;
+/** The provider status feeds answer in parallel (8s per feed); the bound
+ *  covers the whole fleet read so the watch can never stall the page. */
+const RELIABILITY_DEADLINE_MS = 12_000;
 
 const timeOf = (ts: number) =>
   ts > 0 ? new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
@@ -422,6 +426,89 @@ function quickActionIcon(a: QuickAction): typeof ArrowRight {
   return ArrowRight;
 }
 
+/** Live provider indicator → status word and dot. A reached feed with no
+ *  published indicator is reported as such — absence is never upgraded to
+ *  "operational", and an unreachable feed is never read as all-clear. */
+const INDICATOR_WORD: Record<NonNullable<ProviderLiveStatus["indicator"]>, string> = {
+  none: "operational",
+  minor: "minor",
+  major: "major",
+  critical: "critical",
+  maintenance: "maintenance",
+};
+
+function reliabilityDotClass(p: ProviderLiveStatus): string {
+  if (!p.reached) return "bg-edge-strong";
+  switch (p.indicator) {
+    case "none":
+      return "bg-teal";
+    case "minor":
+    case "maintenance":
+      return "bg-amber";
+    case "major":
+    case "critical":
+      return "bg-risk";
+    default:
+      return "bg-edge-strong";
+  }
+}
+
+/**
+ * Service Assurance — Reliability's home on the Overview. The registered
+ * payment-infrastructure providers, each answering from its live public
+ * status feed exactly as the Monitor board reads them: reached feeds carry
+ * their published indicator, unreachable ones say so, and a failed fleet
+ * read renders the whole watch as unavailable — never as all-clear.
+ */
+function ReliabilityCard({ fleet }: { fleet: ProviderLiveStatus[] | null }) {
+  return (
+    <section aria-label="Service assurance" className="mt-6">
+      <SectionHeader label="SERVICE ASSURANCE" />
+      <div className="mt-2 rounded-xl border border-edge bg-panel px-4 py-3.5">
+        {fleet === null ? (
+          <p className="text-[12px] leading-relaxed text-ink-faint">
+            The provider status feeds could not be read just now — the watch is shown as unavailable, not as
+            all-clear.
+          </p>
+        ) : (
+          <>
+            <ul className="grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
+              {fleet.map((p) => {
+                const word = !p.reached
+                  ? "unreachable"
+                  : p.indicator
+                    ? INDICATOR_WORD[p.indicator]
+                    : "no indicator published";
+                return (
+                  <li
+                    key={p.providerId}
+                    title={p.reached ? `${p.name} — live status feed, ${p.probeLatencyMs ?? "?"}ms probe` : `${p.name} — feed unreachable`}
+                    className="flex items-baseline gap-2 text-[11.5px]"
+                  >
+                    <span aria-hidden className={`mt-1 size-1.5 shrink-0 rounded-full ${reliabilityDotClass(p)}`} />
+                    <span className="min-w-0">
+                      <span className="font-medium text-ink">{p.name}</span>
+                      <span className="text-ink-faint"> — {word}</span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 border-t border-edge pt-2.5 text-[11px] leading-relaxed text-ink-faint">
+              Payment infrastructure under watch — public status feeds read live, never guessed. The full
+              monitor → detect → investigate → quantify → verify workflow lives in{" "}
+              <Link href="/reliability" className="font-medium text-teal underline decoration-teal/30 underline-offset-2 hover:no-underline">
+                Reliability
+              </Link>
+              .
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function QuickAccessSection({ actions }: { actions: QuickAction[] }) {
   if (actions.length === 0) return null;
   return (
@@ -475,7 +562,7 @@ export default async function OverviewPage() {
   // ride the SAME wave: they are independent of every store read, so a memo
   // miss costs one parallel round-trip instead of a second sequential one
   // (the old order read the network only after all six stores settled).
-  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll, networkCatalogs] = await Promise.all([
+  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll, networkCatalogs, fleet] = await Promise.all([
     readBounded(listDeskInvestigations(), STORE_DEADLINE_MS),
     readBounded(listInvestigations(), STORE_DEADLINE_MS),
     readBounded(listTasks(), STORE_DEADLINE_MS),
@@ -486,6 +573,7 @@ export default async function OverviewPage() {
       Promise.all([fetchMiners(), fetchIntents(), fetchValidators()]),
       NETWORK_DEADLINE_MS,
     ),
+    readBounded(collectFleet(), RELIABILITY_DEADLINE_MS),
   ]);
 
   // Caller projections preserve the failed/empty distinction: a failed read
@@ -665,6 +753,9 @@ export default async function OverviewPage() {
         </div>
 
         <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
+          {/* The context column, grouped money → outcomes → live watch → config:
+              spend, what just came back, the providers under watch, and the
+              deployment rails last — infrastructure belongs at the end. */}
           {signedIn && <SpendCard summary={spend && spend.ok ? spend.value : null} unreadable={tasks === null} />}
           {signedIn &&
             (recent.ok && !recentSourcesFailed ? (
@@ -672,6 +763,7 @@ export default async function OverviewPage() {
             ) : (
               <RecentSection rows={[]} failed />
             ))}
+          <ReliabilityCard fleet={fleet?.providers ?? null} />
           {network.ok ? <NetworkSection items={network.value} /> : <FailureNote what="network status" />}
         </aside>
       </div>

@@ -7,14 +7,14 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 import { NavLinks } from "@/components/explorer/nav-links";
 import { Wordmark } from "@/components/explorer/brand";
-import { PRIMARY_NAV, SECONDARY_NAV, navItemActive } from "@/lib/explorer/nav";
+import { PRIMARY_NAV } from "@/lib/explorer/nav";
 
 /**
- * Five primary destinations, named the way a customer names them: Overview,
- * Minds, Investigations (Deal Desk + Assurance), Buyer Desk, Wallet. The
- * Network catalog and its family stay reachable as the quiet secondary link in
- * the right cluster — it lands on the Network section of Minds, not on a
- * competing tab row.
+ * Six primary destinations, named the way a customer names them: Overview,
+ * Minds, Investigations (Deal Desk + Assurance), Buyer Desk, Money, Wallet.
+ * No secondary cluster: Reliability and the Network directories live on the
+ * Overview (the Service Assurance card and the #network band), not in the
+ * chrome — the header stays six tabs, a theme toggle, and the global Ask.
  */
 export function ExplorerHeader() {
   const pathname = usePathname();
@@ -36,21 +36,6 @@ export function ExplorerHeader() {
         </nav>
 
         <div className="flex items-center gap-2 justify-self-end">
-          {SECONDARY_NAV.map((item) => {
-            const active = navItemActive(item, pathname);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`items-center whitespace-nowrap text-[12px] transition-colors max-md:hidden md:inline-flex ${
-                  active ? "font-semibold text-ink" : "text-ink-faint hover:text-ink"
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
           <ThemeToggle />
           <Link
             href="/terminal"

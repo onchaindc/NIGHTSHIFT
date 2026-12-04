@@ -189,9 +189,10 @@ describe("legacy link compatibility", () => {
   });
 });
 
-describe("navigation: six primary destinations, Network secondary, one shared contract", () => {
-  it("the shared nav contract lists exactly the six primary destinations", async () => {
-    const { PRIMARY_NAV, SECONDARY_NAV } = await import("@/lib/explorer/nav");
+describe("navigation: six primary destinations, no secondary cluster, one shared contract", () => {
+  it("the shared nav contract lists exactly the six primary destinations and exports no secondary nav", async () => {
+    const nav = await import("@/lib/explorer/nav");
+    const { PRIMARY_NAV } = nav;
     expect(PRIMARY_NAV.map((i: { label: string }) => i.label)).toEqual([
       "Overview",
       "Minds",
@@ -213,19 +214,26 @@ describe("navigation: six primary destinations, Network secondary, one shared co
     // Investigations exposes both clearly distinct workspaces.
     const investigations = PRIMARY_NAV.find((i: { label: string }) => i.label === "Investigations");
     expect(investigations?.activeFor).toEqual(expect.arrayContaining(["/investigations", "/desk", "/assurance"]));
-    // Network is a secondary destination, not a primary tab, and it lands in
-    // the Overview band that holds the family (moved from Minds). Reliability
-    // (the Service Assurance workflow) joins the quiet secondary cluster.
+    // The quiet secondary cluster is retired: Reliability and Network are
+    // Overview surfaces now (the Service Assurance card and the #network
+    // band), not faint 12px header links. The contract exports no secondary
+    // nav at all, so the two chromes can never grow a second hidden list.
     expect(PRIMARY_NAV.some((i: { label: string }) => i.label === "Network")).toBe(false);
-    expect(SECONDARY_NAV.map((i: { label: string }) => i.label)).toEqual(["Reliability", "Network"]);
-    const networkSecondary = SECONDARY_NAV.find((i: { label: string }) => i.label === "Network")!;
-    expect(networkSecondary.href).toBe("/overview#network");
-    expect(networkSecondary.activeFor).toEqual(
-      expect.arrayContaining(["/miners", "/intents", "/validators", "/evaluators", "/signals", "/developers"]),
-    );
-    // Activity is the user's own record history (it belongs to the Wallet's
-    // transactions surface), not a network directory.
-    expect(networkSecondary.activeFor).not.toContain("/activity");
+    expect((nav as { SECONDARY_NAV?: unknown }).SECONDARY_NAV).toBeUndefined();
+  });
+
+  it("Reliability lives on the Overview as a live Service Assurance card, not a header link", () => {
+    const overview = src("src/app/(explorer)/overview/page.tsx");
+    // The card reads the live fleet and links to the full workflow.
+    expect(overview).toContain("collectFleet");
+    expect(overview).toContain('aria-label="Service assurance"');
+    expect(overview).toContain('href="/reliability"');
+    // The honest-failure discipline holds for the watch too: a failed fleet
+    // read renders unavailable, never an all-clear.
+    expect(overview).toContain("not as\n            all-clear");
+    const header = src("src/components/explorer/explorer-header.tsx");
+    expect(header).not.toContain("SECONDARY_NAV");
+    expect(header).not.toContain("/reliability");
   });
 
   it("the Network family band lives on the Overview and carries all six directories", async () => {
@@ -262,13 +270,11 @@ describe("navigation: six primary destinations, Network secondary, one shared co
     const bar = src("src/components/explorer/mobile-tab-bar.tsx");
     expect(header).toContain("from \"@/lib/explorer/nav\"");
     expect(header).toContain("PRIMARY_NAV");
-    expect(header).toContain("SECONDARY_NAV");
+    expect(header).not.toContain("SECONDARY_NAV");
     expect(header).not.toMatch(/const AREAS/);
     expect(bar).toContain("from \"@/lib/explorer/nav\"");
     expect(bar).toContain("PRIMARY_NAV");
     expect(bar).not.toMatch(/const ITEMS: Item\[\]/);
-    // The secondary link renders in the header's right cluster, outside the primary row.
-    expect(header).toMatch(/aria-label="Secondary"|SECONDARY_NAV\.map/);
   });
 
   it("the Investigations hub exposes Deal Desk and Assurance as distinct workspaces", () => {

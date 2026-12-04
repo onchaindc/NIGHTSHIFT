@@ -1,18 +1,22 @@
 /**
- * One navigation contract for every chrome that renders primary or secondary
- * destinations (desktop header, mobile tab bar). Defined once so the two
- * surfaces can never drift into separate navigation systems.
+ * One navigation contract for every chrome that renders primary destinations
+ * (desktop header, mobile tab bar). Defined once so the two surfaces can
+ * never drift into separate navigation systems.
  *
- * Five primary destinations:
- *   Overview · Minds · Investigations · Buyer Desk · Wallet
+ * Six primary destinations:
+ *   Overview · Minds · Investigations · Buyer Desk · Money · Wallet
  * (Money joined as a sixth: the deployment's own numbers — jobs run, cost,
  * price, margin — are a product surface, not a settings page.)
  *
  * `Investigations` is the umbrella for the two clearly distinct workspaces,
- * Deal Desk (/desk) and Assurance (/assurance). `Reliability` (the Service
- * Assurance workflow, /reliability) is a secondary destination like `Network`:
- * a product surface in its own right, reached from the quiet header cluster —
- * the primary tabs stay the way customers name the existing work.
+ * Deal Desk (/desk) and Assurance (/assurance).
+ *
+ * There is no secondary header cluster. The quiet Reliability / Network text
+ * links were retired: Reliability lives on the Overview as the live Service
+ * Assurance card beside the records (full workflow at /reliability), and the
+ * Network family lives where it already worked — the Overview band (#network)
+ * and the footer. A destination that only earns a faint 12px header link is a
+ * destination the chrome was hiding, not helping.
  */
 export type NavItem = {
   href: string;
@@ -42,18 +46,6 @@ export const NETWORK_DIRECTORIES: NavItem[] = [
   { href: "/evaluators", label: "Evaluators" },
   { href: "/signals", label: "Signals" },
   { href: "/developers", label: "Developers" },
-];
-
-export const SECONDARY_NAV: NavItem[] = [
-  {
-    href: "/reliability",
-    label: "Reliability",
-  },
-  {
-    href: "/overview#network",
-    label: "Network",
-    activeFor: NETWORK_DIRECTORIES.map((d) => d.href),
-  },
 ];
 
 /** Active-tab matching shared by every nav consumer. The landing page "/" is
