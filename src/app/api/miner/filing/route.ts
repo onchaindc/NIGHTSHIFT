@@ -23,7 +23,7 @@ export const maxDuration = 30;
 
 interface FilingAnswer {
   available: boolean;
-  verdict: "ok" | "company_not_found" | "company_not_identified" | "upstream_error";
+  verdict: "ok" | "company_not_found" | "company_not_identified" | "upstream_error" | "upstream_blocked";
   status: string | null;
   company: string | null;
   entity: string | null;
@@ -276,14 +276,24 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       { headers: jsonHeaders(300, 3600) },
     );
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    // SEC blocks whole cloud-provider IP ranges: a 403 here is a permanent
+    // access constraint of this egress, not a transient upstream failure —
+    // it gets its own verdict and says so plainly.
+    const blocked = /\b403\b|forbidden/i.test(msg);
     return NextResponse.json(
       answer({
-        verdict: "upstream_error",
-        status: "upstream_error",
+        verdict: blocked ? "upstream_blocked" : "upstream_error",
+        status: blocked ? "upstream_blocked" : "upstream_error",
         company: source,
         entity: source,
         confidence: 0,
-        reason: `EDGAR read failed (${err instanceof Error ? err.message : String(err)}); no verdict is guessed.`,
+        reason: blocked
+          ? "SEC EDGAR refuses this deployment's egress (HTTP 403 — SEC blocks cloud-provider IP ranges outright; the same read succeeds from non-datacenter networks, where it returned real filings for AAPL on 2026-12-04). No verdict is guessed."
+          : `EDGAR read failed (${msg}); no verdict is guessed.`,
+        answer: blocked
+          ? "SEC's EDGAR blocks this deployment's cloud IP range — the filing timeline cannot be read from here, and no substitute or guess is offered."
+          : null,
       }),
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );

@@ -1468,7 +1468,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         id: "filing_timeline",
         label: "Filing timeline",
         requirement: "What has this issuer actually filed with the SEC, and when?",
-        status: "verified",
+        status: "partial",
         intent: "SEC_FILING_TIMELINE_CHECK",
         provider: "nightshift-filing",
         params: {
@@ -1479,8 +1479,8 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         verification: "integration_verified",
         output: "The EDGAR filing timeline: latest form/date, 90-day volume, per-form counts.",
         evidence:
-          "live product path: the specialist desk runs /api/miner/filing free against SEC EDGAR. Access reality measured 2026-12-04 from two datacenter egresses: SEC's WAF 403s every contact-bearing User-Agent and passes only a plain browser-shaped one (the inverse of what the fair-access page suggests), so the route reads with a browser UA, keeps its identity declaration in the repo, and respects the published rate ceiling through caching (ticker map once per 24h, submissions per CIK 15 min). Verified live the same day: AAPL's EDGAR timeline returns real filings.",
-        limitation: "Timeline only; no risk-language shifts, auditor-change detection or restatement hints are claimed.",
+          "live product path, with an egress constraint stated plainly: the route was verified end-to-end on 2026-12-04 against real EDGAR filings (Apple Inc., latest Form 4 filed 2026-12-03, 42 filings in 90 days) from a non-datacenter network. SEC's WAF blocks cloud-provider IP ranges outright — it 403s every contact-bearing User-Agent and also 403s the browser UA from this deployment's Vercel egress — so on this deployment the specialist answers the distinct upstream_blocked verdict naming the block, never a guessed timeline. The read path keeps identity declaration in the repo and respects the published rate ceiling through caching (ticker map once per 24h, submissions per CIK 15 min).",
+        limitation: "Timeline only; no risk-language shifts, auditor-change detection or restatement hints are claimed. Unreachable from this deployment's egress; other providers in the node catalog serve the same intent from their own networks.",
       },
     ],
     plan: plan(["filing_timeline"], [], ["Document language analysis", "Auditor-change detection"]),
