@@ -50,10 +50,15 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 /**
- * The Overview destination — NIGHTSHIFT's operational command centre, in the
- * order a user acts on a room: the snapshot numbers, the work in motion, the
- * quick actions, the outcomes that just landed, the network that does the
- * work. Actions before outcomes on every screen size.
+ * The Overview destination — NIGHTSHIFT's operational command centre, laid out
+ * the way the strong dashboards do it: one full-width stat row (the snapshot),
+ * then a single main split — the action stream left (work in progress, quick
+ * rows, outcomes; full-width list rows of one anatomy) beside a compact context
+ * rail right (spend, the live watch, the deployment rails) — then the
+ * full-width sections outside the split: the workspace directory and the
+ * network that does the work. Actions before outcomes on every screen size,
+ * and inside the split nothing is a tile grid, so no orientation fights
+ * another and no block stretches into a field of empty space.
  *
  * DATA AVAILABILITY IS NEVER FAKED. Each store read is bounded and its
  * outcome is carried separately from its content: a FAILED read (deadline,
@@ -176,7 +181,7 @@ function WorkSection({
     if (breakdown.buyer > 0) parts.push(`${breakdown.buyer} buyer action${breakdown.buyer === 1 ? "" : "s"}`);
   }
   return (
-    <section aria-label="Work in progress" id="work" className="mt-6 scroll-mt-16">
+    <section aria-label="Work in progress" id="work" className="scroll-mt-16">
       <SectionHeader label="WORK IN PROGRESS" count={failed ? undefined : rows.length} />
       {!failed && parts.length > 0 && (
         <p className="mt-1.5 text-[11.5px] leading-snug text-ink-soft">Awaiting you: {parts.join(" · ")}.</p>
@@ -215,7 +220,7 @@ function WorkSection({
 
 function RecentSection({ rows, failed }: { rows: ActivityRow[]; failed: boolean }) {
   return (
-    <section aria-label="Recent activity" id="recent" className="mt-6 scroll-mt-16">
+    <section aria-label="Recent activity" id="recent" className="scroll-mt-16">
       <SectionHeader label="RECENT ACTIVITY" count={failed ? undefined : rows.length} />
       {failed ? (
         <FailureNote what="recent-activity sources" />
@@ -250,7 +255,7 @@ function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
   // Each card is built from the same store its section page reads; a failed
   // read shows "unavailable" alone, never zero.
   return (
-    <section aria-label="Workspace sections" className="mt-8 scroll-mt-16" id="sections">
+    <section aria-label="Workspace sections" className="mt-10 scroll-mt-16" id="sections">
       <SectionHeader label="EVERY WORKSPACE SECTION" count={pulses.length} />
       <p className="mt-1.5 max-w-[72ch] text-[11.5px] leading-relaxed text-ink-faint">
         One pulse per domain: the counters its store actually holds, the most recent record, and an honest
@@ -300,7 +305,7 @@ function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
 
 function NetworkBand({ data }: { data: NetworkDirectoryData }) {
   return (
-    <section id="network" aria-label="The Telegraph network" className="mt-8 scroll-mt-20">
+    <section id="network" aria-label="The Telegraph network" className="mt-10 scroll-mt-20">
       <div className="relative overflow-hidden rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -367,7 +372,7 @@ function NetworkBand({ data }: { data: NetworkDirectoryData }) {
 
 function SpendCard({ summary, unreadable }: { summary: SpendSummary | null; unreadable: boolean }) {
   return (
-    <section aria-label="Recorded spend" className="mt-6">
+    <section aria-label="Recorded spend">
       <SectionHeader label="RECORDED SPEND" />
       <div className="mt-2 rounded-xl border border-edge bg-panel px-4 py-3.5">
         {unreadable || !summary ? (
@@ -397,9 +402,9 @@ function SpendCard({ summary, unreadable }: { summary: SpendSummary | null; unre
 
 function NetworkSection({ items }: { items: NetworkItem[] }) {
   return (
-    <section aria-label="Network status" className="mt-6">
+    <section aria-label="Network status">
       <SectionHeader label="DEPLOYMENT RAILS" />
-      <ul className="mt-2 grid gap-x-6 gap-y-1.5 rounded-xl border border-edge bg-panel px-4 py-3 sm:grid-cols-2">
+      <ul className="mt-2 grid gap-y-1.5 rounded-xl border border-edge bg-panel px-4 py-3">
         {items.map((n) => (
           <li key={n.label} className="flex items-baseline gap-2 text-[11.5px]">
             <span
@@ -462,7 +467,7 @@ function reliabilityDotClass(p: ProviderLiveStatus): string {
  */
 function ReliabilityCard({ fleet }: { fleet: ProviderLiveStatus[] | null }) {
   return (
-    <section aria-label="Service assurance" className="mt-6">
+    <section aria-label="Service assurance">
       <SectionHeader label="SERVICE ASSURANCE" />
       <div className="mt-2 rounded-xl border border-edge bg-panel px-4 py-3.5">
         {fleet === null ? (
@@ -472,7 +477,7 @@ function ReliabilityCard({ fleet }: { fleet: ProviderLiveStatus[] | null }) {
           </p>
         ) : (
           <>
-            <ul className="grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
+            <ul className="grid gap-y-1.5">
               {fleet.map((p) => {
                 const word = !p.reached
                   ? "unreachable"
@@ -511,32 +516,34 @@ function ReliabilityCard({ fleet }: { fleet: ProviderLiveStatus[] | null }) {
 
 function QuickAccessSection({ actions }: { actions: QuickAction[] }) {
   if (actions.length === 0) return null;
+  // One divided list, the same anatomy as the work and activity lists around
+  // it — never a tile grid: tiles stretched across the wide column read as a
+  // field of empty space with an icon at one end and an arrow at the other.
   return (
-    <section aria-label="Quick access" className="mt-6">
+    <section aria-label="Quick access">
       <SectionHeader label="QUICK ACCESS" />
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <ul className="mt-2 divide-y divide-edge rounded-xl border border-edge bg-panel">
         {actions.map((a) => {
           const Icon = quickActionIcon(a);
           return (
-            <Link
-              key={a.href + a.label}
-              href={a.href}
-              className="group flex items-center justify-between gap-3 rounded-xl border border-edge bg-panel px-3.5 py-2.5 transition-colors hover:border-teal/50 hover:bg-panel-3"
-            >
-              <span className="flex min-w-0 items-center gap-2.5">
+            <li key={a.href + a.label}>
+              <Link
+                href={a.href}
+                className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-panel-3"
+              >
                 <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel-2 text-ink-faint transition-colors group-hover:bg-teal/10 group-hover:text-teal">
                   <Icon size={13} strokeWidth={1.8} aria-hidden />
                 </span>
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12.5px] font-medium text-ink">{a.label}</span>
                   <span className="mt-px block truncate text-[10.5px] text-ink-faint">{a.detail}</span>
                 </span>
-              </span>
-              <ArrowRight size={13} aria-hidden className="shrink-0 text-ink-faint transition-transform group-hover:translate-x-0.5" />
-            </Link>
+                <ArrowRight size={13} aria-hidden className="shrink-0 text-ink-faint transition-transform group-hover:translate-x-0.5" />
+              </Link>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 }
@@ -685,13 +692,84 @@ export default async function OverviewPage() {
 
       {snapshot.ok ? <SnapshotStrip stats={snapshot.value} failedNames={failedNames} /> : <FailureNote what="operational snapshot" />}
 
-      {/* The network family moved here from /minds: services are reachable
-          from the overview, with live counts and the honest unavailable state
-          when the node cannot be read. */}
+      {/* One split, one grammar. The left column is the action stream — full-width
+          list rows only (work, quick access, outcomes), every block the same
+          divided-list anatomy, so no orientation ever fights another and no tile
+          stretches into a field of empty space. The rail is compact context:
+          money, the live watch, the deployment rails. Full-width sections (the
+          workspace directory and the network band below) sit outside the split;
+          40px separates zones, 24px separates blocks inside a column. */}
+      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_312px] lg:gap-10">
+        <div className="flex min-w-0 flex-col gap-6">
+          {/* Records are personal: signed out, the column carries the sign-in
+              card instead of a peek at someone else's (or fixture) data. */}
+          {!signedIn && (
+            <div className="rounded-xl border border-edge bg-panel px-5 py-5 sm:px-6">
+              <p className="text-[13.5px] font-semibold text-ink">Your files live behind your wallet.</p>
+              <p className="mt-1.5 max-w-[54ch] text-[12.5px] leading-relaxed text-ink-soft">
+                Sign in once and this page fills with the investigations you opened, the answers that came back, and
+                anything waiting for your approval. Nothing is estimated or pre-filled.
+              </p>
+              <div className="mt-4">
+                <WalletSignIn />
+              </div>
+            </div>
+          )}
+
+          {signedIn &&
+            (work.ok && !workSourcesFailed ? (
+              <WorkSection rows={work.value} failed={false} breakdown={breakdown && breakdown.ok ? breakdown.value : null} />
+            ) : (
+              <WorkSection rows={[]} failed breakdown={null} />
+            ))}
+
+          {/* Actions before outcomes: the quick rows sit between the work list
+              and the outcomes list, so on every screen size the page reads
+              work → act → what came back. */}
+          {quickAccess.ok ? <QuickAccessSection actions={quickAccess.value} /> : <FailureNote what="quick access" />}
+
+          {signedIn &&
+            (recent.ok && !recentSourcesFailed ? (
+              <RecentSection rows={recent.value} failed={false} />
+            ) : (
+              <RecentSection rows={[]} failed />
+            ))}
+
+          {signedIn && nothingAtAll && (
+            <p className="text-[11.5px] leading-relaxed text-ink-faint">
+              No files or runs are on record for this wallet yet. When you open an investigation or run an ask, it shows
+              up here — and only what actually happened is ever shown.
+            </p>
+          )}
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-20 lg:self-start">
+          {/* The context rail, grouped money → live watch → config: spend, the
+              providers under watch, and the deployment rails — infrastructure
+              belongs at the end. */}
+          {signedIn && <SpendCard summary={spend && spend.ok ? spend.value : null} unreadable={tasks === null} />}
+          <ReliabilityCard fleet={fleet?.providers ?? null} />
+          {network.ok ? <NetworkSection items={network.value} /> : <FailureNote what="network status" />}
+        </aside>
+      </div>
+
+      {signedIn &&
+        (workspacePulses && workspacePulses.ok ? (
+          <WorkspaceSections pulses={workspacePulses.value} />
+        ) : (
+          <div className="mt-10">
+            <FailureNote what="workspace-section stores" />
+          </div>
+        ))}
+
+      {/* The network band closes the page: personal state first (snapshot, work,
+          outcomes, the domains that hold them), the platform behind every answer
+          last — one clearly marked section with the live counts and the honest
+          unavailable state when the node cannot be read. */}
       {directory && directory.ok ? (
         <NetworkBand data={directory.value} />
       ) : (
-        <div className="mt-8 rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5" aria-label="The Telegraph network">
+        <div className="mt-10 rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5" aria-label="The Telegraph network">
           <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
           <p role="status" className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
             The node&apos;s public catalog could not be read just now, so the miner, intent and validator counts are
@@ -703,70 +781,6 @@ export default async function OverviewPage() {
           </p>
         </div>
       )}
-
-      {/* Records are personal: signed out, the page carries no record sections
-          at all rather than a peek at someone else's (or fixture) data. */}
-      {!signedIn && (
-        <div className="mt-4 rounded-xl border border-edge bg-panel px-5 py-5 sm:px-6">
-          <p className="text-[13.5px] font-semibold text-ink">Your files live behind your wallet.</p>
-          <p className="mt-1.5 max-w-[54ch] text-[12.5px] leading-relaxed text-ink-soft">
-            Sign in once and this page fills with the investigations you opened, the answers that came back, and
-            anything waiting for your approval. Nothing is estimated or pre-filled.
-          </p>
-          <div className="mt-4">
-            <WalletSignIn />
-          </div>
-        </div>
-      )}
-
-      {signedIn &&
-        (workspacePulses && workspacePulses.ok ? (
-          <WorkspaceSections pulses={workspacePulses.value} />
-        ) : (
-          <div className="mt-8">
-            <FailureNote what="workspace-section stores" />
-          </div>
-        ))}
-
-      {/* Two-sided on desktop: actions left (work, quick access), record and
-          context right (spend, outcomes, network). Single column on small
-          screens keeps the same order. */}
-      <div className="mt-2 grid gap-8 lg:grid-cols-[minmax(0,1fr)_312px] lg:gap-10">
-        <div className="min-w-0">
-          {signedIn &&
-            (work.ok && !workSourcesFailed ? (
-              <WorkSection rows={work.value} failed={false} breakdown={breakdown && breakdown.ok ? breakdown.value : null} />
-            ) : (
-              <WorkSection rows={[]} failed breakdown={null} />
-            ))}
-
-          {/* Actions before outcomes: the quick tiles sit directly under the work
-              list, so the two things a user acts on are the first two screens. */}
-          {quickAccess.ok ? <QuickAccessSection actions={quickAccess.value} /> : <FailureNote what="quick access" />}
-
-          {signedIn && nothingAtAll && (
-            <p className="mt-3 text-[11.5px] leading-relaxed text-ink-faint">
-              No files or runs are on record for this wallet yet. When you open an investigation or run an ask, it shows
-              up here — and only what actually happened is ever shown.
-            </p>
-          )}
-        </div>
-
-        <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
-          {/* The context column, grouped money → outcomes → live watch → config:
-              spend, what just came back, the providers under watch, and the
-              deployment rails last — infrastructure belongs at the end. */}
-          {signedIn && <SpendCard summary={spend && spend.ok ? spend.value : null} unreadable={tasks === null} />}
-          {signedIn &&
-            (recent.ok && !recentSourcesFailed ? (
-              <RecentSection rows={recent.value} failed={false} />
-            ) : (
-              <RecentSection rows={[]} failed />
-            ))}
-          <ReliabilityCard fleet={fleet?.providers ?? null} />
-          {network.ok ? <NetworkSection items={network.value} /> : <FailureNote what="network status" />}
-        </aside>
-      </div>
     </div>
   );
 }
