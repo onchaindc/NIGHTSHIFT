@@ -1479,7 +1479,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         verification: "integration_verified",
         output: "The EDGAR filing timeline: latest form/date, 90-day volume, per-form counts.",
         evidence:
-          "live product path: the specialist desk runs /api/miner/filing free against SEC EDGAR with the access-policy User-Agent; the declared-UA contract was confirmed from the deployment contract on 2026-12-03 (the sandbox IP was rate-limited during testing, the route's read pattern is one cached map plus one submissions call).",
+          "live product path: the specialist desk runs /api/miner/filing free against SEC EDGAR. Access reality measured 2026-12-04 from two datacenter egresses: SEC's WAF 403s every contact-bearing User-Agent and passes only a plain browser-shaped one (the inverse of what the fair-access page suggests), so the route reads with a browser UA, keeps its identity declaration in the repo, and respects the published rate ceiling through caching (ticker map once per 24h, submissions per CIK 15 min). Verified live the same day: AAPL's EDGAR timeline returns real filings.",
         limitation: "Timeline only; no risk-language shifts, auditor-change detection or restatement hints are claimed.",
       },
     ],

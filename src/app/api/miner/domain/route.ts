@@ -170,6 +170,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           blocklist_hits: phishHosts ? ["OpenPhish"] : [],
           confidence: 0.85,
           reason: `"${domain}" is not registered in RDAP — it resolves to no registration record.`,
+          answer: `"${domain}" has no registration record in RDAP — an unregistered name${phishHosts ? " that ALSO appears on the OpenPhish feed" : ", not a blocked one"}.`,
           as_of: new Date().toISOString(),
           summary: `"${domain}" is not registered in RDAP${phishHosts ? " and appears on the OpenPhish feed" : ""}.`,
         }),
