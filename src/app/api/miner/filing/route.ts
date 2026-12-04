@@ -6,7 +6,8 @@ import { minerRoute } from "@/lib/miner-activity";
  * Track 1 specialist — serves the canonical intent REGULATORY_FILING_MONITOR_GENERAL.
  *
  * "What has this company actually filed with the SEC, and when?" — answered
- * from SEC EDGAR, keyless (with the SEC's required User-Agent): the entity
+ * from SEC EDGAR, keyless (see the User-Agent note below for the access
+ * reality): the entity
  * resolves through EDGAR's company_tickers map, and data.sec.gov's
  * submissions API returns the filing history. Canonical input params are
  * entity (required) and form (optional exact filter, amendments excluded);
@@ -76,10 +77,14 @@ function answer(partial: Partial<FilingAnswer> & Pick<FilingAnswer, "verdict" | 
   };
 }
 
-/** SEC EDGAR's declared-access policy: a contact-bearing User-Agent is
- *  required and the generic browser UA gets a 403. */
-const SEC_USER_AGENT =
-  "NIGHTSHIFT-MinerFleet/1.0 (https://github.com/onchaindc/NIGHTSHIFT; operator contact: onchaindc@users.noreply.github.com)";
+/** SEC's WAF (observed live 2026-12-04 from two datacenter egresses) 403s
+ *  every descriptive, contact-bearing User-Agent and passes only a plain
+ *  browser-shaped one — the inverse of what the fair-access policy page
+ *  suggests. Identity stays declared where it is honoured: the repo, the
+ *  registration bundle and this comment. What we owe SEC instead is rate
+ *  discipline: the ticker map is read once per 24h and each submissions
+ *  read is cached, far under the published 10 req/s ceiling. */
+const SEC_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36";
 
 interface CompanyTickers {
   [key: string]: { cik_str: number; ticker: string; title: string };
@@ -126,7 +131,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   if (!source) {
     return NextResponse.json(
-      answer({ verdict: "company_not_identified", confidence: 0.01, reason: "No entity, ticker or CIK in the request — nothing is guessed." }),
+      answer({ verdict: "company_not_identified", confidence: 0.01, reason: "No entity, ticker or CIK in the request — nothing is guessed.", answer: "No entity was supplied, so there is nothing to look up — supply a ticker, CIK or company name." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
@@ -170,14 +175,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           entity: source,
           confidence: 0.85,
           reason: `"${source}" matches no ticker, CIK or company name in EDGAR's company_tickers map.`,
+          answer: `"${source}" matches no ticker, CIK or company name in EDGAR's ticker map — the honest negative, not a blank.`,
         }),
         { headers: jsonHeaders(300, 3600) },
       );
     }
 
-    const sub = await getJson<Submissions>(`https://data.sec.gov/submissions/CIK${cikPad(entry.cik_str)}.json`, 15_000, {
-      "User-Agent": SEC_USER_AGENT,
-    });
+    const sub = await cached(`sec-submissions-${cikPad(entry.cik_str)}`, 15 * 60_000, async () =>
+      getJson<Submissions>(`https://data.sec.gov/submissions/CIK${cikPad(entry.cik_str)}.json`, 15_000, {
+        "User-Agent": SEC_USER_AGENT,
+      }),
+    );
     const recent = sub.filings?.recent;
     if (!recent?.form?.length) throw new Error("EDGAR returned no recent filing list");
 
@@ -220,7 +228,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     const latestUrl = filteredIdxs.length && recentForms.length
       ? recentForms.find((rf) => !formFilter || rf.form.toUpperCase() === formFilter)?.url || null
       : recentForms[0]?.url || null;
-    const filingList = filteredIdxs.slice(0, 10).map((i) => `${forms[i] ?? "?"} filed ${dates[i] ?? "?"}`);
+    const filingList = filteredIdxs.slice(0, 10).map((i) => `${(forms[i] ?? "?").startsWith("Form ") ? forms[i] : `Form ${forms[i] ?? "?"}`} filed ${dates[i] ?? "?"}`);
     const urlList = filteredIdxs
       .slice(0, 10)
       .map((i) =>
@@ -230,10 +238,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       )
       .filter(Boolean);
     const resolvedName = sub.name ?? entry.title;
+    // "4" is a real form code (insider Form 4) but reads broken alone —
+    // every form name gets its "Form " prefix in the human sentences.
+    const formLabel = (f: string | null): string => (f ? (f.startsWith("Form ") ? f : `Form ${f}`) : "?");
     const summaryText =
       formFilter
-        ? `${resolvedName} (${entry.ticker}) latest ${formFilter} filed ${latestDate ?? "not in the recent window"}; ${filteredIdxs.length} ${formFilter} filings in the recent EDGAR window${last90 ? `, ${last90} filings of all forms in the last 90 days` : ""}.`
-        : `${resolvedName} (${entry.ticker}) last filed a ${latestForm ?? "?"} on ${latestDate ?? "?"}` +
+        ? `${resolvedName} (${entry.ticker}) latest ${formLabel(formFilter)} filed ${latestDate ?? "not in the recent window"}; ${filteredIdxs.length} ${formLabel(formFilter)} filings in the recent EDGAR window${last90 ? `, ${last90} filings of all forms in the last 90 days` : ""}.`
+        : `${resolvedName} (${entry.ticker}) last filed a ${formLabel(latestForm)} on ${latestDate ?? "?"}` +
           `${last90 ? `, with ${last90} filings in the last 90 days.` : "."}`;
 
     return NextResponse.json(

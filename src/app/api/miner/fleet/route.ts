@@ -88,7 +88,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   if (!source) {
     return NextResponse.json(
-      answer({ verdict: "identifier_not_identified", confidence: 0.01, reason: "No aircraft identifier in the request — nothing is checked or guessed." }),
+      answer({ verdict: "identifier_not_identified", confidence: 0.01, reason: "No aircraft identifier in the request — nothing is checked or guessed.", answer: "No aircraft identifier was supplied, so there is nothing to observe — supply an ICAO hex or a callsign." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
@@ -97,7 +97,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const callsignMatch = source.toUpperCase().match(CALLSIGN_RE);
   if (!icaoMatch && !callsignMatch) {
     return NextResponse.json(
-      answer({ verdict: "identifier_not_identified", confidence: 0.01, reason: `No ICAO 24-bit hex or callsign could be recovered from "${source}".` }),
+      answer({ verdict: "identifier_not_identified", confidence: 0.01, reason: `No ICAO 24-bit hex or callsign could be recovered from "${source}".`, answer: `"${source}" reads as neither an ICAO 24-bit hex nor a callsign — supply one of those to check the network.` }),
       { headers: jsonHeaders(60, 600) },
     );
   }
@@ -125,6 +125,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           confidence: 0.6,
           reason:
             "The adsb.lol community network has no current position for this identifier. ADS-B reception depends on ground receiver coverage and the aircraft transmitting — absence from this network is not evidence the aircraft is not flying.",
+          answer: `${usedCallsign ?? usedIcao ?? "The identifier"} is not currently observed on the adsb.lol network — no live position exists right now, which is coverage, not proof the aircraft is grounded.`,
         }),
         { headers: jsonHeaders(60, 900) },
       );

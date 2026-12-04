@@ -281,11 +281,16 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
                 })()}
               </div>
 
-              {/* The miner's own answer sentence */}
-              {typeof result.data.answer === "string" && (
+              {/* The miner's own answer sentence — every verdict speaks:
+                  when a branch ships no answer string, the reason IS the
+                  miner's sentence, so it stands in the quote box rather
+                  than leaving an empty result card. */}
+              {(typeof result.data.answer === "string" || typeof result.data.reason === "string") && (
                 <div className="flex gap-2.5 rounded-2xl border border-edge bg-panel px-4 py-3.5">
                   <Quote size={14} aria-hidden className="mt-0.5 shrink-0 text-ink-faint" />
-                  <p className="text-[13px] leading-relaxed text-ink">{result.data.answer}</p>
+                  <p className="text-[13px] leading-relaxed text-ink">
+                    {typeof result.data.answer === "string" ? result.data.answer : String(result.data.reason ?? "")}
+                  </p>
                 </div>
               )}
 
