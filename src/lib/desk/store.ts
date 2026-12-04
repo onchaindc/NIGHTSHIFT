@@ -96,6 +96,9 @@ const REFERENCE_PREFIX: Record<DeskInvestigationType, string> = {
   asset_intelligence: "NS-AS",
   trade_supplier_intelligence: "NS-TR",
   listing_underwriter: "NS-LU",
+  stablecoin_treasury: "NS-TS",
+  crosschain_settlement: "NS-XC",
+  validator_incidents: "NS-VI",
 };
 
 export function newDeskReference(type: DeskInvestigationType): string {

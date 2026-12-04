@@ -44,12 +44,15 @@ afterEach(() => resetDeskCapabilityDeps());
 /* ------------------------------------------------------------------ */
 
 describe("desk workflow registry", () => {
-  it("defines the specialised workflows, including Listing Underwriter", () => {
+  it("defines the specialised workflows, including Listing Underwriter and the three network-desk extensions", () => {
     expect(DESK_TYPE_ORDER).toEqual([
       "counterparty_due_diligence",
       "asset_intelligence",
       "trade_supplier_intelligence",
       "listing_underwriter",
+      "stablecoin_treasury",
+      "crosschain_settlement",
+      "validator_incidents",
     ]);
     for (const type of DESK_TYPE_ORDER) {
       const w = DESK_WORKFLOWS[type];

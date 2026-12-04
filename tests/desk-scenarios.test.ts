@@ -1,5 +1,5 @@
 /**
- * Deal Desk — realistic investigation scenarios across all three workflows,
+ * Deal Desk — realistic investigation scenarios across the workflows,
  * driven through the real executors (fake rails) with per-intent payloads:
  *
  *  - counterparty, complete file, contradictory evidence: sanctions match on
@@ -9,7 +9,16 @@
  *  - asset, incomplete file: token askables answered, issuer never named,
  *    the issuer's stated supply contradicting the verified total supply;
  *  - trade, incomplete file: identity verified clean, the purchase order
- *    unverifiable, every document ask an honest named input gap.
+ *    unverifiable, every document ask an honest named input gap;
+ *  - stablecoin treasury (#51): verified holdings and venue quality, the
+ *    address screened clean against OFAC's SDN list, every unasked check and
+ *    provenance gap named;
+ *  - cross-chain settlement (#54): destination-chain arrival confirmed,
+ *    obligation verified, then a verbatim OFAC hit on the recipient address
+ *    holds the file;
+ *  - validator incidents (#47): the deployment's own beacon miner and uptime
+ *    probe answer live, the declared incident narrative never upgrades, and
+ *    the window stays a named gap.
  *
  * Pinned here: the executive assessment verdict rules, finding specificity,
  * cross-source discrepancy detection, and next actions traced to evidence.
@@ -20,6 +29,7 @@ import { describe, expect, it, afterEach } from "vitest";
 import { resetDeskCapabilityDeps, setDeskCapabilityDeps } from "@/lib/desk/execute";
 import { planDeskCapabilities, syncDeskInvestigation } from "@/lib/desk/orchestrate";
 import { parseCreateDeskBody } from "@/lib/desk/create";
+import { describeDeskWorkflow } from "@/lib/desk/workflows";
 import { saveTask } from "@/lib/engine/store";
 import type { TaskRecord } from "@/lib/engine/types";
 import type { CapabilityRunnerDeps } from "@/lib/minds/capability-runner";
@@ -389,6 +399,171 @@ describe("trade & supplier intelligence — incomplete file, PO unverifiable", (
 
     // The report's next steps point at the missing inputs, not invented asks.
     expect(report.assessment.nextActions.some((a) => a.title.includes("Invoice vs ledger"))).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Stablecoin treasury (#51): clean file, address screen, named gaps   */
+/* ------------------------------------------------------------------ */
+
+describe("stablecoin treasury — verified holdings, clean screens, gaps named", () => {
+  const SUBJECT = {
+    treasuryName: "Operations treasury A",
+    chain: "base",
+    walletAddress: "0xdead000000000000000000000000000000000001",
+    tokenSymbol: "USDC",
+    issuerEntity: "Circle Internet Group, Inc.",
+    issuerJurisdiction: "US",
+    marketSubject: "Uniswap USDC/ETH",
+  };
+  const PAYLOADS: PayloadSpec[] = [
+    { intent: "WALLET_BALANCE_CHECK_GENERAL", response: { address: SUBJECT.walletAddress, chain: "base", balance: "4250000.0000", token_symbol: "USDC", as_of: "2026-12-03T00:00:00Z" } },
+    { intent: "WALLET_SANCTIONS_CHECK", response: { ofac_listed: false, list_checked_at: "2026-12-03T00:00:00Z", list_entries_scanned: 19631 } },
+    { intent: "CRYPTO_PRICE_USD", response: { price_usd: 1.0001 } },
+    { intent: "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", response: { total_supply: 60125043167 } },
+    { intent: "TOKEN_HOLDER_COUNT_GENERAL", response: { holders_count: 5832100, token_symbol: "USDC", chain: "ethereum", top10_share_pct: 23.4 } },
+    { intent: "LIQUIDITY_DEPTH_VERIFY_GENERAL", response: { pool: "Uniswap USDC/ETH", chain: "ethereum", liquidity_usd: 142000000 } },
+    { intent: "WASH_TRADING_DETECTION_GENERAL", response: { subject: "Uniswap USDC/ETH", verdict: "clean", wash_volume_pct: 0.4 } },
+    { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", response: { legal_name: "Circle Internet Group, Inc.", registration_id: "DE 4711", active: true, jurisdiction: "US", registered_address: "1 Harbor Point, Wilmington, DE", incorporated: "2015" } },
+    { intent: "REGULATORY_FILING_MONITOR_GENERAL", response: { filing_count: 2, filings: "FY2025 audited accounts; Form ADV amendment", urls: "https://example.com/f1; https://example.com/f2" } },
+    { intent: "SANCTIONS_SCREENING_MATCH_GENERAL", response: { name: "Circle Internet Group, Inc.", matched: false, matches: "0", lists: "", match_score: 0 } },
+    { intent: "B2B_IDENTITY_ENRICHMENT_GENERAL", response: { company: "Circle Internet Group, Inc.", domain: "circle.com", employee_count: 940, industry: "Financial services", headquarters: "New York, NY, US" } },
+  ];
+
+  it("reads the treasury clean at list, screens the address, and names every unasked check", async () => {
+    const { inv, report } = await runPaidScenario("stablecoin_treasury", SUBJECT, PAYLOADS);
+
+    // No adverse signal anywhere → the file proceeds on the record.
+    expect(report.assessment.verdict).toBe("proceed_on_record");
+
+    // Specific verified facts, not capability labels.
+    expect(report.findings.some((f) => f.title.includes("balance 4250000.0000 USDC"))).toBe(true);
+    expect(report.findings.some((f) => f.title.startsWith("Verified total supply: 60125043167"))).toBe(true);
+    expect(report.findings.some((f) => f.title.includes("Verified USD price: $1.0001"))).toBe(true);
+    expect(report.findings.some((f) => f.title.includes("Pool depth: $142000000"))).toBe(true);
+    expect(report.findings.some((f) => f.title.startsWith("Registry record: Circle Internet Group, Inc. (US) — active"))).toBe(true);
+
+    // The address screen ran clean and is counted as a negative check.
+    expect(report.findings.some((f) => /OFAC SDN screen of .*: not listed/.test(f.title))).toBe(true);
+    expect(report.assessment.basis.join(" ")).toContain("unlisted on OFAC's SDN list");
+
+    // The never-supplied inputs are named on the ledger, not inferred.
+    expect(inv.evidence.some((e) => e.id === "input-gap:ownershipgraph:sanctions_check")).toBe(true);
+    expect(inv.evidence.some((e) => e.id === "input-gap:chainforensics:tx_lookup")).toBe(true);
+    expect(report.assessment.nextActions.some((a) => a.title.includes('to ask "Related-party sanctions check"'))).toBe(true);
+
+    // Fund-flow tracing and clustering stay named gaps — holdings provenance
+    // is never claimed. The attestation honesty is pinned on the workflow.
+    expect(inv.unsupported.map((g) => g.capabilityKey)).toEqual(
+      expect.arrayContaining(["chainforensics:fund_flow_tracing", "chainforensics:clustering_labels"]),
+    );
+    expect(describeDeskWorkflow("stablecoin_treasury").honestyNotes.some((n) => n.includes("Reserve attestations"))).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Cross-chain settlement (#54): clean obligation, OFAC hit on the     */
+/* recipient address                                                   */
+/* ------------------------------------------------------------------ */
+
+describe("cross-chain settlement — destination confirmed, OFAC hit holds the file", () => {
+  const SUBJECT = {
+    counterpartyName: "Northwind Trading GmbH",
+    jurisdiction: "DE",
+    obligationRef: "PO-2026-0777",
+    invoiceRef: "INV-2026-0777",
+    ledgerRef: "INV-2026-0777 12000 USD",
+    declaredAmount: "12000 USDC",
+    tokenSymbol: "USDC",
+    originChain: "ethereum",
+    destinationChain: "base",
+    settlementTxHash: "0xabc0000000000000000000000000000000000000000000000000000000000abc",
+    recipientAddress: "0xdead000000000000000000000000000000000002",
+  };
+  const PAYLOADS: PayloadSpec[] = [
+    { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", response: { legal_name: "Northwind Trading GmbH", registration_id: "HRB 214815", active: true, jurisdiction: "DE", registered_address: "Industriestrasse 1, Hamburg", incorporated: "2011" } },
+    { intent: "B2B_IDENTITY_ENRICHMENT_GENERAL", response: { company: "Northwind Trading GmbH", domain: "northwind.example", employee_count: 42, industry: "Wholesale", headquarters: "Hamburg, DE" } },
+    { intent: "SANCTIONS_SCREENING_MATCH_GENERAL", response: { name: "Northwind Trading GmbH", matched: false, matches: "0", lists: "", match_score: 0 } },
+    { intent: "PURCHASE_ORDER_VERIFY_GENERAL", response: { po_number: "PO-2026-0777", verified: true, vendor: "Northwind Trading GmbH", amount: "12000 USD", status: "open" } },
+    { intent: "INVOICE_LEDGER_RECONCILE_GENERAL", response: { invoice: "INV-2026-0777", reconciled: true } },
+    { intent: "ONCHAIN_TX_LOOKUP_GENERAL", response: { tx_hash: SUBJECT.settlementTxHash, chain: "base", status: "confirmed", block_number: 23045671, value_eth: 0 } },
+    { intent: "TRANSACTION_RISK_GENERAL", response: { risk_level: "low", risk_score: 4 } },
+    { intent: "WALLET_BALANCE_CHECK_GENERAL", response: { address: SUBJECT.recipientAddress, chain: "base", balance: "12000.0000", token_symbol: "USDC", as_of: "2026-12-03T00:00:00Z" } },
+    { intent: "WALLET_SANCTIONS_CHECK", response: { ofac_listed: true, list_checked_at: "2026-12-03T00:00:00Z", list_entries_scanned: 19631 } },
+    { intent: "CRYPTO_PRICE_USD", response: { price_usd: 1.0 } },
+  ];
+
+  it("confirms arrival on the destination chain and holds the file on the verbatim address hit", async () => {
+    const { inv, report } = await runPaidScenario("crosschain_settlement", SUBJECT, PAYLOADS);
+
+    // A verbatim OFAC SDN hit on the recipient address is a hard stop.
+    expect(report.assessment.verdict).toBe("hold_pending_review");
+    const critical = report.findings.find((f) => f.severity === "critical");
+    expect(critical?.title).toBe("OFAC SDN address match");
+    expect(report.assessment.nextActions[0]?.title).toContain("compliance review");
+    expect(report.assessment.summary).toContain("Decisive adverse signal");
+
+    // The obligation side verified clean and stays on the record.
+    expect(report.findings.some((f) => /Purchase order PO-2026-0777: verified/.test(f.title))).toBe(true);
+    expect(report.findings.some((f) => f.title.includes("Invoice reconciliation: reconciled"))).toBe(true);
+    expect(report.findings.some((f) => /Transaction 0xabc000000000…: confirmed/.test(f.title))).toBe(true);
+    expect(report.findings.some((f) => f.title.includes("balance 12000.0000 USDC"))).toBe(true);
+    expect(report.assessment.basis.join(" ")).toContain("The purchase order verified against its source system");
+
+    // The declared amount never upgrades: it is compared, not substituted.
+    expect(inv.evidence.some((e) => e.id === "declared:declaredAmount" && e.provenance === "unverified")).toBe(true);
+    expect(report.limitations.some((l) => l.includes("declared input(s) come from the guided form"))).toBe(true);
+    expect(report.outstandingQuestions.some((q) => q.includes("Fund-flow tracing"))).toBe(true);
+    expect(inv.unsupported.map((g) => g.capabilityKey)).toContain("chainforensics:fund_flow_tracing");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Validator incidents (#47): this deployment's own miners, the        */
+/* incident window stays declared                                      */
+/* ------------------------------------------------------------------ */
+
+describe("validator incidents — live chain state and uptime probe, declared window", () => {
+  const SUBJECT = {
+    validatorId: "12345",
+    incidentSummary: "Missed attestations reported between 08:00 and 09:30 UTC; operator suspects a hosting fault.",
+    incidentDate: "2026-12-01",
+    endpointHost: "validator.example.org",
+    siteLocation: "Helsinki",
+  };
+  const PAYLOADS: PayloadSpec[] = [
+    { intent: "VALIDATOR_PERFORMANCE_VERIFY_GENERAL", response: { verdict: "ok", validator_index: 12345, status: "active_ongoing", balance_eth: 32.05, effective_balance_eth: 32, activation_epoch: 70000, active_since_days: 2140, exited: false, slashed: false, retrieved_at: "2026-12-03T00:00:00Z" } },
+    { intent: "SERVER_UPTIME_MONITOR", response: { verdict: "ok", host: "validator.example.org", url_checked: "https://validator.example.org", http_status: 200, latency_ms: 214, dns_ms: 18, tls_ms: 41, uptime_status: "up", cert_valid: true, cert_days_remaining: 42 } },
+    { intent: "EVENT_HAZARD_VERIFY", response: { quake_count: 0, max_quake_magnitude: null, precipitation_mm: 4.2, max_wind_gust_kmh: 31, eonet_events_nearby: 0, sources_read: 3 } },
+    { intent: "WEATHER_CHECK_TEMPERATURE", response: { location: "Helsinki", temperature_c: -2.5 } },
+    { intent: "WEATHER_FORECAST_VERIFY_GENERAL", response: { date: "2026-12-01", location: "Helsinki", temp_max_c: -1.2, temp_min_c: -6.8, precipitation_mm: 4.2, condition: "light snow" } },
+    { intent: "STORM_ALERT_GENERAL", response: { location: "Helsinki", risk_level: "low", risk_score: 8, peak_gust_kmh: 34, window_hours: 48 } },
+  ];
+
+  it("reads the validator live, probes the endpoint, and never reconstructs the window", async () => {
+    const { inv, report } = await runPaidScenario("validator_incidents", SUBJECT, PAYLOADS);
+
+    // Everything verified is clean → proceed on the record.
+    expect(report.assessment.verdict).toBe("proceed_on_record");
+
+    // The deployment's own miner answered with the chain-derived state.
+    expect(report.findings.some((f) => f.title.startsWith("Validator 12345: active_ongoing, balance 32.05 ETH, not slashed"))).toBe(true);
+    expect(report.findings.some((f) => f.title.startsWith("Uptime probe of validator.example.org: up (HTTP 200, 214 ms), cert 42 d remaining"))).toBe(true);
+
+    // Environment reads are specific, not generic capability labels.
+    expect(report.findings.some((f) => f.title.includes("Weather on 2026-12-01 at Helsinki"))).toBe(true);
+    expect(report.findings.some((f) => f.title.includes("Temperature at the site: -2.5 °C"))).toBe(true);
+
+    // The incident narrative stays a declared input, never upgraded.
+    expect(inv.evidence.some((e) => e.id === "declared:incidentSummary" && e.provenance === "unverified")).toBe(true);
+    expect(report.assessment.basis.join(" ")).toContain("declared input(s) come from the guided form");
+
+    // The honesty the workflow promises is on the workflow itself, and the
+    // declared narrative never becomes a report fact.
+    expect(describeDeskWorkflow("validator_incidents").honestyNotes.some((n) => n.includes("describe the state NOW"))).toBe(true);
+    expect(inv.unsupported.map((g) => g.capabilityKey)).toEqual(
+      expect.arrayContaining(["energywatch:outages", "energywatch:facility_telemetry", "bitcoin-mining-intelligence:fleet_uptime"]),
+    );
   });
 });
 
