@@ -9,6 +9,7 @@ import {
   type LiveChallengeOffer,
 } from "@/lib/explorer/network";
 import { NetworkBadge } from "@/components/explorer/network-badge";
+import { EcosystemLogos } from "@/components/explorer/ecosystem-logos";
 
 export const metadata = { title: "Overview" };
 export const dynamic = "force-dynamic";
@@ -259,10 +260,14 @@ export default async function OverviewPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link href="/overview" className="btn-primary !min-h-11 !px-5">
-                Open the network
+                Explore
                 <ArrowRight size={14} aria-hidden />
               </Link>
             </div>
+
+            {/* The ecosystem band: the networks, protocols and providers this
+                deployment rides on, in one horizontal strip beside the CTA. */}
+            <EcosystemLogos />
 
             <ul className="mt-9 flex flex-wrap gap-x-7 gap-y-3">
               {[
