@@ -174,7 +174,7 @@ export const SPECIALISTS: SpecialistSpec[] = [
     ],
     scoredFields: ["latest_form", "latest_filing_date", "cik"],
     boundary:
-      "The filing timeline only. Risk-language shifts, auditor changes and restatement hints need document parsing and judgment — named as future dimensions, not claimed.",
+      "The filing timeline only. Risk-language shifts, auditor changes and restatement hints need document parsing and judgment — named as future dimensions, not claimed. Egress reality: SEC's EDGAR blocks cloud-provider IP ranges outright, so on this deployment the read answers upstream_blocked naming the block (the read path itself was verified against real EDGAR filings from a non-datacenter network); the desk never substitutes a guessed timeline.",
   },
   {
     key: "recall",
