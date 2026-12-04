@@ -40,7 +40,7 @@ npm install && npm run dev     # http://localhost:3000
 
 ## What it does
 
-NIGHTSHIFT currently brings four investigation workflows together in the Deal Desk:
+NIGHTSHIFT currently brings seven investigation workflows together in the Deal Desk:
 
 | Workflow | Purpose |
 | --- | --- |
@@ -48,6 +48,9 @@ NIGHTSHIFT currently brings four investigation workflows together in the Deal De
 | Listing Underwriting | Assemble and assess intelligence relevant to a digital-asset listing decision. |
 | Asset Intelligence | Investigate digital-asset, mining, and energy-related assets. |
 | Trade & Supplier Intelligence | Examine suppliers, trade records, documents, and logistics-related information. |
+| Stablecoin Treasury | Verify what a stablecoin-heavy treasury holds: on-chain balances, the token's verified supply and venue depth, OFAC screening of the treasury address, and the issuer's registry record. |
+| Cross-chain Settlement | Confirm whether an obligation actually settled: the destination-chain transaction and recipient balance, the invoice and purchase-order records, and sanctions screening of the recipient address. |
+| Validator Incidents | Verify a validator incident from live reads outward: the validator's beacon-chain state and the service endpoint's uptime probe (both served by this deployment's own miners), site environment, and operator exposure. |
 
 The workspace also includes the network Explorer, Terminal, Buyer Desk purchasing, Service Assurance reviews, Minds integrations, activity records, developer information, Tencent-powered enterprise intelligence workflows, Virtuals Agent Commerce capabilities, and native OpenClaw/Hermes access through Telegraph MCP.
 

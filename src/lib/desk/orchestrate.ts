@@ -563,6 +563,15 @@ const NOTABLE: Array<{
       "A sanctions list matched a name in this file at the provider. Treat the file as blocked pending human review; a name screen is probabilistic and is not a legal determination, and for a controller or vessel the match is name-based only.",
   },
   {
+    // An ADDRESS screen hit (wallet-trace:ofac_sdn_match): the fact is
+    // ofac_listed, not matched. A verbatim OFAC SDN hit on a treasury or
+    // settlement address is the same hard stop as a name match.
+    match: (capability, facts) => (/ofac/.test(capability) && facts.ofac_listed === true ? "critical" : null),
+    title: () => "OFAC SDN address match",
+    significance:
+      "The address appears verbatim on OFAC's SDN list at the checked snapshot. Treat the file as blocked pending human compliance review; the screen is one list, verbatim, at one moment — it is not a clearance.",
+  },
+  {
     match: (capability, facts) => (/registry/.test(capability) && facts.active === false ? "material" : null),
     title: () => "Registry record is not active",
     significance:
@@ -603,6 +612,14 @@ const NOTABLE: Array<{
     title: (facts) => `Wash-trading signals reported (${String(facts.verdict)})`,
     significance:
       "The provider's heuristic reports wash-trading patterns. It is not proof of intent; read the signals with the evidence.",
+  },
+  {
+    // The uptime probe answered "down" for a host in this file. One probe is
+    // one moment in time — material, not a root-cause finding.
+    match: (capability, facts) => (/server_uptime/.test(capability) && facts.uptime_status === "down" ? "material" : null),
+    title: (facts) => `Service endpoint is DOWN at probe time${typeof facts.host === "string" && facts.host ? ` (${facts.host})` : ""}`,
+    significance:
+      "The live probe could not reach the host — DNS, TLS or HTTP failed at the moment of the ask. One probe is one moment, not an SLA record; re-probe and read the root-cause hint with the evidence before concluding anything about the incident window.",
   },
   {
     match: (capability, facts) => (/adverse_media/.test(capability) && typeof facts.result_count === "number" && facts.result_count > 0 ? "minor" : null),
@@ -712,6 +729,9 @@ function factTitle(e: DeskEvidence): string {
   if (/name_screening|sanctions_check|operator_sanctions|vessel_screening/.test(e.capability) && typeof f.matched === "boolean") {
     return `Sanctions screen: ${f.matched ? "match reported" : "no match"} for ${v("name") || v("subject") || "the screened name"}${v("match_score") ? ` (score ${v("match_score")})` : ""}`;
   }
+  if (/ofac/.test(e.capability) && has("ofac_listed")) {
+    return `OFAC SDN screen of ${v("address") || "the supplied address"}: ${f.ofac_listed === true ? "LISTED" : "not listed"}${v("list_checked_at") ? ` (list checked ${v("list_checked_at")})` : ""}`;
+  }
   if (/filings|regulatory_filings/.test(e.capability) && has("filing_count")) {
     return `${v("filing_count")} filing(s) disclosed by the named entity in the period`;
   }
@@ -792,6 +812,12 @@ function factTitle(e: DeskEvidence): string {
   }
   if (/weather_history/.test(e.capability) && has("date", "temp_max_c")) {
     return `Weather on ${v("date") || "the date"} at ${v("location") || ""}: ${v("temp_max_c") || "?"}/${v("temp_min_c") || "?"} °C, ${v("precipitation_mm") || "?"} mm, ${v("condition") || "?"}`;
+  }
+  if (/validator_performance/.test(e.capability) && has("status")) {
+    return `Validator ${v("validator_index") || v("validator") || "?"}: ${v("status")}, balance ${v("balance_eth") || "?"} ETH${f.slashed === true ? ", SLASHED" : f.slashed === false ? ", not slashed" : ""}${f.exited === true ? ", exited" : ""}`;
+  }
+  if (/server_uptime/.test(e.capability) && has("uptime_status", "host")) {
+    return `Uptime probe of ${v("host") || ""}: ${v("uptime_status") || v("verdict") || "?"}${v("http_status") ? ` (HTTP ${v("http_status")}` : ""}${v("http_status") && v("latency_ms") ? `, ${v("latency_ms")} ms` : v("latency_ms") ? ` (${v("latency_ms")} ms` : ""}${v("http_status") || v("latency_ms") ? ")" : ""}${v("cert_days_remaining") ? `, cert ${v("cert_days_remaining")} d remaining` : ""}`;
   }
   return `Verified: ${e.label}`;
 }
@@ -1123,6 +1149,10 @@ function cleanCheckLines(inv: DeskInvestigation): string[] {
   if (screens.length > 0) {
     lines.push(`Sanctions screens returned no match (${screens.length} screen(s) verified${screens.length > 1 ? ", including the named controller" : ""}).`);
   }
+  const ofacScreens = inv.evidence.filter((e) => e.provenance === "verified" && /ofac/.test(e.capability) && e.facts.ofac_listed === false);
+  if (ofacScreens.length > 0) {
+    lines.push(`The supplied address(es) came back unlisted on OFAC's SDN list (${ofacScreens.length} verbatim screen(s) verified).`);
+  }
   const registries = inv.evidence.filter((e) => e.provenance === "verified" && /registry/.test(e.capability) && e.facts.active === true);
   if (registries.length > 0) {
     lines.push(`The registry record(s) show the entity active (${registries.length} record(s) verified).`);
@@ -1230,7 +1260,13 @@ function buildAssessment(
   // Next actions: most decisive first, each traced to its evidence or gap.
   const nextActions: DeskNextAction[] = [];
   for (const f of criticals.slice(0, 3)) {
-    if (/sanctions|vessel_screening/i.test(f.title)) {
+    if (/OFAC SDN address match/i.test(f.title)) {
+      nextActions.push({
+        title: "Freeze the file and route the address match to human compliance review before any payment moves",
+        detail: "The address appears verbatim on OFAC's SDN list at the checked snapshot. The reviewer must confirm the match against the underlying list entry; the desk cannot clear it for you, and a verbatim address hit is not probabilistic the way a name screen is.",
+        basis: f.evidenceIds,
+      });
+    } else if (/sanctions|vessel_screening/i.test(f.title)) {
       nextActions.push({
         title: "Route the sanctions match to human compliance review before any payment or commitment",
         detail: "The screen matched a name in this file at the provider. The match is probabilistic and name-based — the reviewer must confirm or clear it against the underlying list entry; the desk cannot do that for you.",

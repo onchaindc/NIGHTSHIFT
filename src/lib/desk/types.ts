@@ -8,6 +8,12 @@
  *   trade_supplier_intelligence  — supplier, trade documents and logistics
  *   listing_underwriter          — marketplace listing underwriting
  *
+ * ...extended by three more workflows on the same engine:
+ *
+ *   stablecoin_treasury          — treasury holdings, venue quality, sanctions
+ *   crosschain_settlement        — an obligation settled across chains
+ *   validator_incidents          — a validator incident, from chain state out
+ *
  * The record model is transport-free like the settlement-assurance model it
  * sits beside: the API routes, the workspace and a future channel (a
  * Telegraph tool call, a Minds delivery) share one type. The settlement
@@ -38,7 +44,10 @@ export type DeskInvestigationType =
   | "counterparty_due_diligence"
   | "asset_intelligence"
   | "trade_supplier_intelligence"
-  | "listing_underwriter";
+  | "listing_underwriter"
+  | "stablecoin_treasury"
+  | "crosschain_settlement"
+  | "validator_incidents";
 
 /** The provenance classes every claim must declare. */
 export type ProvenanceClass = "verified" | "verification_failed" | "unverified" | "missing" | "analysis";
@@ -264,6 +273,9 @@ export const DESK_TYPE_LABEL: Record<DeskInvestigationType, string> = {
   asset_intelligence: "Asset Intelligence",
   trade_supplier_intelligence: "Trade & Supplier Intelligence",
   listing_underwriter: "Listing Underwriter",
+  stablecoin_treasury: "Stablecoin Treasury",
+  crosschain_settlement: "Cross-chain Settlement",
+  validator_incidents: "Validator Incidents",
 };
 
 export const DESK_VERDICT_LABEL: Record<DeskVerdict, string> = {

@@ -1321,11 +1321,852 @@ const LISTING_UNDERWRITER_WORKFLOW: DeskWorkflowDef = {
   },
 };
 
+/* ------------------------------------------------------------------ */
+/* Stablecoin Treasury — treasury holdings and counterparty exposure   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Work item #51: what a stablecoin-heavy treasury holds, where the venue
+ * risk sits, and who is exposed — composed entirely from existing verified
+ * and probe-verified matrix routes; no new intent is introduced.
+ */
+const STABLECOIN_TREASURY_WORKFLOW: DeskWorkflowDef = {
+  type: "stablecoin_treasury",
+  name: "Stablecoin Treasury",
+  kicker: "Deal Desk · Treasury",
+  summary:
+    "What a stablecoin-heavy treasury holds and who it can trust: on-chain balances and account metrics at pinned blocks, the token's verified supply, price, holder count and pool depth, venue-quality signals, sanctions screening of the addresses and named people involved, and the issuer's registry record.",
+  scope: "One treasury's stablecoin holdings and its counterparties, on the stated chain.",
+  subjectNoun: "treasury",
+  fields: [
+    {
+      name: "treasuryName",
+      label: "Treasury label",
+      kind: "text",
+      required: true,
+      question: "How do you refer to this treasury?",
+      placeholder: "e.g. Operations treasury A",
+      help: "Your label for the file; recorded verbatim as a declared input.",
+    },
+    {
+      name: "chain",
+      label: "Chain",
+      kind: "text",
+      required: true,
+      placeholder: "e.g. base, ethereum",
+      help: "Default base for balance and metric reads.",
+    },
+    {
+      name: "walletAddress",
+      label: "Treasury address (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Wallet balance", "On-chain account metric", "OFAC SDN match"],
+      help: "The primary treasury address. It unlocks the balance and account-metric reads and is screened verbatim against OFAC's SDN list. Additional addresses stay declared inputs — each would need its own ask.",
+    },
+    {
+      name: "txHash",
+      label: "Transaction hash (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Transaction lookup", "Transaction risk"],
+      help: "A treasury movement worth recording — its receipt and risk signals.",
+    },
+    {
+      name: "blockNumber",
+      label: "Block number (optional)",
+      kind: "number",
+      required: false,
+      unlocks: ["On-chain account metric"],
+      help: "Pins the account metric to a block.",
+    },
+    {
+      name: "tokenSymbol",
+      label: "Token symbol",
+      kind: "text",
+      required: true,
+      placeholder: "e.g. USDC",
+      question: "Which stablecoin dominates the holdings?",
+      help: "Unlocks the verified price, total supply, holder count and pool depth for the token on the stated chain.",
+    },
+    {
+      name: "issuerEntity",
+      label: "Issuer legal name (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Issuer registry record", "Issuer regulatory filings", "Issuer sanctions screening", "Issuer firmographic enrichment"],
+      help: "The legal entity that issues or promotes the token.",
+    },
+    {
+      name: "issuerJurisdiction",
+      label: "Issuer jurisdiction (optional)",
+      kind: "text",
+      required: false,
+      placeholder: "e.g. US, SG",
+      help: "ISO 3166 alpha-2; the registry schema requires it.",
+    },
+    {
+      name: "marketSubject",
+      label: "Venue or pool (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Wash trading"],
+      help: "e.g. Uniswap USDC/ETH — the wash-trading route answers for a named market.",
+    },
+    {
+      name: "controllerName",
+      label: "Named signatory or controller (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Controller sanctions screening"],
+      help: "Screens the name you supply. It does not establish that the person controls the treasury.",
+    },
+    {
+      name: "spendLimitUsdCents",
+      label: "Spend ceiling (USD cents)",
+      kind: "number",
+      required: false,
+      placeholder: "10",
+      help: "Maximum the paid run may draw, in cents. Default 10 ($0.10).",
+    },
+  ],
+  capabilities: [
+    {
+      mind: "chainforensics",
+      dimension: "wallet_balance",
+      params: (s) => {
+        const address = req(s.walletAddress);
+        return address ? { address, chain: req(s.chain) ?? "base" } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "onchain_metric",
+      params: (s) => {
+        const address = req(s.walletAddress);
+        const block = req(s.blockNumber);
+        return address && block && Number.isFinite(Number(block)) ? { address, block: Number(block), chain: req(s.chain) ?? "ethereum" } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "tx_lookup",
+      params: (s) => {
+        const tx = req(s.txHash);
+        return tx ? { tx_hash: tx, chain: req(s.chain) ?? "base" } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "tx_risk",
+      params: (s) => {
+        const tx = req(s.txHash);
+        return tx ? { transaction: tx } : null;
+      },
+    },
+    {
+      // The treasury address, verbatim against OFAC's SDN list — the one
+      // sanctions check on this workflow that screens an ADDRESS, not a name.
+      mind: "wallet-trace",
+      dimension: "ofac_sdn_match",
+      params: (s) => {
+        const address = req(s.walletAddress);
+        return address ? { address } : null;
+      },
+    },
+    {
+      mind: "index-reconstitution-desk",
+      dimension: "price",
+      params: (s) => {
+        const symbol = req(s.tokenSymbol);
+        return symbol ? { symbol } : null;
+      },
+    },
+    {
+      mind: "index-reconstitution-desk",
+      dimension: "supply",
+      params: (s) => {
+        const token = req(s.tokenSymbol);
+        return token ? { token } : null;
+      },
+    },
+    {
+      mind: "index-reconstitution-desk",
+      dimension: "holders",
+      params: (s) => {
+        const token = req(s.tokenSymbol);
+        return token ? { token, chain: req(s.chain) ?? "ethereum" } : null;
+      },
+    },
+    {
+      mind: "index-reconstitution-desk",
+      dimension: "liquidity",
+      params: (s) => {
+        const pool = req(s.marketSubject);
+        return pool ? { pool, chain: req(s.chain) ?? "ethereum" } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "holder_concentration",
+      params: (s) => {
+        const token = req(s.tokenSymbol);
+        return token ? { token, chain: req(s.chain) ?? "ethereum" } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "wash_trading",
+      params: (s) => {
+        const subject = req(s.marketSubject);
+        return subject ? { subject } : null;
+      },
+    },
+    {
+      mind: "index-reconstitution-desk",
+      dimension: "registry",
+      params: (s) => {
+        const issuer = req(s.issuerEntity);
+        const jurisdiction = req(s.issuerJurisdiction);
+        return issuer && jurisdiction ? { company: issuer, jurisdiction } : null;
+      },
+    },
+    {
+      mind: "index-reconstitution-desk",
+      dimension: "filings",
+      params: (s) => {
+        const issuer = req(s.issuerEntity);
+        return issuer ? { entity: issuer, period: PERIOD } : null;
+      },
+    },
+    {
+      mind: "sanctionsdesk",
+      dimension: "name_screening",
+      params: (s) => {
+        const name = req(s.issuerEntity);
+        return name ? { name } : null;
+      },
+    },
+    {
+      mind: "ownershipgraph",
+      dimension: "b2b_enrichment",
+      params: (s) => {
+        const issuer = req(s.issuerEntity);
+        return issuer ? { company: issuer } : null;
+      },
+    },
+    {
+      mind: "ownershipgraph",
+      dimension: "sanctions_check",
+      params: (s) => {
+        const name = req(s.controllerName);
+        return name ? { name } : null;
+      },
+    },
+  ],
+  gapRefs: [
+    { mind: "chainforensics", dimension: "fund_flow_tracing" },
+    { mind: "chainforensics", dimension: "clustering_labels" },
+    { mind: "ownershipgraph", dimension: "beneficial_ownership" },
+    { mind: "counterparty-intelligence", dimension: "group_structure" },
+  ],
+  sections: [
+    {
+      id: "onchain_holdings",
+      title: "On-chain holdings",
+      description: "Balance and account metrics for the primary treasury address, pinned to chain and block.",
+      capabilities: ["chainforensics:wallet_balance", "chainforensics:onchain_metric"],
+    },
+    {
+      id: "treasury_movements",
+      title: "Treasury movements",
+      description: "The supplied transaction's record and its risk signals, as the sources report them.",
+      capabilities: ["chainforensics:tx_lookup", "chainforensics:tx_risk"],
+    },
+    {
+      id: "token_record",
+      title: "Token record",
+      description: "Verified supply, USD price, holder count, pool depth and the provider-reported holder concentration.",
+      capabilities: [
+        "index-reconstitution-desk:price",
+        "index-reconstitution-desk:supply",
+        "index-reconstitution-desk:holders",
+        "index-reconstitution-desk:liquidity",
+        "chainforensics:holder_concentration",
+      ],
+    },
+    {
+      id: "venue_quality",
+      title: "Venue quality",
+      description: "Wash-trading signals for the named market.",
+      capabilities: ["chainforensics:wash_trading"],
+    },
+    {
+      id: "sanctions_exposure",
+      title: "Sanctions exposure",
+      description: "The treasury address verbatim against OFAC's SDN list, plus issuer and named-controller screening.",
+      capabilities: ["wallet-trace:ofac_sdn_match", "sanctionsdesk:name_screening", "ownershipgraph:sanctions_check"],
+    },
+    {
+      id: "issuer_record",
+      title: "Issuer record",
+      description: "The issuer's registry record, regulatory filings and firmographic context.",
+      capabilities: ["index-reconstitution-desk:registry", "index-reconstitution-desk:filings", "ownershipgraph:b2b_enrichment"],
+    },
+  ],
+  honestyNotes: [
+    "Reserve attestations, audit reports and redemption terms are not askable on the network; issuer disclosures are covered only by the registry record and filings of the entity you name.",
+    "Fund-flow tracing and address clustering are unsupported — where the balance came from stays unverified, and a balance proves presence, not ownership.",
+    "The USD price is point-in-time, not an execution quote; portfolio yield and performance are not askable.",
+    "The OFAC screen is one list, verbatim address match, at one snapshot moment; it is not a clearance.",
+    "Holder concentration is a provider signal, not an attribution of owners.",
+  ],
+  samples: {
+    treasuryName: "Operations treasury A",
+    chain: "base",
+    walletAddress: "0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001",
+    txHash: "0x45bc185bc34ed246f341a09812bb3c95b2a4d0e78699b585820fca9c323d9aed",
+    blockNumber: "23000000",
+    tokenSymbol: "USDC",
+    issuerEntity: "Circle Internet Group, Inc.",
+    issuerJurisdiction: "US",
+    marketSubject: "Uniswap USDC/ETH",
+    spendLimitUsdCents: "12",
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Cross-chain Settlement — did the obligation actually settle         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Work item #54: one obligation between two parties, settled by a
+ * transaction on a stated chain. The destination-chain record confirms
+ * ARRIVAL; the route it took stays a named gap.
+ */
+const CROSSCHAIN_SETTLEMENT_WORKFLOW: DeskWorkflowDef = {
+  type: "crosschain_settlement",
+  name: "Cross-chain Settlement",
+  kicker: "Deal Desk · Settlement",
+  summary:
+    "Whether a cross-chain payment actually settled: the counterparty's registry identity, the obligation and invoice records, the settlement transaction on the destination chain, the recipient's balance and sanctions exposure, and the USD value of what moved.",
+  scope: "One obligation between two parties, settled by a transaction on a stated chain.",
+  subjectNoun: "settlement",
+  fields: [
+    {
+      name: "counterpartyName",
+      label: "Counterparty legal name",
+      kind: "text",
+      required: true,
+      question: "Who is the settlement with?",
+      placeholder: "e.g. Siemens AG",
+    },
+    {
+      name: "jurisdiction",
+      label: "Counterparty jurisdiction (ISO 3166 alpha-2)",
+      kind: "text",
+      required: true,
+      placeholder: "e.g. DE",
+      help: "The registry schema requires the jurisdiction for routing.",
+    },
+    {
+      name: "website",
+      label: "Counterparty website or domain (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Firmographic enrichment"],
+    },
+    {
+      name: "obligationRef",
+      label: "Purchase order or obligation reference (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Purchase order"],
+      help: "Asked with the counterparty name.",
+    },
+    {
+      name: "invoiceRef",
+      label: "Invoice reference (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Invoice vs ledger"],
+    },
+    {
+      name: "ledgerRef",
+      label: "Ledger record (optional)",
+      kind: "text",
+      required: false,
+      help: "The ledger line the invoice should reconcile against, e.g. 'INV-2026-1042 12000 USD'.",
+    },
+    {
+      name: "declaredAmount",
+      label: "Declared settlement amount (optional)",
+      kind: "text",
+      required: false,
+      placeholder: "As your records state it, e.g. 12000 USDC",
+      help: "What your own books say was due, recorded as a declared input and compared against what the chain shows — never substituted for it.",
+    },
+    {
+      name: "tokenSymbol",
+      label: "Settlement token (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["USD price"],
+      help: "Unlocks the network-verified USD price for the settlement asset.",
+    },
+    {
+      name: "originChain",
+      label: "Origin chain (optional)",
+      kind: "text",
+      required: false,
+      placeholder: "e.g. ethereum",
+      help: "Declared context. The network reads the DESTINATION chain's record; it cannot trace the bridge hop between chains.",
+    },
+    {
+      name: "destinationChain",
+      label: "Destination chain",
+      kind: "text",
+      required: true,
+      placeholder: "e.g. base",
+      help: "Where the settlement transaction is recorded.",
+    },
+    {
+      name: "settlementTxHash",
+      label: "Settlement transaction hash (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Transaction lookup", "Transaction risk"],
+      help: "The transaction on the destination chain that moved the funds.",
+    },
+    {
+      name: "recipientAddress",
+      label: "Recipient address (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Wallet balance", "OFAC SDN match"],
+      help: "Where the funds were sent. Unlocks the balance read on the destination chain and a verbatim OFAC SDN screen of the address.",
+    },
+    {
+      name: "blockNumber",
+      label: "Block number (optional)",
+      kind: "number",
+      required: false,
+      unlocks: ["On-chain account metric"],
+      help: "Pins the recipient's account metric to a block on the destination chain.",
+    },
+    {
+      name: "spendLimitUsdCents",
+      label: "Spend ceiling (USD cents)",
+      kind: "number",
+      required: false,
+      placeholder: "10",
+      help: "Maximum the paid run may draw, in cents. Default 10 ($0.10).",
+    },
+  ],
+  capabilities: [
+    {
+      mind: "counterparty-intelligence",
+      dimension: "registry",
+      params: (s) => {
+        const company = req(s.counterpartyName);
+        const jurisdiction = req(s.jurisdiction);
+        return company && jurisdiction ? { company, jurisdiction } : null;
+      },
+    },
+    {
+      mind: "ownershipgraph",
+      dimension: "b2b_enrichment",
+      params: (s) => {
+        const company = req(s.website) ?? req(s.counterpartyName);
+        return company ? { company } : null;
+      },
+    },
+    {
+      mind: "sanctionsdesk",
+      dimension: "name_screening",
+      params: (s) => {
+        const name = req(s.counterpartyName);
+        return name ? { name } : null;
+      },
+    },
+    {
+      mind: "tradeverify",
+      dimension: "po_verify",
+      params: (s) => {
+        const po = req(s.obligationRef);
+        const vendor = req(s.counterpartyName);
+        return po && vendor ? { po_number: po, vendor } : null;
+      },
+    },
+    {
+      mind: "tradeverify",
+      dimension: "invoice_reconcile",
+      params: (s) => {
+        const invoice = req(s.invoiceRef);
+        const ledger = req(s.ledgerRef);
+        return invoice && ledger ? { invoice, ledger } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "tx_lookup",
+      params: (s) => {
+        const tx = req(s.settlementTxHash);
+        return tx ? { tx_hash: tx, chain: req(s.destinationChain) ?? "base" } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "tx_risk",
+      params: (s) => {
+        const tx = req(s.settlementTxHash);
+        return tx ? { transaction: tx } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "wallet_balance",
+      params: (s) => {
+        const address = req(s.recipientAddress);
+        return address ? { address, chain: req(s.destinationChain) ?? "base" } : null;
+      },
+    },
+    {
+      mind: "chainforensics",
+      dimension: "onchain_metric",
+      params: (s) => {
+        const address = req(s.recipientAddress);
+        const block = req(s.blockNumber);
+        return address && block && Number.isFinite(Number(block)) ? { address, block: Number(block), chain: req(s.destinationChain) ?? "ethereum" } : null;
+      },
+    },
+    {
+      mind: "wallet-trace",
+      dimension: "ofac_sdn_match",
+      params: (s) => {
+        const address = req(s.recipientAddress);
+        return address ? { address } : null;
+      },
+    },
+    {
+      mind: "index-reconstitution-desk",
+      dimension: "price",
+      params: (s) => {
+        const symbol = req(s.tokenSymbol);
+        return symbol ? { symbol } : null;
+      },
+    },
+  ],
+  gapRefs: [
+    { mind: "chainforensics", dimension: "fund_flow_tracing" },
+    { mind: "chainforensics", dimension: "clustering_labels" },
+    { mind: "ownershipgraph", dimension: "beneficial_ownership" },
+  ],
+  sections: [
+    {
+      id: "counterparty_identity",
+      title: "Counterparty identity",
+      description: "Registry record, firmographic context and sanctions screening of the named counterparty.",
+      capabilities: ["counterparty-intelligence:registry", "ownershipgraph:b2b_enrichment", "sanctionsdesk:name_screening"],
+    },
+    {
+      id: "obligation_records",
+      title: "Obligation records",
+      description: "The purchase order and the invoice-to-ledger reconciliation, as the sources report them.",
+      capabilities: ["tradeverify:po_verify", "tradeverify:invoice_reconcile"],
+    },
+    {
+      id: "settlement_chain_record",
+      title: "Settlement chain record",
+      description: "The destination-chain transaction, its risk signals, and the recipient's balance and account metrics.",
+      capabilities: [
+        "chainforensics:tx_lookup",
+        "chainforensics:tx_risk",
+        "chainforensics:wallet_balance",
+        "chainforensics:onchain_metric",
+      ],
+    },
+    {
+      id: "compliance_screening",
+      title: "Compliance screening",
+      description: "The recipient address verbatim against OFAC's SDN list.",
+      capabilities: ["wallet-trace:ofac_sdn_match"],
+    },
+    {
+      id: "valuation",
+      title: "Valuation",
+      description: "The settlement token's USD price at read time — a point-in-time value, not the historical rate at settlement.",
+      capabilities: ["index-reconstitution-desk:price"],
+    },
+  ],
+  honestyNotes: [
+    "A destination-chain transaction confirms arrival, not the route: bridge hops and intermediate addresses are untraceable on the network (fund-flow tracing and clustering are named gaps).",
+    "A balance proves funds were present at the read, not their provenance or that they remain.",
+    "The USD price is read now, not at the settlement's historical moment; historical pricing at a past block is not askable on these routes.",
+    "Declared amounts and the origin chain stay declared inputs; the origin chain is context, never verified.",
+    "Fiat off-ramp reconciliation and bank-side settlement records are unsupported.",
+  ],
+  samples: {
+    counterpartyName: "Siemens AG",
+    jurisdiction: "DE",
+    website: "siemens.com",
+    obligationRef: "PO-2026-0042",
+    invoiceRef: "INV-2026-1042",
+    ledgerRef: "INV-2026-1042 12000 USD",
+    declaredAmount: "12000 USDC",
+    tokenSymbol: "USDC",
+    originChain: "ethereum",
+    destinationChain: "base",
+    settlementTxHash: "0x45bc185bc34ed246f341a09812bb3c95b2a4d0e78699b585820fca9c323d9aed",
+    recipientAddress: "0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001",
+    spendLimitUsdCents: "12",
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* Validator Incidents — a validator incident, from chain state out    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Work item #47: what can actually be verified about a validator incident.
+ * Two of the routes here are this deployment's own miners (the beacon read
+ * and the uptime probe); everything else is environment and operator
+ * context. The incident window itself stays a declared input — the chain
+ * describes NOW, not the window.
+ */
+const VALIDATOR_INCIDENTS_WORKFLOW: DeskWorkflowDef = {
+  type: "validator_incidents",
+  name: "Validator Incidents",
+  kicker: "Deal Desk · Validator",
+  summary:
+    "What can be verified about a validator incident: the validator's current beacon-chain state from this deployment's own miner, a live uptime probe of the service endpoint, the environment around the site, and the operator's registry and adverse coverage.",
+  scope: "One validator (or monitored service) and the incident window an operator declares.",
+  subjectNoun: "incident",
+  fields: [
+    {
+      name: "validatorId",
+      label: "Validator index (or address)",
+      kind: "text",
+      required: true,
+      question: "Which validator?",
+      placeholder: "e.g. 12345",
+      help: "Unlocks the live beacon-chain state read: status, balances, activation, exit and slash flags.",
+    },
+    {
+      name: "incidentSummary",
+      label: "What happened",
+      kind: "textarea",
+      required: true,
+      question: "Describe the incident in your own words.",
+      placeholder: "e.g. Missed attestations between 08:00 and 09:30 UTC; operator suspects a hosting fault.",
+      help: "Recorded verbatim as a declared input. The network cannot reconstruct the past window; this text is what the verified present-state reads are assessed against.",
+    },
+    {
+      name: "incidentDate",
+      label: "Incident date (optional)",
+      kind: "text",
+      required: false,
+      placeholder: "YYYY-MM-DD",
+      help: "The window you declare. Pairs with the site location for weather verification and hazard measurement.",
+    },
+    {
+      name: "endpointHost",
+      label: "Service endpoint hostname (optional)",
+      kind: "text",
+      required: false,
+      placeholder: "e.g. validator.example.org",
+      unlocks: ["Server uptime probe"],
+      help: "A public hostname (no scheme, no path). Unlocks the live DNS/TLS/HTTP probe — one moment in time, public targets only.",
+    },
+    {
+      name: "siteLocation",
+      label: "Site location (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Current temperature", "Weather verification", "Storm risk", "Hazard measurement"],
+      help: "e.g. Helsinki — unlocks weather, storm and hazard reads around the declared date.",
+    },
+    {
+      name: "gridNode",
+      label: "Grid node or zone (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Grid power price"],
+      help: "e.g. HB_WEST — ERCOT hubs and zones only, with the settlement interval.",
+    },
+    {
+      name: "intervalStart",
+      label: "Settlement interval start (optional)",
+      kind: "text",
+      required: false,
+      placeholder: "2026-11-23T00:00:00-06:00",
+      help: "RFC 3339 with timezone; paired with the grid node.",
+    },
+    {
+      name: "operatorEntity",
+      label: "Operator legal name (optional)",
+      kind: "text",
+      required: false,
+      unlocks: ["Operator identity", "Operator adverse coverage"],
+      help: "The legal entity operating the validator; registry identity and adverse coverage resolve it.",
+    },
+    {
+      name: "operatorJurisdiction",
+      label: "Operator jurisdiction (optional)",
+      kind: "text",
+      required: false,
+      placeholder: "e.g. US, FI",
+      help: "ISO 3166 alpha-2; the registry schema requires it.",
+    },
+    {
+      name: "spendLimitUsdCents",
+      label: "Spend ceiling (USD cents)",
+      kind: "number",
+      required: false,
+      placeholder: "10",
+      help: "Maximum the paid run may draw, in cents. Default 10 ($0.10).",
+    },
+  ],
+  capabilities: [
+    {
+      mind: "nightshift-validator",
+      dimension: "validator_performance",
+      params: (s) => {
+        const validator = req(s.validatorId);
+        return validator ? { validator } : null;
+      },
+    },
+    {
+      mind: "nightshift-netmonitor",
+      dimension: "server_uptime",
+      params: (s) => {
+        const host = req(s.endpointHost);
+        return host ? { host } : null;
+      },
+    },
+    {
+      mind: "event-verify",
+      dimension: "hazard_measurement",
+      params: (s) => {
+        const place = req(s.siteLocation);
+        const date = req(s.incidentDate);
+        return place && date ? { place, date } : null;
+      },
+    },
+    {
+      mind: "energywatch",
+      dimension: "current_temperature",
+      params: (s) => {
+        const location = req(s.siteLocation);
+        return location ? { location } : null;
+      },
+    },
+    {
+      mind: "energywatch",
+      dimension: "weather_history",
+      params: (s) => {
+        const location = req(s.siteLocation);
+        const date = req(s.incidentDate);
+        return location && date ? { location, date } : null;
+      },
+    },
+    {
+      mind: "energywatch",
+      dimension: "storm_risk",
+      params: (s) => {
+        const location = req(s.siteLocation);
+        return location ? { location, window_hours: 48 } : null;
+      },
+    },
+    {
+      mind: "bitcoin-mining-intelligence",
+      dimension: "energy_price",
+      params: (s) => {
+        const node = req(s.gridNode);
+        const interval = req(s.intervalStart);
+        return node && interval ? { node_or_zone: node, interval_start: interval } : null;
+      },
+    },
+    {
+      mind: "energywatch",
+      dimension: "operator_registry",
+      params: (s) => {
+        const company = req(s.operatorEntity);
+        const jurisdiction = req(s.operatorJurisdiction);
+        return company && jurisdiction ? { company, jurisdiction } : null;
+      },
+    },
+    {
+      mind: "caseledger",
+      dimension: "adverse_media",
+      params: (s) => {
+        const name = req(s.operatorEntity);
+        return name ? { query: `${name} outage OR slashing OR incident OR dispute` } : null;
+      },
+    },
+  ],
+  gapRefs: [
+    { mind: "energywatch", dimension: "outages" },
+    { mind: "energywatch", dimension: "facility_telemetry" },
+    { mind: "bitcoin-mining-intelligence", dimension: "fleet_uptime" },
+    { mind: "caseledger", dimension: "docket_retrieval" },
+  ],
+  sections: [
+    {
+      id: "validator_chain_state",
+      title: "Validator chain state",
+      description: "Live beacon-chain state for the validator: status, balances, activation, exit and slash flags — from this deployment's own miner.",
+      capabilities: ["nightshift-validator:validator_performance"],
+    },
+    {
+      id: "service_uptime",
+      title: "Service uptime",
+      description: "A live DNS/TLS/HTTP probe of the service endpoint, with latency breakdown and certificate facts.",
+      capabilities: ["nightshift-netmonitor:server_uptime"],
+    },
+    {
+      id: "site_environment",
+      title: "Site environment",
+      description: "Weather now and at the declared date, storm risk for the next window, measured hazards, and grid price where a node applies.",
+      capabilities: [
+        "event-verify:hazard_measurement",
+        "energywatch:current_temperature",
+        "energywatch:weather_history",
+        "energywatch:storm_risk",
+        "bitcoin-mining-intelligence:energy_price",
+      ],
+    },
+    {
+      id: "operator_exposure",
+      title: "Operator exposure",
+      description: "Registry identity of the operating entity and adverse coverage around it.",
+      capabilities: ["energywatch:operator_registry", "caseledger:adverse_media"],
+    },
+  ],
+  honestyNotes: [
+    "The beacon read and the uptime probe describe the state NOW. Neither can reconstruct what happened inside a past incident window; the declared summary stays a declared input the reads are assessed against.",
+    "The uptime route is probe-verified: the canonical schema and live price are pinned, but paid-answer quality is not yet established. It probes one public target at one moment and refuses non-public addresses — an internal-only incident is invisible to it.",
+    "Attestation effectiveness, epoch-by-epoch history, facility telemetry and operator outage records are named gaps; the incident's root cause is never inferred from weather or hazards.",
+    "Adverse coverage is news search, not a court record.",
+  ],
+  samples: {
+    validatorId: "12345",
+    incidentSummary: "Missed attestations reported between 08:00 and 09:30 UTC; operator suspects a hosting fault.",
+    incidentDate: "2026-12-01",
+    endpointHost: "nightshift-telegraph.vercel.app",
+    siteLocation: "Helsinki",
+    spendLimitUsdCents: "10",
+  },
+};
+
 export const DESK_WORKFLOWS: Record<DeskInvestigationType, DeskWorkflowDef> = {
   counterparty_due_diligence: COUNTERPARTY_WORKFLOW,
   asset_intelligence: ASSET_WORKFLOW,
   trade_supplier_intelligence: TRADE_WORKFLOW,
   listing_underwriter: LISTING_UNDERWRITER_WORKFLOW,
+  stablecoin_treasury: STABLECOIN_TREASURY_WORKFLOW,
+  crosschain_settlement: CROSSCHAIN_SETTLEMENT_WORKFLOW,
+  validator_incidents: VALIDATOR_INCIDENTS_WORKFLOW,
 };
 
 export const DESK_TYPE_ORDER: DeskInvestigationType[] = [
@@ -1333,6 +2174,9 @@ export const DESK_TYPE_ORDER: DeskInvestigationType[] = [
   "asset_intelligence",
   "trade_supplier_intelligence",
   "listing_underwriter",
+  "stablecoin_treasury",
+  "crosschain_settlement",
+  "validator_incidents",
 ];
 
 export function deskWorkflow(type: string): DeskWorkflowDef | undefined {

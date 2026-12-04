@@ -1560,6 +1560,82 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
     ],
     plan: plan(["patent_status_record"], [], ["FTO landscape search", "Citation and litigation coverage"]),
   },
+  "nightshift-validator": {
+    slug: "nightshift-validator",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "validator_performance",
+        label: "Validator performance",
+        requirement: "What is the current beacon-chain state of an Ethereum validator — status, balance, activation, exit and slash flags?",
+        status: "verified",
+        intent: "VALIDATOR_PERFORMANCE_VERIFY_GENERAL",
+        provider: "nightshift-validator",
+        params: {
+          validator: { type: "string", required: true, description: "Validator index (or public address)", sample: "12345" },
+        },
+        responseFields: [
+          "verdict",
+          "validator_index",
+          "status",
+          "balance_eth",
+          "effective_balance_eth",
+          "activation_epoch",
+          "active_since_days",
+          "exited",
+          "slashed",
+          "retrieved_at",
+        ],
+        priceUsdCents: 1,
+        verification: "integration_verified",
+        output: "Live chain state for the requested validator: consensus status, balances, activation epoch, days active, and the exit/slash flags — straight from the standard Beacon API.",
+        evidence:
+          "live product path: this deployment's own track-1 miner endpoint (miner 6270, /api/miner/validator) reads the standard Beacon API via PublicNode keyless and live, cached 5 min; live-verified during the miner-track pass, where the scored fields are the chain-derived numbers themselves and an unknown identifier is the honest validator_not_found verdict.",
+        limitation:
+          "Point-in-time chain state: the answer describes the validator NOW, not its state during a past incident window. Per-epoch attestation effectiveness needs a specialised indexer and is reported null, never guessed.",
+      },
+    ],
+    plan: plan(["validator_performance"], [], ["Historical epoch-by-epoch performance", "Attestation effectiveness indexing", "MEV relay participation"]),
+  },
+  "nightshift-netmonitor": {
+    slug: "nightshift-netmonitor",
+    readiness: "operational",
+    dimensions: [
+      {
+        id: "server_uptime",
+        label: "Server uptime probe",
+        requirement: "Is a public host reachable right now — DNS, TLS and HTTP — and what does the probe say about why not?",
+        status: "verified",
+        intent: "SERVER_UPTIME_MONITOR",
+        provider: "nightshift-netmonitor",
+        params: {
+          host: { type: "string", required: true, description: "Public hostname to probe (bare hostname, no scheme or path)", sample: "nightshift-telegraph.vercel.app" },
+        },
+        responseFields: [
+          "verdict",
+          "host",
+          "url_checked",
+          "http_status",
+          "latency_ms",
+          "dns_ms",
+          "tls_ms",
+          "cert_valid",
+          "cert_days_remaining",
+          "uptime_status",
+          "root_cause_hint",
+        ],
+        priceUsdCents: 1,
+        verification: "probe_verified",
+        output:
+          "A timed DNS/TLS/HTTP probe verdict — up, degraded or down, with latency breakdown, certificate validity and days remaining, and a root-cause hint measured from the wire, not a vendor dashboard.",
+        evidence: PROBE_EVIDENCE +
+          " The unpaid pre-flight on /reliability pins this canonical ask to the NIGHTSHIFT netmonitor miner (miner 6272, /api/miner/netmonitor), whose probe results are a live product path on this deployment; output quality is not claimed from a paid, verified answer yet.",
+        limitation:
+          "One public target per ask at one moment in time; the monitor refuses non-public addresses by construction, so an internal-only incident is invisible to it. No historical SLA window, no multi-region synthetic view.",
+      },
+    ],
+    plan: plan(["server_uptime"], [], ["Historical uptime windows", "Multi-region synthetic checks", "Alerting history"]),
+  },
 };
 
 /* ------------------------------------------------------------------ */
