@@ -86,7 +86,7 @@ interface GasAnswer {
 }
 
 function answer(partial: Partial<GasAnswer> & Pick<GasAnswer, "verdict" | "confidence" | "reason">): GasAnswer {
-  return {
+  const out: GasAnswer = {
     available: false,
     chain: null,
     gas_price_gwei: null,
@@ -101,7 +101,10 @@ function answer(partial: Partial<GasAnswer> & Pick<GasAnswer, "verdict" | "confi
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 function detectChain(query: string, stated: string): { key: string; label: string } | null {

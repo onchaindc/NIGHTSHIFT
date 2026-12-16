@@ -55,7 +55,7 @@ interface SanctionsAnswer {
 }
 
 function answer(partial: Partial<SanctionsAnswer> & Pick<SanctionsAnswer, "verdict" | "confidence" | "reason">): SanctionsAnswer {
-  return {
+  const out: SanctionsAnswer = {
     available: false,
     address: null,
     name: null,
@@ -75,7 +75,11 @@ function answer(partial: Partial<SanctionsAnswer> & Pick<SanctionsAnswer, "verdi
     summary: null,
     answer: null,
     ...partial,
+
   };
+  if (out.summary == null && out.reason) out.summary = out.reason;
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface SdnEntry {
@@ -214,6 +218,24 @@ function screenName(query: string, snap: SdnSnapshot): { matches: SdnMatch[]; be
 const REVIEW_NOTE =
   "A match is a list-entry candidate, not proof that the requested person or wallet is the listed individual — identity review is required, and a clear result covers only the list stated, at the stated time.";
 
+/**
+ * Extracts the name to screen from a prose question — a quoted span first,
+ * then "name X against/on", then "screen/check X against". When none
+ * matches, the question is NOT screened as if it were a name: null comes
+ * back and the route refuses instead of screening its own sentence.
+ */
+function nameFromQuestion(q: string | null): string | null {
+  const text = (q ?? "").trim();
+  if (!text) return null;
+  const quoted = text.match(/["'\u201c\u201d\u2018\u2019]([^"'\u201c\u201d\u2018\u2019]{2,120})["'\u201c\u201d\u2018\u2019]/);
+  if (quoted?.[1]?.trim()) return quoted[1].trim();
+  const afterName = text.match(/\bname\s+(?:is\s+)?([^?!.,;]{2,120}?)(?:\s+(?:against|on|for|in)\b|[?!.]|$)/i);
+  if (afterName?.[1]?.trim()) return afterName[1].trim().replace(/[\s,.]+$/, "");
+  const afterVerb = text.match(/\b(?:screen|check|vet)\s+(?:the\s+)?(?:name\s+)?([^?!.,;]{2,120}?)(?:\s+(?:against|on|for)\b|[?!.]|$)/i);
+  if (afterVerb?.[1]?.trim()) return afterVerb[1].trim().replace(/[\s,.]+$/, "");
+  return null;
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -222,7 +244,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const source = `${stated || ""} ${statedName || ""} ${query || ""}`.trim().slice(0, 300);
   const found = source.match(ADDR_IN_TEXT_RE);
   const address = found?.[0] ?? null;
-  const nameQuery = address ? null : (statedName || query || "").trim().slice(0, 256) || null;
+  const nameQuery = address ? null : (statedName || nameFromQuestion(query) || "").trim().slice(0, 256) || null;
 
   if (!address && !nameQuery) {
     return NextResponse.json(

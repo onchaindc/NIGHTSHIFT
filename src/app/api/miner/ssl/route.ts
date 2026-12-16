@@ -53,7 +53,7 @@ interface SslAnswer {
 }
 
 function answer(partial: Partial<SslAnswer> & Pick<SslAnswer, "verdict" | "confidence" | "reason">): SslAnswer {
-  return {
+  const out: SslAnswer = {
     available: false,
     domain: null,
     port: 443,
@@ -76,7 +76,10 @@ function answer(partial: Partial<SslAnswer> & Pick<SslAnswer, "verdict" | "confi
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 /** Dial the host, read the leaf certificate, close. rejectUnauthorized:false so

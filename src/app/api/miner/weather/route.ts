@@ -46,7 +46,7 @@ interface WeatherAnswer {
 }
 
 function answer(partial: Partial<WeatherAnswer> & Pick<WeatherAnswer, "verdict" | "confidence" | "reason">): WeatherAnswer {
-  return {
+  const out: WeatherAnswer = {
     available: false,
     location: null,
     country: null,
@@ -61,7 +61,10 @@ function answer(partial: Partial<WeatherAnswer> & Pick<WeatherAnswer, "verdict" 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 async function geocode(place: string): Promise<GeoResult[]> {

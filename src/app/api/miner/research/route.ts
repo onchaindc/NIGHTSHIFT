@@ -66,7 +66,7 @@ interface ResearchAnswer {
 }
 
 function answer(partial: Partial<ResearchAnswer> & Pick<ResearchAnswer, "verdict" | "confidence" | "reason">): ResearchAnswer {
-  return {
+  const out: ResearchAnswer = {
     available: false,
     question: null,
     answer: null,
@@ -81,7 +81,10 @@ function answer(partial: Partial<ResearchAnswer> & Pick<ResearchAnswer, "verdict
     source: "Model chain (Tencent Hunyuan → ByteDance Seed → NVIDIA NIM) with live citation verification — every cited URL fetched at answer time",
     retrieved_at: new Date().toISOString(),
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 const ReplySchema = z.object({

@@ -69,7 +69,7 @@ export interface CryptoMinerAnswer {
 }
 
 function answer(partial: Partial<CryptoMinerAnswer> & Pick<CryptoMinerAnswer, "verdict" | "confidence" | "reason">): CryptoMinerAnswer {
-  return {
+  const out: CryptoMinerAnswer = {
     available: false,
     symbol: null,
     pair: null,
@@ -84,7 +84,10 @@ function answer(partial: Partial<CryptoMinerAnswer> & Pick<CryptoMinerAnswer, "v
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 /** All-caps tokens that are never asset tickers. */

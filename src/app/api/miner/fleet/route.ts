@@ -38,7 +38,7 @@ interface FleetAnswer {
 }
 
 function answer(partial: Partial<FleetAnswer> & Pick<FleetAnswer, "verdict" | "confidence" | "reason">): FleetAnswer {
-  return {
+  const out: FleetAnswer = {
     available: false,
     icao: null,
     callsign: null,
@@ -54,7 +54,10 @@ function answer(partial: Partial<FleetAnswer> & Pick<FleetAnswer, "verdict" | "c
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface AdsbResponse {

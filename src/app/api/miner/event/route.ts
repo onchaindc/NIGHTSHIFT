@@ -40,7 +40,7 @@ interface HazardAnswer {
 }
 
 function answer(partial: Partial<HazardAnswer> & Pick<HazardAnswer, "verdict" | "confidence" | "reason">): HazardAnswer {
-  return {
+  const out: HazardAnswer = {
     available: false,
     place: null,
     date: null,
@@ -57,7 +57,10 @@ function answer(partial: Partial<HazardAnswer> & Pick<HazardAnswer, "verdict" | 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface UsgsResponse {

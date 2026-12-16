@@ -37,7 +37,7 @@ interface DnsAnswer {
 }
 
 function answer(partial: Partial<DnsAnswer> & Pick<DnsAnswer, "verdict" | "confidence" | "reason">): DnsAnswer {
-  return {
+  const out: DnsAnswer = {
     available: false,
     domain: null,
     a: [],
@@ -54,7 +54,10 @@ function answer(partial: Partial<DnsAnswer> & Pick<DnsAnswer, "verdict" | "confi
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 async function safe<T>(p: Promise<T>): Promise<T | null> {

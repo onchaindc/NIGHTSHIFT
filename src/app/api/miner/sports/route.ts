@@ -74,7 +74,7 @@ interface SportsAnswer {
 }
 
 function answer(partial: Partial<SportsAnswer> & Pick<SportsAnswer, "verdict" | "confidence" | "reason">): SportsAnswer {
-  return {
+  const out: SportsAnswer = {
     available: false,
     intent_hint: "SPORTS_SCORE_GENERAL",
     league: null,
@@ -93,7 +93,10 @@ function answer(partial: Partial<SportsAnswer> & Pick<SportsAnswer, "verdict" | 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 function detectLeague(query: string, stated: string): { key: string; label: string } | null {

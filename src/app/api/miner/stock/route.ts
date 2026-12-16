@@ -93,7 +93,7 @@ export interface StockMinerAnswer {
 }
 
 function answer(partial: Partial<StockMinerAnswer> & Pick<StockMinerAnswer, "verdict" | "confidence" | "reason">): StockMinerAnswer {
-  return {
+  const out: StockMinerAnswer = {
     available: false,
     symbol: null,
     price_usd: null,
@@ -110,7 +110,10 @@ function answer(partial: Partial<StockMinerAnswer> & Pick<StockMinerAnswer, "ver
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 /** All-caps words that are never tickers — a question like "…in USD on the NYSE"

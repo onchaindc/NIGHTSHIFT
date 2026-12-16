@@ -52,7 +52,7 @@ interface GrammarAnswer {
 }
 
 function answer(partial: Partial<GrammarAnswer> & Pick<GrammarAnswer, "verdict" | "confidence" | "reason">): GrammarAnswer {
-  return {
+  const out: GrammarAnswer = {
     available: false,
     language: "en-US",
     text_length: 0,
@@ -67,7 +67,10 @@ function answer(partial: Partial<GrammarAnswer> & Pick<GrammarAnswer, "verdict" 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 /** Apply the first replacement per issue, skipping overlaps, left to right. */

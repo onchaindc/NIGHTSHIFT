@@ -40,7 +40,7 @@ interface RecallAnswer {
 }
 
 function answer(partial: Partial<RecallAnswer> & Pick<RecallAnswer, "verdict" | "confidence" | "reason">): RecallAnswer {
-  return {
+  const out: RecallAnswer = {
     available: false,
     product: null,
     recall_count: null,
@@ -50,7 +50,10 @@ function answer(partial: Partial<RecallAnswer> & Pick<RecallAnswer, "verdict" | 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface OpenFdaResponse {

@@ -50,7 +50,7 @@ interface FilingAnswer {
 }
 
 function answer(partial: Partial<FilingAnswer> & Pick<FilingAnswer, "verdict" | "confidence" | "reason">): FilingAnswer {
-  return {
+  const out: FilingAnswer = {
     available: false,
     status: null,
     company: null,
@@ -74,7 +74,11 @@ function answer(partial: Partial<FilingAnswer> & Pick<FilingAnswer, "verdict" | 
     summary: null,
     answer: null,
     ...partial,
+
   };
+  if (out.summary == null && out.reason) out.summary = out.reason;
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 /** SEC's WAF (observed live 2026-12-04 from two datacenter egresses) 403s
@@ -121,6 +125,67 @@ function cikPad(cik: number): string {
   return String(cik).padStart(10, "0");
 }
 
+// Question words that must never decide entity resolution ("SEC" in a
+// question is the agency, not a ticker prefix).
+const QUESTION_STOPWORDS = new Set([
+  "WHAT", "WHATS", "WHO", "WHEN", "WHERE", "WHICH", "THE", "AND", "FOR", "FROM", "WITH", "ARE", "WAS", "WERE",
+  "IS", "IT", "ITS", "OF", "IN", "ON", "AT", "TO", "A", "AN", "LATEST", "RECENT", "CURRENT", "CURRENTLY",
+  "SEC", "EDGAR", "FILINGS", "FILING", "FILED", "FORM", "FORMS", "COMPANY", "COMPANIES", "CORPORATION",
+  "INC", "INCORPORATED", "LTD", "LIMITED", "PLC", "STOCK", "TICKER", "CIK", "RIGHT", "NOW", "TODAY",
+  "SHOW", "ME", "GIVE", "LOOK", "UP", "PLEASE", "TELL", "ABOUT", "HOW", "MUCH", "MANY", "DOES", "DID",
+  "HAS", "HAVE", "HAD", "THEIR", "THERE", "LIST", "ALL", "ANY", "GET", "READ", "CHECK", "QUESTIONS",
+  "QUESTION", "ASK", "ANSWER", "DATE", "DATES", "WHEN'S",
+]);
+
+/**
+ * Issuers the miner can name without EDGAR's ticker map — used ONLY when the
+ * map is unreachable (SEC blocks this egress) so the refusal can say what it
+ * would have read instead of echoing the question. Titles are the exact EDGAR
+ * registrant names; no CIK is stored here because no read happens without one.
+ */
+const STATIC_KNOWN_ISSUERS: { title: string; ticker: string }[] = [
+  { title: "Amazon.com, Inc.", ticker: "AMZN" },
+  { title: "Apple Inc.", ticker: "AAPL" },
+  { title: "Microsoft Corp.", ticker: "MSFT" },
+  { title: "Alphabet Inc.", ticker: "GOOGL" },
+  { title: "Tesla, Inc.", ticker: "TSLA" },
+  { title: "Meta Platforms, Inc.", ticker: "META" },
+  { title: "NVIDIA Corp.", ticker: "NVDA" },
+  { title: "Netflix, Inc.", ticker: "NFLX" },
+  { title: "Coinbase Global, Inc.", ticker: "COIN" },
+  { title: "Walmart Inc.", ticker: "WMT" },
+  { title: "The Walt Disney Company", ticker: "DIS" },
+  { title: "Ford Motor Co.", ticker: "F" },
+  { title: "General Motors Co.", ticker: "GM" },
+  { title: "The Boeing Company", ticker: "BA" },
+  { title: "JPMorgan Chase & Co.", ticker: "JPM" },
+  { title: "Bank of America Corp.", ticker: "BAC" },
+  { title: "Visa Inc.", ticker: "V" },
+  { title: "Mastercard Incorporated", ticker: "MA" },
+  { title: "Palantir Technologies Inc.", ticker: "PLTR" },
+  { title: "Uber Technologies, Inc.", ticker: "UBER" },
+  { title: "Airbnb, Inc.", ticker: "ABNB" },
+  { title: "Spotify Technology S.A.", ticker: "SPOT" },
+  { title: "Rivian Automotive, Inc.", ticker: "RIVN" },
+  { title: "Lucid Group, Inc.", ticker: "LCID" },
+  { title: "GameStop Corp.", ticker: "GME" },
+  { title: "Block, Inc.", ticker: "XYZ" },
+  { title: "PayPal Holdings, Inc.", ticker: "PYPL" },
+  { title: "Intel Corp.", ticker: "INTC" },
+  { title: "Advanced Micro Devices, Inc.", ticker: "AMD" },
+  { title: "Cisco Systems, Inc.", ticker: "CSCO" },
+  { title: "Oracle Corp.", ticker: "ORCL" },
+  { title: "Salesforce, Inc.", ticker: "CRM" },
+  { title: "Adobe Inc.", ticker: "ADBE" },
+  { title: "Qualcomm Inc.", ticker: "QCOM" },
+  { title: "Starbucks Corp.", ticker: "SBUX" },
+  { title: "McDonald's Corp.", ticker: "MCD" },
+  { title: "NIKE, Inc.", ticker: "NKE" },
+  { title: "3M Co.", ticker: "MMM" },
+  { title: "Caterpillar, Inc.", ticker: "CAT" },
+  { title: "Lockheed Martin Corp.", ticker: "LMT" },
+];
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -136,43 +201,99 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Carried outside the try so a downstream EDGAR failure can still name the
+  // entity it resolved to — a question is never echoed into the record.
+  let resolvedName: string | null = null;
+  let resolvedTicker: string | null = null;
+
   try {
-    const map = await tickerMap();
     const wanted = source.toUpperCase().replace(/^TICKER\s*[:=]?\s*/i, "").trim();
     let entry: { cik_str: number; ticker: string; title: string } | null = null;
-    if (/^\d{1,10}$/.test(wanted)) {
-      const cikNum = Number(wanted);
-      for (const e of Object.values(map)) {
-        if (e.cik_str === cikNum) {
-          entry = e;
-          break;
-        }
-      }
-    } else {
-      const symbol = wanted.split(/\s+/)[0];
-      for (const e of Object.values(map)) {
-        if (e.ticker.toUpperCase() === symbol) {
-          entry = e;
-          break;
-        }
-      }
-      // Fall back to a title prefix match for the plain-language case.
-      if (!entry) {
+    let mapReachable = true;
+    try {
+      const map = await tickerMap();
+      if (/^\d{1,10}$/.test(wanted)) {
+        const cikNum = Number(wanted);
         for (const e of Object.values(map)) {
-          if (e.title.toUpperCase().startsWith(symbol)) {
+          if (e.cik_str === cikNum) {
             entry = e;
             break;
           }
         }
+      } else {
+        // Word-by-word resolution: a prose question's first word ("WHAT") must
+        // never decide the match, and a named company ("Amazon") has to win
+        // whether it arrives as a ticker or as part of a title.
+        const tokens = wanted
+          .split(/[^A-Z0-9&'.-]+/)
+          .filter((t) => t.length >= 3 && !QUESTION_STOPWORDS.has(t));
+        for (const token of tokens) {
+          for (const e of Object.values(map)) {
+            if (e.ticker.toUpperCase() === token) {
+              entry = e;
+              break;
+            }
+          }
+          if (entry) break;
+        }
+        // Fall back to a title prefix/contains match for the plain-language case.
+        if (!entry) {
+          for (const token of tokens) {
+            for (const e of Object.values(map)) {
+              const title = e.title.toUpperCase();
+              if (title.startsWith(token) || new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(title)) {
+                entry = e;
+                break;
+              }
+            }
+            if (entry) break;
+          }
+        }
       }
+    } catch (err) {
+      // SEC's ticker map is itself EDGAR-hosted: a 403 here is the same
+      // egress block as the submissions read, not a transient failure.
+      if (!/\b403\b|forbidden/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      mapReachable = false;
     }
+
+    if (!entry && !mapReachable) {
+      // The static fallback resolves the name so the refusal can say what it
+      // WOULD have read; it carries no CIK, and no read is attempted from it.
+      const tokens = wanted
+        .split(/[^A-Z0-9&'.-]+/)
+        .filter((t) => t.length >= 3 && !QUESTION_STOPWORDS.has(t));
+      const known = STATIC_KNOWN_ISSUERS.find(
+        (issuer) =>
+          tokens.includes(issuer.ticker.toUpperCase()) ||
+          tokens.some((token) => issuer.title.toUpperCase().startsWith(token) || issuer.title.toUpperCase().includes(` ${token} `) || issuer.title.toUpperCase().endsWith(` ${token}`)),
+      );
+      return NextResponse.json(
+        answer({
+          verdict: "upstream_blocked",
+          status: "upstream_blocked",
+          company: known?.title ?? null,
+          entity: known?.title ?? null,
+          ticker: known?.ticker ?? null,
+          confidence: 0,
+          reason: `SEC blocks this deployment's egress (HTTP 403 — SEC refuses cloud-provider IP ranges outright), so EDGAR's ticker map and submissions are both unreadable${
+            known ? `; "${known.title}" resolved locally as a known issuer, but its filing timeline cannot be read from here` : `, and "${source}" did not resolve to a known issuer locally`
+          }. No verdict or filing data is guessed.`,
+          answer: known
+            ? `SEC's EDGAR is unreachable from this deployment's cloud IP range. ${known.title} (${known.ticker}) resolved locally, but its filing timeline cannot be read from here — no substitute or guess is offered.`
+            : `SEC's EDGAR is unreachable from this deployment's cloud IP range, and "${source}" did not resolve to a locally-known issuer. No entity or filing data is guessed.`,
+        }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     if (!entry) {
       return NextResponse.json(
         answer({
           verdict: "company_not_found",
           status: "company_not_found",
-          company: source,
-          entity: source,
+          company: null,
+          entity: null,
           confidence: 0.85,
           reason: `"${source}" matches no ticker, CIK or company name in EDGAR's company_tickers map.`,
           answer: `"${source}" matches no ticker, CIK or company name in EDGAR's ticker map — the honest negative, not a blank.`,
@@ -180,6 +301,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         { headers: jsonHeaders(300, 3600) },
       );
     }
+    resolvedName = entry.title;
+    resolvedTicker = entry.ticker;
 
     const sub = await cached(`sec-submissions-${cikPad(entry.cik_str)}`, 15 * 60_000, async () =>
       getJson<Submissions>(`https://data.sec.gov/submissions/CIK${cikPad(entry.cik_str)}.json`, 15_000, {
@@ -237,14 +360,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           : "",
       )
       .filter(Boolean);
-    const resolvedName = sub.name ?? entry.title;
+    const issuerName = sub.name ?? entry.title;
     // "4" is a real form code (insider Form 4) but reads broken alone —
     // every form name gets its "Form " prefix in the human sentences.
     const formLabel = (f: string | null): string => (f ? (f.startsWith("Form ") ? f : `Form ${f}`) : "?");
     const summaryText =
       formFilter
-        ? `${resolvedName} (${entry.ticker}) latest ${formLabel(formFilter)} filed ${latestDate ?? "not in the recent window"}; ${filteredIdxs.length} ${formLabel(formFilter)} filings in the recent EDGAR window${last90 ? `, ${last90} filings of all forms in the last 90 days` : ""}.`
-        : `${resolvedName} (${entry.ticker}) last filed a ${formLabel(latestForm)} on ${latestDate ?? "?"}` +
+        ? `${issuerName} (${entry.ticker}) latest ${formLabel(formFilter)} filed ${latestDate ?? "not in the recent window"}; ${filteredIdxs.length} ${formLabel(formFilter)} filings in the recent EDGAR window${last90 ? `, ${last90} filings of all forms in the last 90 days` : ""}.`
+        : `${issuerName} (${entry.ticker}) last filed a ${formLabel(latestForm)} on ${latestDate ?? "?"}` +
           `${last90 ? `, with ${last90} filings in the last 90 days.` : "."}`;
 
     return NextResponse.json(
@@ -252,8 +375,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         available: true,
         verdict: "ok",
         status: "ok",
-        company: resolvedName,
-        entity: resolvedName,
+        company: issuerName,
+        entity: issuerName,
         form_filter: formFilter,
         cik: cikPad(entry.cik_str),
         ticker: entry.ticker,
@@ -268,7 +391,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         recent_forms: recentForms,
         form_counts: Object.fromEntries(Object.entries(counts).slice(0, 12)),
         confidence: 0.97,
-        reason: `EDGAR submissions read live for ${resolvedName} (CIK ${cikPad(entry.cik_str)}): ${summaryText}`,
+        reason: `EDGAR submissions read live for ${issuerName} (CIK ${cikPad(entry.cik_str)}): ${summaryText}`,
         as_of: new Date().toISOString(),
         summary: summaryText,
         answer: summaryText,
@@ -285,8 +408,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       answer({
         verdict: blocked ? "upstream_blocked" : "upstream_error",
         status: blocked ? "upstream_blocked" : "upstream_error",
-        company: source,
-        entity: source,
+        company: resolvedName,
+        entity: resolvedName,
         confidence: 0,
         reason: blocked
           ? "SEC EDGAR refuses this deployment's egress (HTTP 403 — SEC blocks cloud-provider IP ranges outright; the same read succeeds from non-datacenter networks, where it returned real filings for AAPL on 2026-12-04). No verdict is guessed."
