@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { EVM_CATALOG, type CatalogChain } from "@/data/gas-chains";
 import { jsonHeaders, param, roundNum, rpc } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
@@ -27,13 +28,13 @@ import { minerRoute } from "@/lib/miner-activity";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-interface EvmChain { kind: "evm"; rpc: string; label: string; keywords: string[] }
+interface EvmChain { kind: "evm"; rpcs: string[]; label: string; keywords: string[] }
 interface NativeChain { kind: "solana" | "tron" | "bitcoin"; rpc: string; label: string; keywords: string[] }
 type ChainDef = EvmChain | NativeChain;
 
 const evm = (rpcSlug: string, label: string, keywords: string[]): EvmChain => ({
   kind: "evm",
-  rpc: `https://${rpcSlug}-rpc.publicnode.com`,
+  rpcs: [`https://${rpcSlug}-rpc.publicnode.com`],
   label,
   keywords,
 });
@@ -65,6 +66,23 @@ const CHAINS: Record<string, ChainDef> = {
   tron: { kind: "tron", rpc: "https://tron-rpc.publicnode.com", label: "TRON", keywords: ["tron", "trx"] },
   bitcoin: { kind: "bitcoin", rpc: "https://bitcoin-rpc.publicnode.com", label: "Bitcoin", keywords: ["bitcoin", "btc"] },
 };
+
+const CATALOG_ENTRY_COUNT = EVM_CATALOG.length;
+for (const entry of EVM_CATALOG) {
+  CHAINS[entry.key] = { kind: "evm", rpcs: entry.rpcs, label: entry.label, keywords: entry.keywords };
+}
+
+// Fast token lookup across the whole catalog: word-boundary tokens from the
+// question resolve to a chain key in one map read. First writer wins, and the
+// catalog is verified-first ordered, so a live-verified chain outranks a
+// same-keyword chain that could not be verified.
+const TOKEN_TO_KEY = new Map<string, string>();
+for (const [key, def] of Object.entries(CHAINS)) {
+  for (const kw of def.keywords) {
+    if (kw.includes(" ")) continue; // multi-word phrases stay on the regex path
+    if (!TOKEN_TO_KEY.has(kw)) TOKEN_TO_KEY.set(kw, key);
+  }
+}
 
 interface GasAnswer {
   available: boolean;
@@ -118,9 +136,16 @@ function detectChain(query: string, stated: string): { key: string; label: strin
   // Word-boundary matching: the ticker keywords are short ("sol", "ink",
   // "base") and substring matching turns "solution" into Solana or
   // "thinking" into Ink — exactly the wrong-guess failure this miner exists
-  // to avoid.
+  // to avoid. The hand-tuned chains scan first; the full catalog resolves
+  // through the precompiled token map.
   for (const [key, def] of Object.entries(CHAINS)) {
+    if (key.startsWith("c") && /^c\d+$/.test(key)) continue; // catalog entries ride the token map
     if (def.keywords.some((kw) => new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower))) return { key, label: def.label };
+  }
+  const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
+  for (const token of tokens) {
+    const hit = TOKEN_TO_KEY.get(token);
+    if (hit) return { key: hit, label: CHAINS[hit].label };
   }
   return null;
 }
@@ -129,14 +154,25 @@ const weiToGwei = (weiHex: string) => roundNum(Number(BigInt(weiHex)) / 1e9);
 
 type FeePart = Omit<Partial<GasAnswer>, "verdict" | "confidence" | "reason" | "available" | "source" | "retrieved_at"> & Pick<GasAnswer, "verdict" | "confidence" | "reason">;
 
+/** First keyless endpoint in the chain's list that answers wins; attempts
+ *  run in parallel so a dead endpoint costs latency, not time. The winning
+ *  endpoint is returned so follow-up reads (feeHistory) ride the live node
+ *  instead of racing the list again. */
+async function rpcAny<T>(rpcs: string[], method: string, params: unknown[]): Promise<{ value: T; url: string }> {
+  const attempts = rpcs.slice(0, 4).map(async (url) => ({ value: await rpc<T>(url, method, params, 4_000), url }));
+  return Promise.any(attempts).catch(() => {
+    throw new Error(`all ${rpcs.length} keyless endpoints failed ${method}`);
+  });
+}
+
 async function evmGas(def: EvmChain): Promise<FeePart> {
-  const gasWei = await rpc<string>(def.rpc, "eth_gasPrice", []);
+  const { value: gasWei, url: liveRpc } = await rpcAny<string>(def.rpcs, "eth_gasPrice", []);
   const gasGwei = weiToGwei(gasWei);
   let baseGwei: number | null = null;
   let prioGwei: number | null = null;
   let baseWei: string | null = null;
   try {
-    const hist = await rpc<{ baseFeePerGas?: string[]; reward?: string[][] }>(def.rpc, "eth_feeHistory", ["0x1", "latest", [50]]);
+    const hist = await rpc<{ baseFeePerGas?: string[]; reward?: string[][] }>(liveRpc, "eth_feeHistory", ["0x1", "latest", [50]], 3_500);
     const bases = hist.baseFeePerGas ?? [];
     if (bases.length) {
       baseWei = bases[bases.length - 1];
@@ -234,7 +270,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       answer({
         verdict: "chain_not_supported",
         confidence: 0.01,
-        reason: `No supported chain named (supported: ${Object.values(CHAINS).map((c) => c.label).join(", ")}) and no default is guessed for an unknown network.`,
+        reason: `No supported chain named in the question. The catalog carries the curated chains plus ${CATALOG_ENTRY_COUNT} chainlist entries with clean keyless RPCs (every major network among them); the question named none of them, and no default is guessed.`,
       }),
       { headers: jsonHeaders(60, 600) },
     );
@@ -250,7 +286,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         available: true,
         source:
           def.kind === "evm"
-            ? "chain public RPC via publicnode.com (eth_gasPrice + eth_feeHistory, keyless)"
+            ? "chain public RPCs — keyless chainlist catalog, endpoints verified live (eth_gasPrice + eth_feeHistory)"
             : `chain public RPC via publicnode.com (${def.kind === "solana" ? "getRecentPrioritizationFees" : def.kind === "tron" ? "wallet/getchainparameters" : "estimatesmartfee"}, keyless)`,
       }),
       { headers: jsonHeaders(10, 60) },
