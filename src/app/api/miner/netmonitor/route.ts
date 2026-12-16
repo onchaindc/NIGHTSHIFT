@@ -54,7 +54,7 @@ interface MonitorAnswer {
 }
 
 function answer(partial: Partial<MonitorAnswer> & Pick<MonitorAnswer, "verdict" | "confidence" | "reason">): MonitorAnswer {
-  return {
+  const out: MonitorAnswer = {
     available: false,
     host: null,
     url_checked: null,
@@ -73,7 +73,10 @@ function answer(partial: Partial<MonitorAnswer> & Pick<MonitorAnswer, "verdict" 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 function timedResolve(host: string): Promise<{ ms: number; addresses: string[] }> {

@@ -562,11 +562,108 @@ function GenericView({ value }: { value: unknown }) {
   );
 }
 
+/** True when the record is the miner's typed refusal (available === false). */
+export function isUnavailableResult(value: unknown): boolean {
+  return isRecord(value) && value.available === false;
+}
+
+type Unavailable = {
+  verdict: string | null;
+  reason: string | null;
+  source: string | null;
+  retrieved: string | null;
+};
+
+function unavailableOf(value: unknown): Unavailable | null {
+  if (!isUnavailableResult(value) || !isRecord(value)) return null;
+  return {
+    verdict: text(value.verdict) ?? text(value.status),
+    reason: text(value.reason) ?? text(value.summary) ?? text(value.answer),
+    source: text(value.source),
+    retrieved: text(value.retrieved_at) ?? text(value.as_of),
+  };
+}
+
+/**
+ * A refusal is an answer too: it names what was checked and why nothing is
+ * claimed. Rendered as its own state so a paid unavailable result never
+ * masquerades as a bare success field.
+ */
+function UnavailableView({ unavailable }: { unavailable: Unavailable }) {
+  return (
+    <div className="rounded-xl border border-amber/40 bg-amber-soft/40 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="x-label">UNAVAILABLE RESULT — NO ANSWER CLAIMED</p>
+        {unavailable.verdict ? <VerdictBadge verdict={unavailable.verdict} /> : null}
+      </div>
+      <p className="mt-2 text-[13.5px] leading-relaxed text-ink">
+        {unavailable.reason ??
+          "The miner reports it could not answer this question and offers no substitute."}
+      </p>
+      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
+        This is the miner&apos;s explicit unavailable result rather than a guess — an honest abstention is the
+        contract, not a failure to respond.
+      </p>
+      {(unavailable.source || unavailable.retrieved) && (
+        <p className="mt-2 text-[11.5px] text-ink-faint">
+          {unavailable.source ? `Source: ${unavailable.source}` : null}
+          {unavailable.source && unavailable.retrieved ? " · " : null}
+          {unavailable.retrieved ? `Checked at ${unavailable.retrieved}` : null}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The node&apos;s buyer envelope can strip a refusal down to null scored
+ * fields (the verdict and reason are consumed as the routing signal). When
+ * nothing readable survives, say exactly that instead of rendering a quiet
+ * field table the buyer cannot interpret.
+ */
+function EmptyRecordView() {
+  return (
+    <div className="rounded-xl border border-amber/40 bg-amber-soft/40 p-4">
+      <p className="x-label">NO READABLE ANSWER FIELDS</p>
+      <p className="mt-2 text-[13.5px] leading-relaxed text-ink">
+        The network delivered a record whose answer fields are empty for this question — most likely the miner&apos;s
+        typed unavailable result, whose verdict and reason are consumed as the node&apos;s scoring signal and do not
+        pass into the buyer envelope.
+      </p>
+      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
+        Treat this as no answer, not as a success. The receipt below and the miner&apos;s own endpoint hold the full
+        record of what was checked.
+      </p>
+    </div>
+  );
+}
+
+/** Every field that could carry content is null — only provenance survived. */
+function isEmptyRecord(value: unknown): boolean {
+  if (!isRecord(value) || Array.isArray(value)) return false;
+  const provenance = new Set(["available", "source", "retrieved_at", "as_of", "confidence"]);
+  const entries = Object.entries(value);
+  if (entries.length === 0) return false;
+  return entries.every(([key, v]) => {
+    if (provenance.has(key)) return true;
+    if (v == null) return true;
+    if (typeof v === "string") return v.trim().length === 0;
+    if (Array.isArray(v)) return v.length === 0;
+    if (isRecord(v)) return Object.keys(v).length === 0;
+    return false;
+  });
+}
+
 /** The readable result; callers keep the raw payload in collapsed Technical details. */
 export function ResultView({ result }: { result: unknown }) {
   const value = normalize(result);
   const fact = factCheckOf(value);
   if (fact) return <FactCheckView fact={fact} />;
+
+  const unavailable = unavailableOf(value);
+  if (unavailable) return <UnavailableView unavailable={unavailable} />;
+
+  if (isEmptyRecord(value)) return <EmptyRecordView />;
 
   const papers = papersOf(value);
   if (papers) {

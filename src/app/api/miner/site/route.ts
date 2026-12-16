@@ -40,7 +40,7 @@ interface SiteAnswer {
 }
 
 function answer(partial: Partial<SiteAnswer> & Pick<SiteAnswer, "verdict" | "confidence" | "reason">): SiteAnswer {
-  return {
+  const out: SiteAnswer = {
     available: false,
     site: null,
     found: null,
@@ -57,14 +57,34 @@ function answer(partial: Partial<SiteAnswer> & Pick<SiteAnswer, "verdict" | "con
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
+}
+
+/**
+ * Extracts the site/place from a prose question — a quoted span first, then
+ * the span after "of/for/at/in" running to the end of the question ("Verify
+ * the site structure of the Eiffel Tower in Paris" resolves to "Eiffel Tower
+ * in Paris"). Without a match the question is NOT geocoded as if it were a
+ * place name: null comes back and the route refuses.
+ */
+function siteFromQuestion(q: string | null): string | null {
+  const text = (q ?? "").trim();
+  if (!text) return null;
+  const quoted = text.match(/["'\u201c\u201d]([^"'\u201c\u201d]{2,160})["'\u201c\u201d]/);
+  if (quoted?.[1]?.trim()) return quoted[1].trim();
+  const afterPrep = text.match(/\b(?:of|for|at|in)\s+(?:the\s+)?([A-Za-z0-9'&.\- ,]{3,160})$/i);
+  if (afterPrep?.[1]?.trim()) return afterPrep[1].trim().replace(/[\s,.]+$/, "");
+  return null;
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["site", "place", "address"]);
-  const site = (stated || query || "").trim().slice(0, 300);
+  const site = (stated || siteFromQuestion(query) || "").trim().slice(0, 300);
 
   if (!site) {
     return NextResponse.json(

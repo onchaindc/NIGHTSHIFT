@@ -44,7 +44,7 @@ interface ValidatorAnswer {
 }
 
 function answer(partial: Partial<ValidatorAnswer> & Pick<ValidatorAnswer, "verdict" | "confidence" | "reason">): ValidatorAnswer {
-  return {
+  const out: ValidatorAnswer = {
     available: false,
     validator_index: null,
     status: null,
@@ -59,7 +59,10 @@ function answer(partial: Partial<ValidatorAnswer> & Pick<ValidatorAnswer, "verdi
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface BeaconValidatorRow {

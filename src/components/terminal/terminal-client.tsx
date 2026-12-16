@@ -20,7 +20,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Loader2, Search, Terminal as TerminalIcon, XCircle } from "lucide-react";
 import { useWallets, useSignTypedData, useSignMessage, useSendTransaction } from "@privy-io/react-auth";
 
-import { ResultView } from "@/components/result-view";
+import { ResultView, isUnavailableResult } from "@/components/result-view";
 import { vibrate } from "@/lib/haptics";
 import { fetchEscrowAccount, formatMicroUsd, type EscrowAccount } from "@/lib/telegraph/ledger";
 import { ESCROW_DEPOSIT_UUSDC, approveAndDepositEscrow, escrowAvailable } from "@/lib/escrow/fund";
@@ -1508,9 +1508,11 @@ export default function TerminalClient({
         <div ref={resultRef} className="scroll-mt-24 mt-6 space-y-4">
           {/* Main answer — the spotlight */}
           <section aria-live="polite" className="rounded-2xl border border-teal/30 bg-panel p-5 sm:p-6">
-            <div className="flex items-center gap-2 text-teal">
-              <CheckCircle2 size={16} />
-              <span className="text-[13px] font-medium">Answer</span>
+            <div className={`flex items-center gap-2 ${isUnavailableResult(answer.answer.result) ? "text-amber" : "text-teal"}`}>
+              {isUnavailableResult(answer.answer.result) ? <XCircle size={16} /> : <CheckCircle2 size={16} />}
+              <span className="text-[13px] font-medium">
+                {isUnavailableResult(answer.answer.result) ? "Answer — the miner reports this result is unavailable" : "Answer"}
+              </span>
             </div>
             <div className="mt-4">
               <ResultView result={answer.answer.result} />

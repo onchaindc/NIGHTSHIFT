@@ -40,7 +40,7 @@ interface RegistryAnswer {
 }
 
 function answer(partial: Partial<RegistryAnswer> & Pick<RegistryAnswer, "verdict" | "confidence" | "reason">): RegistryAnswer {
-  return {
+  const out: RegistryAnswer = {
     available: false,
     package: null,
     ecosystem: null,
@@ -56,7 +56,10 @@ function answer(partial: Partial<RegistryAnswer> & Pick<RegistryAnswer, "verdict
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface NpmPackument {

@@ -40,7 +40,7 @@ interface ThreatAnswer {
 }
 
 function answer(partial: Partial<ThreatAnswer> & Pick<ThreatAnswer, "verdict" | "confidence" | "reason">): ThreatAnswer {
-  return {
+  const out: ThreatAnswer = {
     available: false,
     indicator: null,
     type: null,
@@ -58,7 +58,10 @@ function answer(partial: Partial<ThreatAnswer> & Pick<ThreatAnswer, "verdict" | 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 const EMPTY_BODY_SENTINEL = "no-record";
