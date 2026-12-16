@@ -38,8 +38,32 @@ interface NvdResponse {
       lastModified?: string;
       descriptions?: Array<{ lang?: string; value?: string }>;
       metrics?: { cvssMetricV31?: NvdCvssMetric[]; cvssMetricV30?: NvdCvssMetric[]; cvssMetricV2?: NvdCvssMetric[] };
+      configurations?: Array<{ nodes?: Array<{ cpeMatch?: Array<{ criteria?: string; vulnerable?: boolean }> }> }>;
+      weaknesses?: Array<{ description?: Array<{ value?: string }> }>;
+      references?: Array<{ url?: string; source?: string }>;
     };
   }>;
+}
+
+/** "cpe:2.3:part:vendor:product:version:…" → "vendor product", deduped.
+ *  The spot-check questions ask "Also supply the affected products" — the
+ *  applicability data arrives in the same NVD record, so it is parsed here
+ *  rather than left behind. */
+function productsFromConfigurations(cve: NonNullable<NonNullable<NvdResponse["vulnerabilities"]>[number]["cve"]>): string[] {
+  const out: string[] = [];
+  for (const config of cve.configurations ?? []) {
+    for (const node of config.nodes ?? []) {
+      for (const cpe of node.cpeMatch ?? []) {
+        if (cpe.vulnerable === false) continue;
+        const parts = (cpe.criteria ?? "").split(":");
+        if (parts.length > 4 && parts[0] === "cpe") {
+          const pair = `${parts[3]} ${parts[4]}`.replace(/\\+/g, "");
+          if (pair.trim() && !out.includes(pair)) out.push(pair);
+        }
+      }
+    }
+  }
+  return out.slice(0, 12);
 }
 
 export interface CveMinerAnswer {
@@ -54,7 +78,11 @@ export interface CveMinerAnswer {
   metric_source: string | null;
   score_v2: number | null;
   published: string | null;
+  last_modified: string | null;
   description: string | null;
+  affected_products: string[];
+  cwe_ids: string[];
+  references: string[];
   answer: string | null;
   source: string;
   retrieved_at: string;
@@ -142,7 +170,11 @@ function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict
     metric_source: null,
     score_v2: null,
     published: null,
+    last_modified: null,
     description: null,
+    affected_products: [],
+    cwe_ids: [],
+    references: [],
     answer: null,
     source: "NVD API 2.0 (services.nvd.nist.gov)",
     retrieved_at: new Date().toISOString(),
@@ -250,6 +282,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   const labelSource = v31 ? "CVSS v3.1 (NVD)" : v30 ? "CVSS v3.0 (NVD)" : "CVSS v2 (NVD)";
   const score = best.cvssData.baseScore as number;
+  const affectedProducts = productsFromConfigurations(record);
+  const cweIds = [...new Set((record.weaknesses ?? []).flatMap((w) => (w.description ?? []).map((d) => d.value)).filter((v): v is string => Boolean(v)))].slice(0, 5);
+  const referenceUrls = (record.references ?? []).map((r) => r.url).filter((u): u is string => Boolean(u)).slice(0, 5);
+  const cleanDescription = (descriptionEn ?? "").replace(/\s+/g, " ").trim();
+  const productPart = affectedProducts.length ? ` It affects ${affectedProducts.slice(0, 6).join(", ")}.` : "";
+  const answerText = `The CVSS v3 base score of ${id} is ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}).${productPart} ${cleanDescription ? `Summary: ${cleanDescription.slice(0, 220)}` : ""}`.trim();
   return NextResponse.json(
     answer({
       available: true,
@@ -263,10 +301,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       metric_source: labelSource,
       score_v2: v2?.cvssData?.baseScore ?? null,
       published: record.published ?? null,
+      last_modified: record.lastModified ?? null,
       description: descriptionEn,
+      affected_products: affectedProducts,
+      cwe_ids: cweIds,
+      references: referenceUrls,
       confidence: 0.99,
-      reason: `${id} base score ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}) read live from NVD ${labelSource}.`,
-      answer: `The CVSS v3 base score of ${id} is ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}).`,
+      reason: `${id} base score ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}) read live from NVD ${labelSource}${affectedProducts.length ? `, ${affectedProducts.length} affected product(s) from NVD configurations` : ""}.`,
+      answer: answerText,
     }),
     { headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" } },
   );
