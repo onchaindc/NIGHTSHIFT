@@ -76,6 +76,14 @@ for (const entry of EVM_CATALOG) {
 // question resolve to a chain key in one map read. First writer wins, and the
 // catalog is verified-first ordered, so a live-verified chain outranks a
 // same-keyword chain that could not be verified.
+// Question words that appear in nearly every gas question and must never
+// resolve to a chain, whatever a catalog keyword says.
+const TOKEN_STOPWORDS = new Set([
+  "gas", "price", "prices", "right", "now", "today", "current", "currently", "on", "in", "for",
+  "of", "the", "is", "what", "whats", "how", "much", "fee", "fees", "cost", "gwei", "wei",
+  "network", "chain", "please", "show", "get", "check", "look", "value", "worth", "about",
+  "tell", "me", "us", "native", "unit", "per", "transaction", "transfer", "swap", "tx",
+]);
 const TOKEN_TO_KEY = new Map<string, string>();
 for (const [key, def] of Object.entries(CHAINS)) {
   for (const kw of def.keywords) {
@@ -144,6 +152,7 @@ function detectChain(query: string, stated: string): { key: string; label: strin
   }
   const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
   for (const token of tokens) {
+    if (TOKEN_STOPWORDS.has(token)) continue;
     const hit = TOKEN_TO_KEY.get(token);
     if (hit) return { key: hit, label: CHAINS[hit].label };
   }
