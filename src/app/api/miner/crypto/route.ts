@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cached } from "@/lib/minerx";
 import { fetchChartMeta } from "@/lib/yahoo";
 import { minerRoute } from "@/lib/miner-activity";
 
@@ -142,6 +143,68 @@ async function fetchBinanceUsPrice(symbol: string): Promise<number> {
   return v;
 }
 
+/**
+ * CoinGecko's full coin catalog (id, symbol, name) cached for a day — used
+ * ONLY to turn an asset NAME into a ticker when the hand map and the
+ * question's own symbols fail. The price read itself stays on Yahoo/Coinbase/
+ * Binance.US; a coin that none of them list is refused, not guessed.
+ */
+interface CatalogCoin { id: string; symbol: string; name: string }
+
+async function coinCatalog(): Promise<CatalogCoin[] | null> {
+  try {
+    return await cached("coingecko:coins-list", 24 * 60 * 60_000, async () => {
+      const res = await fetch("https://api.coingecko.com/api/v3/coins/list", {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`CoinGecko HTTP ${res.status}`);
+      return (await res.json()) as CatalogCoin[];
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Strips question framing so the remaining phrase is the asset candidate. */
+function assetPhrase(query: string): string | null {
+  const stripped = query
+    .toLowerCase()
+    .replace(/[?!.]/g, " ")
+    .replace(/\b(?:what|whats|is|the|current(?:ly)?|price|of|how|much|worth|value|right|now|today|in|us|usd|dollars|us dollars|quote|for|give|show|me|tell|about|please)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped.length >= 3 ? stripped : null;
+}
+
+/** Resolves a prose asset name against the CoinGecko catalog: exact name,
+ *  exact symbol, then name startswith/includes for longer phrases. */
+async function resolveAssetFromCatalog(query: string): Promise<string | null> {
+  const phrase = assetPhrase(query);
+  if (!phrase) return null;
+  const catalog = await coinCatalog();
+  if (!catalog) return null;
+  const candidates = [phrase, ...phrase.split(" ").slice(-2).join(" "), phrase.split(" ").slice(-1)[0]]
+    .filter((c) => c && c.length >= 2) as string[];
+  for (const cand of candidates) {
+    const exactName = catalog.find((c) => c.name.toLowerCase() === cand);
+    if (exactName) return exactName.symbol.toUpperCase();
+    const exactSymbol = catalog.find((c) => c.symbol.toLowerCase() === cand);
+    if (exactSymbol) return exactSymbol.symbol.toUpperCase();
+  }
+  const longest = candidates[0];
+  if (longest.length >= 4) {
+    const prefix = catalog.find((c) => c.name.toLowerCase().startsWith(longest));
+    if (prefix) return prefix.symbol.toUpperCase();
+  }
+  if (longest.length >= 5) {
+    const inside = catalog.find((c) => c.name.toLowerCase().includes(longest));
+    if (inside) return inside.symbol.toUpperCase();
+  }
+  return null;
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
@@ -149,7 +212,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     (url.searchParams.get("symbol") ?? url.searchParams.get("asset") ?? url.searchParams.get("ticker") ?? "")
       .trim()
       .toUpperCase();
-  const symbol = /^[A-Z]{2,6}$/.test(stated) ? stated : extractAsset(query);
+  let symbol = /^[A-Z]{2,6}$/.test(stated) ? stated : extractAsset(query);
+  // A named asset the hand map does not know ("Injective") resolves through
+  // the CoinGecko catalog before the route gives up on the question.
+  if (!symbol && !stated) {
+    symbol = await resolveAssetFromCatalog(query);
+  }
 
   if (!symbol) {
     return NextResponse.json(
