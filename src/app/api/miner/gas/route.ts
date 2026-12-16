@@ -72,6 +72,20 @@ for (const entry of EVM_CATALOG) {
   CHAINS[entry.key] = { kind: "evm", rpcs: entry.rpcs, label: entry.label, keywords: entry.keywords };
 }
 
+// Chains the catalog misses but whose public RPC is verified keyless from
+// this deployment (probed live before being listed).
+const MANUAL_EVM_ENTRIES: EvmChain[] = [
+  { kind: "evm", rpcs: ["https://rpc.hyperliquid.xyz/evm"], label: "Hyperliquid EVM", keywords: ["hyperevm", "hyper evm", "hyperliquid", "hyperliquid evm", "hypevm"] },
+];
+for (const entry of MANUAL_EVM_ENTRIES) {
+  CHAINS[entry.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")] = entry;
+}
+
+// Rebrands the catalog dropped: an old name resolves to the live chain.
+const TOKEN_ALIASES: Record<string, string> = {
+  klaytn: "kaia",
+};
+
 // Fast token lookup across the whole catalog: word-boundary tokens from the
 // question resolve to a chain key in one map read. First writer wins, and the
 // catalog is verified-first ordered, so a live-verified chain outranks a
@@ -153,7 +167,7 @@ function detectChain(query: string, stated: string): { key: string; label: strin
   const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
   for (const token of tokens) {
     if (TOKEN_STOPWORDS.has(token)) continue;
-    const hit = TOKEN_TO_KEY.get(token);
+    const hit = TOKEN_TO_KEY.get(TOKEN_ALIASES[token] ?? token);
     if (hit) return { key: hit, label: CHAINS[hit].label };
   }
   return null;
