@@ -47,7 +47,7 @@ interface RdapAnswer {
 }
 
 function answer(partial: Partial<RdapAnswer> & Pick<RdapAnswer, "verdict" | "confidence" | "reason">): RdapAnswer {
-  return {
+  const out: RdapAnswer = {
     available: false,
     domain: null,
     host: null,
@@ -70,7 +70,11 @@ function answer(partial: Partial<RdapAnswer> & Pick<RdapAnswer, "verdict" | "con
     summary: null,
     answer: null,
     ...partial,
+
   };
+  if (out.summary == null && out.reason) out.summary = out.reason;
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface RdapRecord {

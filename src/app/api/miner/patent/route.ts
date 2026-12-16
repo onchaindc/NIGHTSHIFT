@@ -38,7 +38,7 @@ interface PatentAnswer {
 }
 
 function answer(partial: Partial<PatentAnswer> & Pick<PatentAnswer, "verdict" | "confidence" | "reason">): PatentAnswer {
-  return {
+  const out: PatentAnswer = {
     available: false,
     patent_number: null,
     title: null,
@@ -52,7 +52,10 @@ function answer(partial: Partial<PatentAnswer> & Pick<PatentAnswer, "verdict" | 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface PatentsViewResponse {

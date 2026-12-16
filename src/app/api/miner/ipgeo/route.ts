@@ -58,7 +58,7 @@ interface IpGeoAnswer {
 }
 
 function answer(partial: Partial<IpGeoAnswer> & Pick<IpGeoAnswer, "verdict" | "confidence" | "reason">): IpGeoAnswer {
-  return {
+  const out: IpGeoAnswer = {
     available: false,
     ip: null,
     country: null,
@@ -76,7 +76,10 @@ function answer(partial: Partial<IpGeoAnswer> & Pick<IpGeoAnswer, "verdict" | "c
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 async function fromIpwhois(ip: string): Promise<GeoRecord> {

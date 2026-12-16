@@ -44,7 +44,7 @@ interface AcademicAnswer {
 }
 
 function answer(partial: Partial<AcademicAnswer> & Pick<AcademicAnswer, "verdict" | "confidence" | "reason">): AcademicAnswer {
-  return {
+  const out: AcademicAnswer = {
     available: false,
     query: null,
     count: null,
@@ -57,7 +57,10 @@ function answer(partial: Partial<AcademicAnswer> & Pick<AcademicAnswer, "verdict
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 function queryFrom(url: URL): string {

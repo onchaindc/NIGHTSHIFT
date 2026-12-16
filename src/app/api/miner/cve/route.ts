@@ -159,7 +159,7 @@ async function fetchCircl(id: string): Promise<CirclCve | null> {
 }
 
 function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict" | "confidence" | "reason">): CveMinerAnswer {
-  return {
+  const out: CveMinerAnswer = {
     available: false,
     id: null,
     score: null,
@@ -179,7 +179,10 @@ function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict
     source: "NVD API 2.0 (services.nvd.nist.gov)",
     retrieved_at: new Date().toISOString(),
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {

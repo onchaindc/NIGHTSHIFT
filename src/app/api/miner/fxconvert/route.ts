@@ -45,7 +45,7 @@ export interface FxConvertAnswer {
 }
 
 function answer(partial: Partial<FxConvertAnswer> & Pick<FxConvertAnswer, "verdict" | "confidence" | "reason">): FxConvertAnswer {
-  return {
+  const out: FxConvertAnswer = {
     available: false,
     from_currency: null,
     to_currency: null,
@@ -60,7 +60,10 @@ function answer(partial: Partial<FxConvertAnswer> & Pick<FxConvertAnswer, "verdi
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 /** Currency words that appear as prose rather than ISO codes in questions. */

@@ -39,7 +39,7 @@ interface ReviewAnswer {
 }
 
 function answer(partial: Partial<ReviewAnswer> & Pick<ReviewAnswer, "verdict" | "confidence" | "reason">): ReviewAnswer {
-  return {
+  const out: ReviewAnswer = {
     available: false,
     app_name: null,
     app_id: null,
@@ -56,7 +56,10 @@ function answer(partial: Partial<ReviewAnswer> & Pick<ReviewAnswer, "verdict" | 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 interface ItunesSearch {

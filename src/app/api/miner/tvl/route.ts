@@ -44,7 +44,7 @@ interface TvlAnswer {
 }
 
 function answer(partial: Partial<TvlAnswer> & Pick<TvlAnswer, "verdict" | "confidence" | "reason">): TvlAnswer {
-  return {
+  const out: TvlAnswer = {
     available: false,
     protocol: null,
     slug: null,
@@ -58,7 +58,10 @@ function answer(partial: Partial<TvlAnswer> & Pick<TvlAnswer, "verdict" | "confi
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
+
   };
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
 }
 
 function extractProtocol(text: string): string | null {
