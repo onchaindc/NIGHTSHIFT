@@ -266,8 +266,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (!game) {
     // League known but no game matches the asked team.
     if (teamNeedle) {
+      // For a named pair with no head-to-head anywhere in the search window,
+      // the useful honest answer says so and names each side's next fixture.
+      const nextForNeedle = pairWanted
+        ? parsed.find((g) => coversAny(g) && g.state === "pre") ?? null
+        : null;
+      const why = pairWanted
+        ? `No ${league.label} head-to-head matching both named teams is live today or finished within the last 7 days${nextForNeedle ? `; the next fixture involving either team is ${nextForNeedle.away} @ ${nextForNeedle.home} (${nextForNeedle.detail || nextForNeedle.date || "scheduled"})` : ""} — no score is guessed for a match that is not being played.`
+        : `No ${league.label} game matches that team${date ? ` on ${date}` : " today"} — they may not be playing.`;
       return NextResponse.json(
-        answer({ verdict: "team_not_playing", league: league.label, date, confidence: 0.6, reason: `No ${league.label} game matches that team${date ? ` on ${date}` : " today"} — they may not be playing.` }),
+        answer({ verdict: "team_not_playing", league: league.label, date, confidence: 0.6, reason: why, answer: why }),
         { headers: jsonHeaders(120, 1800) },
       );
     }
