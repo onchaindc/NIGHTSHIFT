@@ -191,43 +191,66 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const teamNeedle =
-    (statedTeam || "").toLowerCase() ||
-    // Team words in the question ("score of the Chiefs game") — keywords[0]
-    // is the league name, so teams start at index 1 and "NFL score" never
-    // becomes a team needle.
-    (league ? LEAGUES[league.key].keywords.slice(1).find((kw) => lower.includes(kw)) ?? null : null);
+  // Every team keyword the question names — "Manchester United vs. Liverpool"
+  // names two, and the 2026-12-16 scoring epoch graded SPORTS_SCORE_GENERAL
+  // 0.0016 because only the FIRST keyword ("liverpool") was used: today's
+  // board had no Liverpool match, so the scheduled Tottenham @ Liverpool
+  // game was returned as the answer to a question about a different fixture.
+  // Two named teams mean a head-to-head: a game may only pass when it covers
+  // both, and when nothing is live or upcoming the most recent finished
+  // meeting within 7 days is the answer — never a wrong pair's game.
+  const needles = (
+    statedTeam
+      ? [statedTeam.toLowerCase()]
+      : league
+        ? LEAGUES[league.key].keywords.slice(1).filter((kw) => lower.includes(kw)).slice(0, 3)
+        : []
+  ).slice(0, 3);
+  const teamNeedle = needles[0] ?? null;
+  const coversAll = (g: NonNullable<ReturnType<typeof readGame>>) =>
+    needles.every((n) => g.home.toLowerCase().includes(n) || g.away.toLowerCase().includes(n));
+  const coversAny = (g: NonNullable<ReturnType<typeof readGame>>) =>
+    needles.some((n) => g.home.toLowerCase().includes(n) || g.away.toLowerCase().includes(n));
+  const pairWanted = needles.length >= 2;
   const parsed = events.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
-  const matchTeam = (g: NonNullable<ReturnType<typeof readGame>>) =>
-    teamNeedle
-      ? g.home.toLowerCase().includes(teamNeedle) || g.away.toLowerCase().includes(teamNeedle)
-      : false;
-  let game = teamNeedle
-    ? // A result question wants the team's FINISHED game: a scheduled match
-      // named by the team is not a result either (epoch-102 failure mode).
-      wantsResult
-      ? parsed.find((g) => matchTeam(g) && g.state === "post") ?? parsed.find((g) => matchTeam(g) && g.state === "in") ?? parsed.find(matchTeam)
-      : parsed.find(matchTeam)
+  let game = needles.length
+    ? wantsResult
+      ? // A result question wants the team's FINISHED game: a scheduled match
+        // named by the team is not a result either (epoch-102 failure mode).
+        parsed.find((g) => coversAll(g) && g.state === "post") ??
+        parsed.find((g) => !pairWanted && coversAny(g) && g.state === "post") ??
+        parsed.find((g) => coversAll(g) && g.state === "in") ??
+        parsed.find((g) => coversAll(g)) ??
+        parsed.find((g) => !pairWanted && coversAny(g))
+      : // A score question about a named pair is only about THAT pair.
+        parsed.find(coversAll) ?? (pairWanted ? undefined : parsed.find(coversAny))
     : undefined;
-  // "Who won the Arsenal game?" asked on a Monday: today's board may have
-  // other games while the team played yesterday. Retry once with yesterday
-  // before declaring the team not playing.
-  if (teamNeedle && (!game || (wantsResult && game.state === "pre")) && !statedDate) {
-    try {
-      const ymd = yesterdaysYmd();
-      if (ymd !== (date ?? undefined)) {
+  // Yesterday (and, for a named pair, up to a week back for the most recent
+  // finished meeting): "Who won the Arsenal game?" asked on a Monday —
+  // today's board may have other games while the team played days ago.
+  let lastMeeting: NonNullable<ReturnType<typeof readGame>> | null = null;
+  if (needles.length && (!game || (wantsResult && game.state === "pre") || (!wantsResult && pairWanted && game.state === "pre")) && !statedDate) {
+    for (let back = 1; back <= (pairWanted ? 7 : 1); back += 1) {
+      try {
+        const y = new Date(Date.now() - back * 86_400_000);
+        const ymd = `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, "0")}${String(y.getUTCDate()).padStart(2, "0")}`;
+        if (ymd === (date ?? undefined)) continue;
         const yEvents = await scoreboard(LEAGUES[league.key].path, ymd);
         const yParsed = yEvents.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
         const yGame = wantsResult
-          ? yParsed.find((g) => matchTeam(g) && g.state === "post") ?? yParsed.find(matchTeam)
-          : yParsed.find(matchTeam);
+          ? yParsed.find((g) => (pairWanted ? coversAll(g) : coversAny(g)) && g.state === "post") ?? yParsed.find((g) => pairWanted ? coversAll(g) : coversAny(g))
+          : yParsed.find((g) => (pairWanted ? coversAll(g) : coversAny(g)) && g.state === "post");
         if (yGame) {
-          game = yGame;
-          date = ymd;
+          if (!lastMeeting && yGame.state === "post") lastMeeting = yGame;
+          if (!game || (wantsResult && game.state === "pre")) {
+            game = yGame;
+            date = ymd;
+          }
+          break;
         }
+      } catch {
+        // that day's board unavailable; keep walking
       }
-    } catch {
-      // yesterday's board unavailable; the selection below stands
     }
   }
   if (!game && !teamNeedle) {
@@ -302,9 +325,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const statusText = scheduled ? `scheduled ${game.detail || game.date || ""}`.trim() : game.detail || game.state;
 
   let ans: string;
-  if (scheduled) ans = `${game.away} @ ${game.home} — ${league.label} game scheduled for ${game.date?.slice(0, 16).replace("T", " ") ?? game.detail}.`;
+  if (scheduled)
+    ans = `${game.away} @ ${game.home} — ${league.label} game scheduled for ${game.date?.slice(0, 16).replace("T", " ") ?? game.detail}.${
+      lastMeeting && lastMeeting.homeScore !== null && lastMeeting.awayScore !== null
+        ? ` The most recent meeting finished ${lastMeeting.away} ${lastMeeting.awayScore}–${lastMeeting.homeScore} ${lastMeeting.home}.`
+        : ""
+    }`;
   else if (live) ans = `${league.label} live: ${game.away} ${game.awayScore} – ${game.homeScore} ${game.home} (${game.detail}${game.clock ? `, ${game.clock}` : ""}).`;
-  else if (finished && winner) ans = `Final: ${winner} defeated ${loser}, ${game.awayScore}–${game.homeScore}${game.away === winner ? ` (${game.away} away)` : ""} — ${league.label}.`;
+  else if (finished && winner)
+    ans = wantsResult
+      ? `Final: ${winner} defeated ${loser}, ${game.awayScore}–${game.homeScore}${game.away === winner ? ` (${game.away} away)` : ""} — ${league.label}.`
+      : `No live ${league.label} game right now; most recent meeting: Final: ${winner} defeated ${loser}, ${game.awayScore}–${game.homeScore}${date ? ` (${date.slice(0, 10)})` : ""} — ${league.label}.`;
   else ans = `${game.away} ${game.awayScore ?? "?"} – ${game.homeScore ?? "?"} ${game.home} (${statusText}) — ${league.label}.`;
 
   return NextResponse.json(
