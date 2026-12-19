@@ -1,18 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchChartMeta } from "@/lib/yahoo";
+import { getAllow404, getText } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — STOCK_PRICE_US_EQUITY.
  *
- * Answers "what is the current share price of <TICKER>?" from Yahoo Finance's
- * keyless chart API, shaped for the node's signal mapping (`confidence`,
- * `verdict`, `reason`) with the price under every alias an evaluator
- * plausibly reads. The question arrives verbatim (`query`); the ticker is
- * recovered from it when the builder has no dedicated field — an explicit
- * ticker/symbol param wins, then $TICKER / ALLCAPS tokens, then a small
- * well-known company-name map. Unknown names are "not identified", never a
- * guessed quote.
+ * Answers "what is the current share price of <TICKER>?" shaped for the
+ * node's signal mapping (`confidence`, `verdict`, `reason`) with the price
+ * under every alias an evaluator plausibly reads. The question arrives
+ * verbatim (`query`); the ticker is recovered from it when the builder has
+ * no dedicated field — an explicit ticker/symbol param wins, then $TICKER /
+ * ALLCAPS tokens, then a small well-known company-name map. Unknown names
+ * are "not identified", never a guessed quote.
+ *
+ * Quote reads, in order (2026-12-19 hardening — a live production check that
+ * day showed Yahoo HTTP 429, Stooq HTTP 404 and "Nasdaq: fetch failed" all at
+ * once, so the fallback chain was widened):
+ *   1. Yahoo chart API (query1/query2 alternating, retried in lib/yahoo).
+ *   2. Stooq's keyless end-of-quote CSV — read through the shared node:http
+ *      core request, not global fetch (Next.js instruments global fetch in
+ *      ways that break some upstream hosts; that is what "Nasdaq: fetch
+ *      failed" was), with both the `sym.us` and bare `sym` forms tried.
+ *   3. Nasdaq's public quote API — same core request stack.
+ *   4. Finnhub quote API — optional free-tier read, only when
+ *      FINNHUB_API_KEY is set (server-side only).
+ *   5. Twelve Data price API — optional free-tier read, only when
+ *      TWELVEDATA_API_KEY is set (server-side only).
+ * A failed read never invents a price.
  */
 
 export const runtime = "nodejs";
@@ -139,43 +154,71 @@ export function extractSymbol(text: string): string | null {
 }
 
 /** Stooq's keyless end-of-quote CSV — the fallback read when Yahoo throttles
- *  the deployment. Close is the last traded price; during market hours that is
- *  the live quote, and outside them the latest close (spot-checks compare
+ *  the deployment. Read through the shared node:http core request (global
+ *  fetch breaks on this host), trying both the `sym.us` and bare `sym`
+ *  forms. Close is the last traded price; during market hours that is the
+ *  live quote, and outside them the latest close (spot-checks compare
  *  against the market price with a tolerance, so a closed market still lands
  *  inside it). */
 async function fetchStooqClose(symbol: string): Promise<{ close: number; when: string | null }> {
-  const url = `https://stooq.com/q/l/?s=${encodeURIComponent(symbol.toLowerCase())}.us&f=sd2t2ohlcv&h&e=csv`;
-  const res = await fetch(url, {
-    headers: { "User-Agent": UA, Accept: "text/csv" },
-    signal: AbortSignal.timeout(12_000),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Stooq HTTP ${res.status}`);
-  const rows = (await res.text()).trim().split("\n");
-  if (rows.length < 2) throw new Error("empty Stooq response");
-  const cols = rows[1].split(","); // Symbol,Date,Time,Open,High,Low,Close,Volume
-  const close = Number(cols[6]);
-  if (!Number.isFinite(close) || close <= 0) throw new Error("Stooq returned no close price");
-  const when = cols[1] && cols[2] ? `${cols[1]}T${cols[2]}Z` : null;
-  return { close, when };
+  let lastErr = "unknown";
+  for (const form of [`${symbol.toLowerCase()}.us`, symbol.toLowerCase()]) {
+    try {
+      const csv = (await getText(`https://stooq.com/q/l/?s=${encodeURIComponent(form)}&f=sd2t2ohlcv&h&e=csv`, 12_000)).trim();
+      const rows = csv.split("\n");
+      if (rows.length < 2) throw new Error("empty Stooq response");
+      const cols = rows[1].split(","); // Symbol,Date,Time,Open,High,Low,Close,Volume
+      const close = Number(cols[6]);
+      if (!Number.isFinite(close) || close <= 0) throw new Error("Stooq returned no close price");
+      const when = cols[1] && cols[2] ? `${cols[1]}T${cols[2]}Z` : null;
+      return { close, when };
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    }
+  }
+  throw new Error(lastErr);
 }
 
-/** Nasdaq's public quote API — the third read when both Yahoo and Stooq fail.
- *  Serves NYSE listings too (assetclass=stocks covers the consolidated tape). */
+/** Nasdaq's public quote API — the third keyless read. Serves NYSE listings
+ *  too (assetclass=stocks covers the consolidated tape). getAllow404 rides
+ *  the same core request stack and hands back the status even on 404, so a
+ *  missing symbol stays distinguishable from a connection failure. */
 async function fetchNasdaqQuote(symbol: string): Promise<{ last: number; when: string | null }> {
-  const res = await fetch(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info?assetclass=stocks`, {
-    headers: { "User-Agent": UA, Accept: "application/json" },
-    signal: AbortSignal.timeout(12_000),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Nasdaq HTTP ${res.status}`);
-  const body = (await res.json()) as {
+  const { status, body } = await getAllow404<{
     data?: { primaryData?: { lastSalePrice?: string; lastTradeTimestamp?: string } } | null;
-  };
-  const raw = body.data?.primaryData?.lastSalePrice ?? "";
+  }>(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info?assetclass=stocks`, 15_000);
+  if (status === 404) throw new Error("Nasdaq HTTP 404");
+  const raw = body?.data?.primaryData?.lastSalePrice ?? "";
   const last = Number(String(raw).replace(/[$,]/g, ""));
-  if (!Number.isFinite(last) || last <= 0) throw new Error("Nasdaq returned no last sale price");
-  return { last, when: body.data?.primaryData?.lastTradeTimestamp ?? null };
+  if (!Number.isFinite(last) || last <= 0) throw new Error(`Nasdaq HTTP ${status} returned no last sale price`);
+  return { last, when: body?.data?.primaryData?.lastTradeTimestamp ?? null };
+}
+
+/** Finnhub's free-tier quote — only read when FINNHUB_API_KEY is configured
+ *  (free tier, no card; the key stays server-side). */
+async function fetchFinnhubQuote(symbol: string): Promise<{ last: number }> {
+  const key = process.env.FINNHUB_API_KEY;
+  if (!key) throw new Error("Finnhub key not configured");
+  const body = await getJson<{ c?: number }>(
+    `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(key)}`,
+    12_000,
+  );
+  if (typeof body.c !== "number" || body.c <= 0) throw new Error("Finnhub returned no current price");
+  return { last: body.c };
+}
+
+/** Twelve Data's free-tier price — only read when TWELVEDATA_API_KEY is
+ *  configured (free tier, no card; the key stays server-side). */
+async function fetchTwelveDataPrice(symbol: string): Promise<{ last: number }> {
+  const key = process.env.TWELVEDATA_API_KEY;
+  if (!key) throw new Error("Twelve Data key not configured");
+  const body = await getJson<{ price?: string }>(
+    `https://api.twelvedata.com/v1/price?symbol=${encodeURIComponent(symbol)}&apikey=${encodeURIComponent(key)}`,
+    12_000,
+  );
+  const price = Number(body.price);
+  if (!Number.isFinite(price) || price <= 0) throw new Error("Twelve Data returned no price");
+  return { last: price };
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
@@ -197,20 +240,24 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   let meta: Record<string, unknown> | null = null;
-  let stooq: { close: number; when: string | null } | null = null;
-  let nasdaq: { last: number; when: string | null } | null = null;
   let yahooErr = "unknown";
   try {
     meta = await fetchChartMeta(symbol);
   } catch (err) {
     yahooErr = err instanceof Error ? err.message : String(err);
+
+    // Widen the fallback ladder: Stooq → Nasdaq → Finnhub* → Twelve Data*.
+    // (* free-tier reads that need optional env keys; skipped when unset.)
     let stooqErr = "not attempted";
+    let stooq: { close: number; when: string | null } | null = null;
     try {
       stooq = await fetchStooqClose(symbol);
     } catch (err2) {
       stooqErr = err2 instanceof Error ? err2.message : String(err2);
     }
+
     let nasdaqErr = "not attempted";
+    let nasdaq: { last: number; when: string | null } | null = null;
     if (!stooq) {
       try {
         nasdaq = await fetchNasdaqQuote(symbol);
@@ -218,38 +265,106 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         nasdaqErr = err3 instanceof Error ? err3.message : String(err3);
       }
     }
+
+    let finnhubErr = "not attempted";
+    let finnhub: { last: number } | null = null;
     if (!stooq && !nasdaq) {
+      try {
+        finnhub = await fetchFinnhubQuote(symbol);
+      } catch (err4) {
+        finnhubErr = err4 instanceof Error ? err4.message : String(err4);
+      }
+    }
+
+    let twelveErr = "not attempted";
+    let twelve: { last: number } | null = null;
+    if (!stooq && !nasdaq && !finnhub) {
+      try {
+        twelve = await fetchTwelveDataPrice(symbol);
+      } catch (err5) {
+        twelveErr = err5 instanceof Error ? err5.message : String(err5);
+      }
+    }
+
+    if (!stooq && !nasdaq && !finnhub && !twelve) {
+      const definitive404 =
+        yahooErr.includes("HTTP 404") &&
+        stooqErr.includes("HTTP 404") &&
+        nasdaqErr.includes("HTTP 404");
       return NextResponse.json(
         answer({
-          verdict: yahooErr.includes("HTTP 404") && stooqErr.includes("HTTP 404") && nasdaqErr.includes("HTTP 404")
-            ? "not_found_on_yahoo"
-            : "upstream_error",
+          verdict: definitive404 ? "not_found_on_yahoo" : "upstream_error",
           symbol,
           confidence: 0,
-          reason: `All quote reads failed (Yahoo: ${yahooErr}; Stooq: ${stooqErr}; Nasdaq: ${nasdaqErr}); no answer is guessed from a failed read.`,
+          reason: `All quote reads failed (Yahoo: ${yahooErr}; Stooq: ${stooqErr}; Nasdaq: ${nasdaqErr}; Finnhub: ${finnhubErr}; Twelve Data: ${twelveErr}); no answer is guessed from a failed read.`,
         }),
         { status: 200, headers: { "Cache-Control": "no-store" } },
       );
     }
-    const price = stooq ? stooq.close : nasdaq!.last;
-    const via = stooq ? "Stooq's consolidated quote" : "Nasdaq's public quote API";
+
+    if (stooq) {
+      return NextResponse.json(
+        answer({
+          available: true,
+          verdict: "quoted",
+          symbol,
+          price_usd: stooq.close,
+          price: stooq.close,
+          regular_market_price: stooq.close,
+          last_price: stooq.close,
+          current_price: stooq.close,
+          currency: "USD",
+          exchange: "Stooq consolidated US quote",
+          market_time: stooq.when,
+          confidence: 0.94,
+          source: "Stooq consolidated quote (stooq.com)",
+          reason: `${symbol} last price $${stooq.close} USD read live from Stooq's consolidated quote (Yahoo unavailable).`,
+          answer: `${symbol} is trading at $${stooq.close} USD.`,
+        }),
+        { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
+      );
+    }
+    if (nasdaq) {
+      return NextResponse.json(
+        answer({
+          available: true,
+          verdict: "quoted",
+          symbol,
+          price_usd: nasdaq.last,
+          price: nasdaq.last,
+          regular_market_price: nasdaq.last,
+          last_price: nasdaq.last,
+          current_price: nasdaq.last,
+          currency: "USD",
+          exchange: "Nasdaq consolidated tape",
+          market_time: nasdaq.when,
+          confidence: 0.93,
+          source: "Nasdaq public quote API (api.nasdaq.com)",
+          reason: `${symbol} last price $${nasdaq.last} USD read live from Nasdaq's public quote API (Yahoo unavailable).`,
+          answer: `${symbol} is trading at $${nasdaq.last} USD.`,
+        }),
+        { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
+      );
+    }
+    const via = finnhub
+      ? { price: finnhub.last, source: "Finnhub quote API (finnhub.io, free tier)", label: "Finnhub's quote API" }
+      : { price: twelve!.last, source: "Twelve Data price API (twelvedata.com, free tier)", label: "Twelve Data's price API" };
     return NextResponse.json(
       answer({
         available: true,
         verdict: "quoted",
         symbol,
-        price_usd: price,
-        price,
-        regular_market_price: price,
-        last_price: price,
-        current_price: price,
+        price_usd: via.price,
+        price: via.price,
+        regular_market_price: via.price,
+        last_price: via.price,
+        current_price: via.price,
         currency: "USD",
-        exchange: stooq ? "Stooq consolidated US quote" : "Nasdaq consolidated tape",
-        market_time: stooq ? stooq.when : nasdaq!.when,
-        confidence: stooq ? 0.94 : 0.93,
-        source: stooq ? "Stooq consolidated quote (stooq.com)" : "Nasdaq public quote API (api.nasdaq.com)",
-        reason: `${symbol} last price $${price} USD read live from ${via} (Yahoo unavailable).`,
-        answer: `${symbol} is trading at $${price} USD.`,
+        exchange: via.label,
+        confidence: 0.94,
+        source: via.source,
+        reason: `${symbol} last price $${via.price} USD read live from ${via.label} (Yahoo unavailable).`,
+        answer: `${symbol} is trading at $${via.price} USD.`,
       }),
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
     );
