@@ -3,7 +3,7 @@
   "crons": [
     {
       "path": "/api/acp/tick",
-      "schedule": "*/15 * * * *"
+      "schedule": "43 6 * * *"
     },
     {
       "path": "/api/watches/scheduler-tick",
