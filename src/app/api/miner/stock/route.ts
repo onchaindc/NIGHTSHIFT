@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchChartMeta } from "@/lib/yahoo";
-import { getAllow404, getText } from "@/lib/minerx";
+import { getAllow404, getJson, getText } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
