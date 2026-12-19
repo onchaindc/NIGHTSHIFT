@@ -27,10 +27,10 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const LEAGUES: Record<string, { path: string; label: string; keywords: string[] }> = {
-  nfl: { path: "football/nfl", label: "NFL", keywords: ["nfl", "chiefs", "eagles", "cowboys", "patriots", "packers", "49ers", "raiders", "bills", "dolphins", "jets", "giants", "steelers", "ravens", "bengals", "browns", "broncos", "chargers", "rams", "seahawks", "49ers", "bears", "lions", "vikings", "falcons", "saints", "buccaneers", "panthers", "cardinals", "titans", "colts", "texans", "jaguars", "commanders", "football"] },
-  nba: { path: "basketball/nba", label: "NBA", keywords: ["nba", "lakers", "celtics", "warriors", "bulls", "knicks", "heat", "suns", "bucks", "nuggets", "mavericks", "clippers", "grizzlies", "cavaliers", "cavs", "raptors", "hawks", "hornets", "jazz", "kings", "spurs", "rockets", "trail blazers", "blazers", "pelicans", "pistons", "pacers", "magic", "wizards", "nets", "sixers", "76ers", "thunder", "timberwolves"] },
-  mlb: { path: "baseball/mlb", label: "MLB", keywords: ["mlb", "baseball", "yankees", "red sox", "dodgers", "mets", "cubs", "braves", "astros", "phillies", "orioles", "rangers", "guardians", "mariners", "rays", "blue jays", "twins", "padres", "brewers", "cardinals", "rockies", "marlins", "pirates", "reds", "royals", "tigers", "white sox", "athletics", "nationals"] },
-  nhl: { path: "hockey/nhl", label: "NHL", keywords: ["nhl", "hockey", "bruins", "rangers", "maple leafs", "leafs", "canadiens", "oilers", "flames", "penguins", "blackhawks", "red wings", "devils", "islanders", "sabres", "senators", "lightning", "panthers", "hurricanes", "capitals", "flyers", "stars", "avalanche", "wild", "jets", "kraken", "golden knights", "sharks", "ducks", "kings hockey", "predators", "blue jackets", "canucks", "utah hockey"] },
+  nfl: { path: "football/nfl", label: "NFL", keywords: ["nfl", "chiefs", "eagles", "cowboys", "patriots", "packers", "49ers", "raiders", "bills", "dolphins", "new york jets", "ny jets", "new york giants", "ny giants", "steelers", "ravens", "bengals", "browns", "broncos", "chargers", "rams", "seahawks", "bears", "lions", "vikings", "falcons", "saints", "buccaneers", "carolina panthers", "arizona cardinals", "titans", "colts", "texans", "jaguars", "commanders", "football"] },
+  nba: { path: "basketball/nba", label: "NBA", keywords: ["nba", "lakers", "celtics", "warriors", "bulls", "knicks", "heat", "suns", "bucks", "nuggets", "mavericks", "clippers", "grizzlies", "cavaliers", "cavs", "raptors", "hawks", "hornets", "jazz", "sacramento kings", "spurs", "rockets", "trail blazers", "blazers", "pelicans", "pistons", "pacers", "magic", "wizards", "nets", "sixers", "76ers", "thunder", "timberwolves"] },
+  mlb: { path: "baseball/mlb", label: "MLB", keywords: ["mlb", "baseball", "yankees", "red sox", "dodgers", "mets", "cubs", "braves", "astros", "phillies", "orioles", "texas rangers", "guardians", "mariners", "rays", "blue jays", "twins", "padres", "brewers", "cardinals", "rockies", "marlins", "pirates", "reds", "royals", "tigers", "white sox", "athletics", "nationals", "san francisco giants", "sf giants"] },
+  nhl: { path: "hockey/nhl", label: "NHL", keywords: ["nhl", "hockey", "bruins", "rangers", "maple leafs", "leafs", "canadiens", "oilers", "flames", "penguins", "blackhawks", "red wings", "devils", "islanders", "sabres", "senators", "lightning", "panthers", "hurricanes", "capitals", "flyers", "stars", "avalanche", "wild", "jets", "kraken", "golden knights", "sharks", "ducks", "kings", "kings hockey", "la kings", "los angeles kings", "predators", "blue jackets", "canucks", "utah hockey"] },
   ncaaf: { path: "football/college-football", label: "NCAA Football", keywords: ["ncaaf", "college football", "ncaa football"] },
   ncaab: { path: "basketball/mens-college-basketball", label: "NCAA Basketball", keywords: ["ncaab", "ncaa basketball", "college basketball", "march madness"] },
   epl: { path: "soccer/eng.1", label: "Premier League", keywords: ["premier league", "epl", "arsenal", "chelsea", "liverpool", "manchester city", "manchester united", "man city", "man united", "tottenham", "spurs fc", "newcastle", "aston villa", "brighton", "everton", "fulham", "wolves", "west ham", "crystal palace", "brentford", "nottingham forest", "bournemouth", "leeds", "burnley", "sunderland"] },
@@ -105,14 +105,21 @@ function detectLeague(query: string, stated: string): { key: string; label: stri
     if (k) return { key: k, label: LEAGUES[k].label };
   }
   const lower = query.toLowerCase();
-  // League names first, then team keywords.
+  // League names first, then team keywords. Team tokens collide across
+  // leagues ("kings" NBA/NHL, "jets" NFL/NHL, "rangers" MLB/NHL), so the
+  // winner is the league naming the MOST distinct teams — "Bruins vs Kings"
+  // is two NHL tokens and must not fall to a single NBA token hit.
+  let best: { key: string; label: string } | null = null;
+  let bestHits = 0;
   for (const [key, def] of Object.entries(LEAGUES)) {
     if (def.keywords.slice(0, 2).some((kw) => lower.includes(kw))) return { key, label: def.label };
+    const hits = def.keywords.slice(1).filter((kw) => lower.includes(kw)).length;
+    if (hits > bestHits) {
+      best = { key, label: def.label };
+      bestHits = hits;
+    }
   }
-  for (const [key, def] of Object.entries(LEAGUES)) {
-    if (def.keywords.some((kw) => lower.includes(kw))) return { key, label: def.label };
-  }
-  return null;
+  return best;
 }
 
 function normalizeDate(d: string): string | null {
