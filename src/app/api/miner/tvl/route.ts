@@ -6,8 +6,9 @@ import { minerRoute } from "@/lib/miner-activity";
  * Track 1 miner endpoint — TVL_LOOKUP_GENERAL.
  *
  * "What is the TVL of Aave?" → DefiLlama's keyless API. Protocol resolution
- * runs against the lite catalog (name/symbol/slug, module-cached 30 min),
- * then the number itself comes from the light per-protocol endpoint
+ * resolution starts on the lite catalog (name/symbol/slug, module-cached 30 min),
+ * falls back to the full catalog and a direct slug probe when the lite list
+ * misses, then the number itself comes from the light per-protocol endpoint
  * /tvl/{slug} — the same number the whole industry quotes, read live. The
  * scored field is `tvl_usd`, mirrored four ways. Unknown protocols are "not
  * found in the DefiLlama catalog", never a guessed figure.
@@ -96,6 +97,48 @@ function resolveProtocol(name: string, list: LiteProtocol[]): LiteProtocol | nul
   );
 }
 
+function normName(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+// The lite catalog is a trimmed list; protocols the node asks about exist
+// only in the full catalog (api.llama.fi/protocols). Cached 6 h — the
+// document is large and it changes slowly.
+async function fullCatalog(): Promise<LiteProtocol[]> {
+  return cached("llama:full", 6 * 60 * 60_000, async () => {
+    const body = await getText("https://api.llama.fi/protocols");
+    const parsed = JSON.parse(body) as LiteProtocol[];
+    return Array.isArray(parsed) ? parsed : [];
+  });
+}
+
+async function resolveFallbacks(name: string): Promise<LiteProtocol | null> {
+  const lower = name.toLowerCase().trim();
+  const target = normName(lower);
+  try {
+    const list = await fullCatalog();
+    const hit =
+      list.find((p) => p.name && normName(p.name) === target) ??
+      list.find((p) => p.slug?.toLowerCase() === slugify(lower)) ??
+      list.find((p) => p.symbol?.toLowerCase() === lower) ??
+      list.find((p) => p.name && normName(p.name).startsWith(target) && target.length >= 4) ??
+      list.find((p) => p.name && normName(p.name).includes(target) && target.length >= 4);
+    if (hit?.name) return hit;
+  } catch {
+    // full catalog unavailable — the direct slug probe is the last resort
+  }
+  // DefiLlama slugs are slugified names, so a direct /tvl probe either
+  // returns a live numeric TVL or nothing usable. Never a guessed figure.
+  try {
+    const raw = await getText(`https://api.llama.fi/tvl/${encodeURIComponent(slugify(lower))}`);
+    const v = Number(raw.trim());
+    if (Number.isFinite(v) && v > 0) return { name, slug: slugify(lower), tvl: v };
+  } catch {
+    // nothing more to try
+  }
+  return null;
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -117,6 +160,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       answer({ verdict: "upstream_error", protocol: name, confidence: 0, reason: `DefiLlama catalog read failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed.` }),
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
+  }
+  if (!proto || !proto.name) {
+    // Not in the lite list: try the full catalog, then the direct slug probe,
+    // before declaring the protocol unknown.
+    proto = await resolveFallbacks(name);
   }
   if (!proto || !proto.name) {
     return NextResponse.json(
