@@ -123,6 +123,19 @@ function extractPoolAddress(text: string): string | null {
   return sol ? sol[0] : null;
 }
 
+// An explicit ticker pair in the question — "USDC/USDT", "USDC-USDT",
+// "USDC vs USDT". Tickers are uppercase and a separator is required, so
+// prose capitals ("What is...") never match. A question that names two
+// tokens is about a pool holding BOTH tokens — nothing else answers it
+// (the BSTONK/USDC-for-USDC/USDT failure this replaces).
+function explicitPair(text: string): [string, string] | null {
+  const m = /\b([A-Z][A-Z0-9]{1,9})\s*(?:\/|\-|–|—|\bvs\.?\b)\s*([A-Z][A-Z0-9]{1,9})\b/.exec(text);
+  if (!m) return null;
+  const a = m[1].toUpperCase();
+  const b = m[2].toUpperCase();
+  return a === b ? null : [a, b];
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -131,6 +144,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   const poolRef = statedPool || extractPoolAddress(query) || query.trim();
   const chainHint = (statedChain && detectChain(statedChain)) || detectChain(query);
+  const pair = statedPool ? null : explicitPair(query);
+  const searchFor = pair ? `${pair[0]}/${pair[1]}` : poolRef;
 
   if (!poolRef) {
     return NextResponse.json(
@@ -143,17 +158,37 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // Primary read: DexScreener's keyless search — it accepts pool addresses,
     // token addresses and free-text pair names, and returns live reserves.
     const search = await getJson<DexSearch>(
-      `https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(poolRef)}`,
+      `https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(searchFor)}`,
       15_000,
     );
     const pairs = [...(search.pairs ?? []), ...(search.pair ? [search.pair] : [])].filter(
       (p) => typeof p.liquidity?.usd === "number" && (p.liquidity.usd ?? 0) > 0,
     );
-    let pool = chainHint ? pairs.find((p) => (p.chainId ?? "").toLowerCase() === chainHint) ?? null : null;
+    let pool: DexPair | null = null;
     let chainNote = "";
-    if (!pool && pairs.length) {
-      pool = pairs.reduce((a, b) => ((b.liquidity?.usd ?? 0) > (a.liquidity?.usd ?? 0) ? b : a));
-      if (chainHint) chainNote = ` (no ${chainHint} pair matched; deepest pool across chains reported)`;
+    if (pair) {
+      // Pair-pinned: only a live pool holding BOTH named tokens answers;
+      // the deepest matching pool wins. Never a pool missing one token.
+      const hasTok = (p: DexPair, t: string) =>
+        p.baseToken?.symbol?.toUpperCase() === t || p.quoteToken?.symbol?.toUpperCase() === t;
+      const scoped = chainHint ? pairs.filter((p) => (p.chainId ?? "").toLowerCase() === chainHint) : pairs;
+      pool = scoped.filter((p) => hasTok(p, pair[0]) && hasTok(p, pair[1])).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0] ?? null;
+      if (!pool) {
+        return NextResponse.json(
+          answer({
+            verdict: "pool_not_identified",
+            confidence: 0.05,
+            reason: `No live ${pair[0]}/${pair[1]} pool${chainHint ? ` on ${chainHint}` : ""} found in DexScreener search — a pool without both named tokens is never the answer.`,
+          }),
+          { headers: jsonHeaders(60, 600) },
+        );
+      }
+    } else {
+      pool = chainHint ? pairs.find((p) => (p.chainId ?? "").toLowerCase() === chainHint) ?? null : null;
+      if (!pool && pairs.length) {
+        pool = pairs.reduce((a, b) => ((b.liquidity?.usd ?? 0) > (a.liquidity?.usd ?? 0) ? b : a));
+        if (chainHint) chainNote = ` (no ${chainHint} pair matched; deepest pool across chains reported)`;
+      }
     }
     if (pool) {
       const liq = roundNum(pool.liquidity!.usd!);

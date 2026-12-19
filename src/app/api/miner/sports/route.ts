@@ -125,6 +125,46 @@ function yesterdaysYmd(): string {
   return `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, "0")}${String(y.getUTCDate()).padStart(2, "0")}`;
 }
 
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+function monthNumber(word: string): number | null {
+  const stem = word.toLowerCase().replace(/\.$/, "").slice(0, 3);
+  return MONTHS[stem] ?? null;
+}
+
+// The node asks dated questions in prose — "outcome of Bruins vs Kings from
+// Oct 17 2026", "snapshot, Sep 7, 2024" — and scoreboards are per-day:
+// without parsing the date out of the question itself, a dated question reads
+// TODAY's board and answers about a day nobody asked about (the exact
+// failure that held SPORTS_SCORE_GENERAL near zero; the Bruins@Kings game
+// of Oct 17 2026 exists on ESPN and we answered no_games).
+function dateFromQuery(q: string): string | null {
+  const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(q);
+  if (iso) return `${iso[1]}${iso[2]}${iso[3]}`;
+  const mon = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t)?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+  const m1 = new RegExp(`\\b(${mon})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`, "i").exec(q);
+  if (m1) {
+    const m = monthNumber(m1[1]);
+    if (m) return `${m1[3]}${String(m).padStart(2, "0")}${String(Number(m1[2])).padStart(2, "0")}`;
+  }
+  const m2 = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\.?\\s+(${mon})\\.?,?\\s+(\\d{4})\\b`, "i").exec(q);
+  if (m2) {
+    const m = monthNumber(m2[2]);
+    if (m) return `${m2[3]}${String(m).padStart(2, "0")}${String(Number(m2[1])).padStart(2, "0")}`;
+  }
+  return null;
+}
+
+// US evening games land on ESPN's NEXT UTC date: Boston @ LA of "Oct 17"
+// local time is 2026-10-18T01:00Z. The honest retry is ±1 UTC day around the
+// stated date — never more, so the answer stays the asked day's game.
+function shiftYmd(ymd: string, days: number): string {
+  const t = new Date(Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(4, 6)) - 1, Number(ymd.slice(6, 8)) + days));
+  return `${t.getUTCFullYear()}${String(t.getUTCMonth() + 1).padStart(2, "0")}${String(t.getUTCDate()).padStart(2, "0")}`;
+}
+
 async function scoreboard(path: string, date: string | null): Promise<EspnEvent[]> {
   return cached(`espn:${path}:${date ?? "now"}`, 30_000, async () => {
     const qs = date ? `?dates=${date}` : "";
@@ -160,8 +200,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const statedDate = param(url, ["date", "game_date"]);
   const statedTeam = param(url, ["team"]);
   const lower = query.toLowerCase();
-  const wantsResult = /\b(who won|final score|result of|did .* win|what was the score)\b/.test(lower) || !!statedDate;
+  const wantsResult = /\b(who won|final score|result of|outcome of|did .* win|what was the score|score in)\b/.test(lower) || !!statedDate;
   let date = statedDate ? normalizeDate(statedDate) : null;
+  if (!date) date = dateFromQuery(query);
   // "Who won the NBA game last night?" must read YESTERDAY's board: today's
   // board shows tonight's slate, which is how the scheduled-as-result failure
   // happened. The date only shifts for a past-facing result question —
@@ -202,6 +243,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // Two named teams mean a head-to-head: a game may only pass when it covers
   // both, and when nothing is live or upcoming the most recent finished
   // meeting within 7 days is the answer — never a wrong pair's game.
+  const parsed = events.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
   const needles = (
     statedTeam
       ? [statedTeam.toLowerCase()]
@@ -209,30 +251,63 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         ? LEAGUES[league.key].keywords.slice(1).filter((kw) => lower.includes(kw)).slice(0, 3)
         : []
   ).slice(0, 3);
+  // "Bruins vs Kings" — the keyword list carries "kings hockey", not the bare
+  // team token, so a pair named outside the static keywords must still bind
+  // both sides: any vs-pair token that appears in a competitor display name
+  // becomes a needle, and a game missing either side never answers.
+  if (!statedTeam) {
+    const vs = /\b([a-z][a-z.'()-]{2,})\s+(?:vs\.?|against|@)\s+([a-z][a-z.'()-]{2,})\b/.exec(lower);
+    if (vs) {
+      const allNames = parsed.map((g) => `${g.home} ${g.away}`.toLowerCase());
+      for (const t of [vs[1], vs[2]]) {
+        if (needles.length >= 3) break;
+        if (!needles.includes(t) && allNames.some((n) => n.includes(t))) needles.push(t);
+      }
+    }
+  }
   const teamNeedle = needles[0] ?? null;
   const coversAll = (g: NonNullable<ReturnType<typeof readGame>>) =>
     needles.every((n) => g.home.toLowerCase().includes(n) || g.away.toLowerCase().includes(n));
   const coversAny = (g: NonNullable<ReturnType<typeof readGame>>) =>
     needles.some((n) => g.home.toLowerCase().includes(n) || g.away.toLowerCase().includes(n));
   const pairWanted = needles.length >= 2;
-  const parsed = events.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
-  let game = needles.length
-    ? wantsResult
-      ? // A result question wants the team's FINISHED game: a scheduled match
-        // named by the team is not a result either (epoch-102 failure mode).
-        parsed.find((g) => coversAll(g) && g.state === "post") ??
-        parsed.find((g) => !pairWanted && coversAny(g) && g.state === "post") ??
-        parsed.find((g) => coversAll(g) && g.state === "in") ??
-        parsed.find((g) => coversAll(g)) ??
-        parsed.find((g) => !pairWanted && coversAny(g))
-      : // A score question about a named pair is only about THAT pair.
-        parsed.find(coversAll) ?? (pairWanted ? undefined : parsed.find(coversAny))
-    : undefined;
+  const selectFrom = (list: NonNullable<ReturnType<typeof readGame>>[]) =>
+    needles.length
+      ? wantsResult
+        ? // A result question wants the team's FINISHED game: a scheduled match
+          // named by the team is not a result either (epoch-102 failure mode).
+          list.find((g) => coversAll(g) && g.state === "post") ??
+          list.find((g) => !pairWanted && coversAny(g) && g.state === "post") ??
+          list.find((g) => coversAll(g) && g.state === "in") ??
+          list.find((g) => coversAll(g)) ??
+          list.find((g) => !pairWanted && coversAny(g))
+        : // A score question about a named pair is only about THAT pair.
+          list.find(coversAll) ?? (pairWanted ? undefined : list.find(coversAny))
+      : undefined;
+  let game = selectFrom(parsed);
+  // Dated question, no match on the stated day: retry ±1 UTC day (rollover)
+  // before anything else — only when the date came from the question itself.
+  if (!game && date && !statedDate) {
+    for (const shift of [1, -1] as const) {
+      try {
+        const shifted = shiftYmd(date, shift);
+        const ev2 = await scoreboard(LEAGUES[league.key].path, shifted);
+        const g2 = selectFrom(ev2.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null));
+        if (g2) {
+          game = g2;
+          date = shifted;
+          break;
+        }
+      } catch {
+        // that day's board unavailable; keep walking
+      }
+    }
+  }
   // Yesterday (and, for a named pair, up to a week back for the most recent
   // finished meeting): "Who won the Arsenal game?" asked on a Monday —
   // today's board may have other games while the team played days ago.
   let lastMeeting: NonNullable<ReturnType<typeof readGame>> | null = null;
-  if (needles.length && (!game || (wantsResult && game.state === "pre") || (!wantsResult && pairWanted && game.state === "pre")) && !statedDate) {
+  if (needles.length && (!game || (wantsResult && game.state === "pre") || (!wantsResult && pairWanted && game.state === "pre")) && !statedDate && !dateFromQuery(query)) {
     for (let back = 1; back <= (pairWanted ? 7 : 1); back += 1) {
       try {
         const y = new Date(Date.now() - back * 86_400_000);
