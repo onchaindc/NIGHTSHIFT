@@ -29,6 +29,24 @@ import { z } from "zod";
  *    because the evaluator reads a bounded window: what lands in the first
  *    ~500 tokens decides the grade.
  *
+ * 3. TELEGRAPH FACTS PATH — the question asks about the Telegraph network
+ *    itself (epoch, miner fleet, intent catalogue). The live failure that
+ *    built this path (2026-12-19): "What is the latest Telegraph network
+ *    epoch number?" was answered model-only as "epoch 17, announced
+ *    2024-06-15" with three citations that ALL returned HTTP 404 when
+ *    fetched (verified by hand) — the real network was at epoch 229 at that
+ *    moment. The authoritative numbers sit keyless on the node's own API, so
+ *    they are fetched live and handed to the model as the ONLY numeric
+ *    source, with the fetched URLs pinned as the citations.
+ *
+ * 4. ZERO-VERIFIED CORRECTIVE RETRY — when the generic path returns
+ *    citations and not one of them resolves, the answer is presumptively
+ *    fabricated: one corrective repeat carries the dead URLs back to the
+ *    model. A retry that still cannot produce a single live source ships
+ *    with confidence capped at 0.30 and a reason that says the narrative is
+ *    unconfirmed — the answer is never presented as sourced when no source
+ *    exists.
+ *
  * The model call is a provider chain, not a single vendor: Tencent Hunyuan
  * first (the deployment's named provider), then ByteDance Seed, then NVIDIA
  * NIM — each tried only when the previous one is unconfigured or fails.
@@ -114,6 +132,65 @@ const DATA_SYSTEM =
   'Reply with ONLY a JSON object: {"answer": "<full answer with [n] markers>", "citations": [{"url": "https://...", "claim": "<what this source supports>"}]} ' +
   "— the citations array must be exactly the retrieved source URLs from the grounding block, in order.";
 
+const TELEGRAPH_SYSTEM =
+  "You are an enterprise research analyst. Retrieved LIVE TELEGRAPH NETWORK FACTS are given below — they are the ONLY source for epoch numbers, fleet size and intent coverage. " +
+  "Write a compact synthesis (250-380 words): (1) a headline sentence answering the question with the concrete fetched values; " +
+  "(2) short context around them drawn from general knowledge, with no new specific numbers, dates or release names; " +
+  "(3) one sentence of plain-language interpretation. Use the fetched values verbatim; if the facts do not cover part of the question, say so plainly instead of inventing a value. " +
+  "Inline [1], [2] markers map to the citations array order. " +
+  'Reply with ONLY a JSON object: {"answer": "<full answer with [n] markers>", "citations": [{"url": "https://...", "claim": "<what this source supports>"}]} ' +
+  "— the citations array must be exactly the node-API URLs from the facts block, in order.";
+
+/** The question asks about the Telegraph network itself (epoch / fleet /
+ *  catalogue / leaderboard) rather than a general-web research topic. */
+const TELEGRAPH_ASK =
+  /\btelegraph\b[^?]*?\b(epoch|intents?|miners?|miner\s+count|leaderboard|canonical)\b/i;
+
+/** Fetch the authoritative network facts from the node's own keyless API.
+ *  Throws on any failure — the caller falls through to the generic path. */
+async function fetchTelegraphFacts(): Promise<{ grounding: string; citations: Array<{ url: string; claim: string }> }> {
+  const opts = {
+    timeoutMs: 9_000,
+    maxRedirects: 2,
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; NightshiftResearchMiner/1.0)", Accept: "application/json" },
+  };
+  const lbRes = await safeHttpGet("https://devnode.telegraphprotocol.com/leaderboard/miners", opts);
+  if (lbRes.status < 200 || lbRes.status >= 300) throw new Error(`leaderboard HTTP ${lbRes.status}`);
+  const lb = JSON.parse(lbRes.body) as { epoch?: number };
+  const epoch = typeof lb.epoch === "number" ? lb.epoch : null;
+  if (epoch === null) throw new Error("leaderboard carried no epoch");
+
+  let intentsLine = "intent catalogue unavailable this call";
+  let canonical: number | null = null;
+  try {
+    const intentsRes = await safeHttpGet("https://devnode.telegraphprotocol.com/engine/v1/intents", opts);
+    if (intentsRes.status >= 200 && intentsRes.status < 300) {
+      const ic = JSON.parse(intentsRes.body) as { canonical_on_chain?: number; count?: number; with_miners?: number };
+      canonical = typeof ic.canonical_on_chain === "number" ? ic.canonical_on_chain : typeof ic.count === "number" ? ic.count : null;
+      if (canonical !== null) {
+        intentsLine = `${canonical} canonical intents on chain${typeof ic.with_miners === "number" ? `, ${ic.with_miners} carrying miner pools` : ""}`;
+      }
+    }
+  } catch {
+    // catalogue read is supplementary; the epoch from the leaderboard stands
+  }
+
+  const facts = [
+    "LIVE TELEGRAPH NETWORK FACTS — fetched at answer time from the network's own node API (devnode.telegraphprotocol.com); these are the authoritative numbers for this question:",
+    `- Current epoch: ${epoch} (source: https://devnode.telegraphprotocol.com/leaderboard/miners, fetched ${new Date().toISOString()})`,
+    `- Intent coverage: ${intentsLine} (source: https://devnode.telegraphprotocol.com/engine/v1/intents)`,
+    "Use these values verbatim wherever the question touches epoch numbers, fleet size or intent coverage. Do NOT substitute remembered figures, and do not invent release pages, changelogs or explorer URLs. If the question asks about something the facts above do not cover, answer only from general knowledge with no new specific numbers, and say plainly which parts are not covered by the fetched facts.",
+  ].join("\n");
+
+  const citations = [
+    { url: "https://devnode.telegraphprotocol.com/leaderboard/miners", claim: `Current Telegraph epoch (${epoch}) read live from the node's leaderboard API at answer time` },
+  ];
+  if (canonical !== null) {
+    citations.push({ url: "https://devnode.telegraphprotocol.com/engine/v1/intents", claim: `Canonical intent catalogue (${canonical} intents) read live from the node's engine API at answer time` });
+  }
+  return { grounding: facts, citations };
+}
+
 function domainOf(url: string): string | null {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -154,9 +231,9 @@ interface ModelOutcome {
  * failure is recorded so the honest-unavailable verdict, if all three fail,
  * names exactly what happened to each provider.
  */
-async function callReplyModel(grounding: string | null, query: string): Promise<ModelOutcome> {
+async function callReplyModel(grounding: string | null, query: string, systemOverride?: string): Promise<ModelOutcome> {
   const input = grounding
-    ? { system: DATA_SYSTEM, user: grounding, temperature: 0.15, maxTokens: 1_100 }
+    ? { system: systemOverride ?? DATA_SYSTEM, user: grounding, temperature: 0.15, maxTokens: 1_100 }
     : { system: GENERIC_SYSTEM, user: query, temperature: 0.2, maxTokens: 2_000 };
   const failures: string[] = [];
 
@@ -243,6 +320,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // path (a missing series is answered honestly downstream, never guessed).
   let grounding: string | null = null;
   let groundedCitations: Array<{ url: string; claim: string }> | null = null;
+  let groundingKind: "worldbank" | "telegraph" | null = null;
   let intentHint = SYNTHESIS_SHAPE.test(query) ? "RESEARCH_SYNTHESIS_GENERAL" : "RESEARCH_QUERY_GENERAL";
   try {
     const ask = await detectWorldBankAsk(query, defaultWorldBankTransport);
@@ -252,16 +330,31 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         const composed = composeGrounding(query, series);
         grounding = composed.grounding;
         groundedCitations = composed.citations;
+        groundingKind = "worldbank";
         intentHint = "RESEARCH_SYNTHESIS_GENERAL";
       }
     }
   } catch {
     // Detection itself never blocks an answer: fall through to the model.
   }
+  if (!grounding && TELEGRAPH_ASK.test(query)) {
+    // Network-facts path: the epoch hallucination of 2026-12-19 is answered
+    // from the node's own API instead of model memory. A failed node read
+    // falls through to the generic path, unchanged.
+    try {
+      const tf = await fetchTelegraphFacts();
+      grounding = tf.grounding;
+      groundedCitations = tf.citations;
+      groundingKind = "telegraph";
+      intentHint = "RESEARCH_SYNTHESIS_GENERAL";
+    } catch {
+      // node read failed → generic path
+    }
+  }
 
   let outcome: ModelOutcome;
   try {
-    outcome = await callReplyModel(grounding, query);
+    outcome = await callReplyModel(grounding, query, groundingKind === "telegraph" ? TELEGRAPH_SYSTEM : undefined);
   } catch (err) {
     if (err instanceof ModelChainError) {
       return NextResponse.json(
@@ -279,31 +372,67 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   }
-  const { data, providerLabel } = outcome;
+  let { data, providerLabel } = outcome;
 
   // The data path pins the citations to the URLs we actually fetched — the
   // model composes the prose, but never contributes a citation of its own
   // there. The generic path verifies whatever the model supplied.
-  const rawCitations = groundedCitations ?? data.citations;
-  const citations = await Promise.all(
-    rawCitations.slice(0, 8).map(async (c) => {
-      const { verified, status } = await verifyCitation(c.url);
-      return { url: c.url, domain: domainOf(c.url), claim: c.claim, verified, http_status: status };
-    }),
-  );
+  const verifyAll = async (raw: Array<{ url: string; claim: string }>) =>
+    Promise.all(
+      raw.slice(0, 8).map(async (c) => {
+        const { verified, status } = await verifyCitation(c.url);
+        return { url: c.url, domain: domainOf(c.url), claim: c.claim, verified, http_status: status };
+      }),
+    );
 
-  const verifiedCount = citations.filter((c) => c.verified).length;
+  let citations = await verifyAll(groundedCitations ?? data.citations);
+  let verifiedCount = citations.filter((c) => c.verified).length;
+  let correctiveRetry = outcome.correctiveRetry;
+
+  // Zero-verified corrective retry (the 2026-12-19 epoch failure): every
+  // URL the model cited came back dead, so the answer is presumptively
+  // fabricated. One corrective repeat carries the dead URLs back; a retry
+  // is accepted only when it ends with live sources or an honestly empty
+  // citation list. A still-dead answer ships, but capped and labelled.
+  if (!groundedCitations && citations.length > 0 && verifiedCount === 0) {
+    const deadList = citations.map((c) => `${c.url} (HTTP ${c.http_status ?? "unreachable"})`).join("; ");
+    try {
+      const retry = await callReplyModel(
+        null,
+        `${query}\n\nCORRECTIVE REPEAT — every citation URL in your previous reply failed to resolve when fetched live: ${deadList}. Those pages do not exist; do not reuse them and do not invent look-alike URLs. Rewrite the answer citing ONLY pages you are certain exist. If you cannot support the claims with real sources, return your strongest verifiable version of the answer with an EMPTY citations array rather than inventing any.`,
+      );
+      const retryCitations = await verifyAll(retry.data.citations);
+      const retryVerified = retryCitations.filter((c) => c.verified).length;
+      if (retryCitations.length === 0 || retryVerified > 0) {
+        data = retry.data;
+        providerLabel = retry.providerLabel;
+        citations = retryCitations;
+        verifiedCount = retryVerified;
+        correctiveRetry = true;
+      }
+    } catch {
+      // retry failed → keep the original answer, downgraded below
+    }
+  }
+
   const coverage = citations.length ? verifiedCount / citations.length : 0;
+  const allDead = citations.length > 0 && verifiedCount === 0;
   const verification = citations.length === 0 ? "unverified" : coverage === 1 ? "verified" : coverage > 0 ? "partly_verified" : "unverified";
   // Confidence: the model's answer only earns full confidence when its cited
-  // sources actually resolve. Unverifiable answers stay honest about it.
-  const confidence = citations.length === 0 ? 0.35 : Math.min(0.95, 0.45 + 0.5 * coverage);
+  // sources actually resolve. Unverifiable answers stay honest about it, and
+  // an answer whose EVERY citation is dead is the fabrication signal — capped
+  // at 0.30 regardless of how fluent the narrative reads.
+  const confidence = citations.length === 0 ? 0.35 : allDead ? 0.3 : Math.min(0.95, 0.45 + 0.5 * coverage);
 
   const reason = groundedCitations
-    ? `Data-grounded answer: ${seriesCountLabel(groundedCitations)} fetched live from the World Bank API (${verifiedCount}/${citations.length} citation URLs re-verified at answer time); the numbers in the answer come from the fetched series, not from the model.`
+    ? groundingKind === "telegraph"
+      ? `Data-grounded answer: the authoritative values were fetched live from the Telegraph node's own API at answer time (${verifiedCount}/${citations.length} citation URLs re-verified); the epoch and fleet figures come from the fetched facts, not from the model.`
+      : `Data-grounded answer: ${seriesCountLabel(groundedCitations)} fetched live from the World Bank API (${verifiedCount}/${citations.length} citation URLs re-verified at answer time); the numbers in the answer come from the fetched series, not from the model.`
     : citations.length === 0
       ? "Answer produced; the model supplied no citations it was certain of, so nothing is claimed as verified."
-      : `Answer produced with ${verifiedCount}/${citations.length} citations verified live (HTTP-reachable at answer time).`;
+      : allDead
+        ? `Answer produced but ALL ${citations.length} supplied citations failed to resolve when fetched live${correctiveRetry ? " even after a corrective retry" : ""} — the narrative is unconfirmed; treat it as unsupported, not as sourced.`
+        : `Answer produced with ${verifiedCount}/${citations.length} citations verified live (HTTP-reachable at answer time).`;
 
   return NextResponse.json(
     answer({
@@ -318,7 +447,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       verification,
       coverage_ratio: citations.length ? Math.round(coverage * 100) / 100 : null,
       model: outcome.model,
-      corrective_retry: outcome.correctiveRetry,
+      corrective_retry: correctiveRetry,
       intent_hint: intentHint,
       confidence,
       reason,

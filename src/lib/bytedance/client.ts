@@ -64,8 +64,24 @@ export interface BytedanceConfig {
 
 /** Config is read per call so tests and runtime can change it dynamically. */
 export function bytedanceConfig(): BytedanceConfig | null {
-  const apiKey = process.env.BYTEDANCE_API_KEY?.trim() || process.env.OPENROUTER_API_KEY?.trim();
+  const rawKey = process.env.BYTEDANCE_API_KEY ?? process.env.OPENROUTER_API_KEY;
+  const apiKey = rawKey?.trim();
   if (!apiKey) return null;
+  // A key carrying non-ASCII or control characters is a paste/mask artifact
+  // (live failure 2026-12-19: a stored key beginning with "◆", code 9670,
+  // crashed every call with an undiagnosable "Cannot convert argument to a
+  // ByteString" at header time). Fail as a credentials problem instead —
+  // instantly, with the offending position named, so the provider chain
+  // moves on and the operator sees the real fault.
+  const badIndex = Array.from(apiKey).findIndex((ch) => {
+    const cp = ch.codePointAt(0) ?? 0;
+    return cp < 0x20 || cp > 0x7e;
+  });
+  if (badIndex >= 0) {
+    throw new BytedanceCredentialsError([
+      `BYTEDANCE_API_KEY (or OPENROUTER_API_KEY) carries a non-ASCII/control character at position ${badIndex} (code ${apiKey.codePointAt(badIndex)}) — the stored value is a masked placeholder or was corrupted on paste; replace it with the real key`,
+    ]);
+  }
   const model = process.env.BYTEDANCE_MODEL?.trim() || "bytedance-seed/seed-2.0-mini";
   const baseUrl = (process.env.BYTEDANCE_BASE_URL?.trim() || "https://openrouter.ai/api/v1").replace(/\/+$/, "");
   const timeout = Number(process.env.BYTEDANCE_TIMEOUT_MS);
