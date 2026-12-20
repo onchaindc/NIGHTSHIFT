@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CircleDollarSign, KeyRound, MousePointerClick } from "lucide-react";
+import { ArrowRight, CircleDollarSign, KeyRound, MousePointerClick, Plug } from "lucide-react";
 
 import {
   fetchIntents,
@@ -262,6 +262,10 @@ export default async function OverviewPage() {
               <Link href="/overview" className="btn-primary !min-h-11 !px-5">
                 Explore
                 <ArrowRight size={14} aria-hidden />
+              </Link>
+              <Link href="/connect" className="btn-secondary !min-h-11 !px-5">
+                <Plug size={14} aria-hidden />
+                Use via MCP / API
               </Link>
             </div>
 
