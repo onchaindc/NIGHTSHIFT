@@ -104,13 +104,26 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     if (idMatch?.[1]) {
       body = await getAllow404<ItunesSearch>(`https://itunes.apple.com/lookup?id=${idMatch[1]}`, 15_000).then((r) => r.body);
     }
+    let searchedTerm: string | null = null;
     if (!body?.results?.length) {
       const term = source.replace(/^app\s+/i, "").replace(/\bon (the )?(app ?store|ios)\b.*$/i, "").trim();
+      searchedTerm = term;
       const search = await getAllow404<ItunesSearch>(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=software&limit=3`, 15_000);
       body = search.body;
     }
 
-    const app = body?.results?.[0];
+    // iTunes search pads ANY term with unrelated apps (a nonsense name once
+    // surfaced Apple's own "App Store Connect" as the top hit and the route
+    // reported its numbers as an answer). On the search path, the match must
+    // actually carry the asked-for tokens; the id path is already exact.
+    const STOP = new Set(["the", "app", "for", "and", "ios", "store"]);
+    const tokens = ((searchedTerm ?? "").toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((t) => !STOP.has(t));
+    const relevant = (r: { trackName?: string; artistName?: string }): boolean => {
+      if (!tokens.length) return true;
+      const hay = `${r.trackName ?? ""} ${r.artistName ?? ""}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    };
+    const app = (body?.results ?? []).find((r) => r.trackId && relevant(r));
     if (!app?.trackId) {
       return NextResponse.json(
         answer({ verdict: "app_not_found", app_name: source, confidence: 0.8, reason: `No App Store entry matches "${source}" (US storefront).` }),
