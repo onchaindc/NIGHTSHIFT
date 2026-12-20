@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cvss31BaseScore } from "@/lib/cvss";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -16,6 +17,15 @@ import { minerRoute } from "@/lib/miner-activity";
  * every fact carrying its source. The CVE intent is currently served badly
  * (best canonical score 0.17-0.75 across 26 miners) — exact NVD numbers are
  * the whole edge.
+ *
+ * Package mode — the transitive chain, the hard-to-retrieve half of the
+ * intent: "check package express 4.17.0 for vulnerabilities" resolves the
+ * dependency graph for that exact version from deps.dev (keyless), OSV-scans
+ * every resolved dependency in one batch call, and reports each hit with its
+ * CVSS score computed from the advisory vector (src/lib/cvss.ts), its fixed
+ * version and the chain that reaches it (express 4.17.0 → body-parser 1.19.0
+ * → …). Direct-only fallback when the graph is unavailable. A bare package
+ * name with no version is never guessed at.
  */
 
 export const runtime = "nodejs";
@@ -66,9 +76,23 @@ function productsFromConfigurations(cve: NonNullable<NonNullable<NvdResponse["vu
   return out.slice(0, 12);
 }
 
+/** One vulnerability found in a package scan, with its chain context. */
+export interface PackageVuln {
+  osv_id: string;
+  cve_ids: string[];
+  package: string;
+  version: string;
+  is_transitive: boolean;
+  severity_label: string | null;
+  cvss_score: number | null;
+  vector_string: string | null;
+  fixed_in: string | null;
+  summary: string | null;
+}
+
 export interface CveMinerAnswer {
   available: boolean;
-  verdict: "known_cve" | "no_cvss_recorded" | "not_found_in_nvd" | "no_cve_identified" | "upstream_error";
+  verdict: "known_cve" | "no_cvss_recorded" | "not_found_in_nvd" | "no_cve_identified" | "upstream_error" | "package_scan" | "package_not_identified";
   id: string | null;
   score: number | null;
   base_score: number | null;
@@ -83,6 +107,16 @@ export interface CveMinerAnswer {
   affected_products: string[];
   cwe_ids: string[];
   references: string[];
+  package: string | null;
+  version: string | null;
+  ecosystem: string | null;
+  scan_mode: "chain" | "direct_only" | null;
+  dependencies_scanned: number | null;
+  direct_vuln_count: number | null;
+  transitive_vuln_count: number | null;
+  vulnerable_packages: string[];
+  vulns: PackageVuln[];
+  chains: string[];
   answer: string | null;
   source: string;
   retrieved_at: string;
@@ -109,6 +143,254 @@ interface CirclCve {
   "cvss3-vector"?: string;
   summary?: string;
   Published?: string;
+}
+
+/* ---- package mode: transitive vulnerability chains --------------------- */
+
+interface PkgRequest {
+  name: string;
+  version: string;
+  system: "npm" | "pypi";
+}
+
+interface DepsDevVersion {
+  versionKey?: { name?: string; version?: string };
+  advisoryKeys?: Array<{ id?: string }>;
+}
+
+interface DepsDevGraph {
+  nodes?: Array<{ versionKey?: { name?: string; version?: string }; relation?: string }>;
+  edges?: Array<{ fromNode?: number; toNode?: number; requirement?: string }>;
+}
+
+interface OsvBatch {
+  results?: Array<{ vulns?: Array<{ id?: string }> | null } | null>;
+}
+
+interface OsvVuln {
+  id?: string;
+  aliases?: string[];
+  summary?: string;
+  severity?: Array<{ type?: string; score?: string }>;
+  database_specific?: { severity?: string };
+  affected?: Array<{
+    package?: { name?: string; ecosystem?: string };
+    ranges?: Array<{ events?: Array<{ fixed?: string }> }>;
+  }>;
+}
+
+/** Keyless JSON GET/POST with a hard timeout; failures resolve to null and
+ *  the caller degrades (direct-only scan, honest reason) rather than guesses. */
+async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 12_000): Promise<T | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": UA, Accept: "application/json", ...(init?.headers as Record<string, string> | undefined) },
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+      ...init,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+const CHAIN_MAX_NODES = 40;
+
+/** Recover a package + version from the question or explicit params.
+ *  Requires an explicit version — a bare name is too ambiguous to scan,
+ *  and a wrong-version scan would fabricate an answer. */
+export function extractPackageQuery(text: string, nameParam?: string, versionParam?: string): PkgRequest | null {
+  const system: PkgRequest["system"] = /\bpypi\b|\bpython\b|\bpip\b/i.test(text) ? "pypi" : "npm";
+  const rawName = nameParam?.trim();
+  const rawVersion = versionParam?.trim();
+  if (rawName && rawVersion && /^\d+\.\d+/.test(rawVersion)) {
+    return { name: rawName.replace(/^@/, ""), version: rawVersion, system };
+  }
+  if (!text) return null;
+  // 1. scoped npm: @scope/name@1.2.3
+  let m = /@([a-z0-9-][a-z0-9-._]*\/[a-z0-9-._]+)@v?(\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?)/i.exec(text);
+  if (m) return { name: `@${m[1]}`, version: m[2], system };
+  // 2. name@version
+  m = /\b([a-z][a-z0-9-._]{1,60})@v?(\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?)/i.exec(text);
+  if (m && !/^\d/.test(m[1])) return { name: m[1], version: m[2], system };
+  // 3. "package X version Y" or the bare "X 1.2.3"
+  m =
+    /\b(?:package|module|library)\s+([a-z][\w./-]{1,60})\s+(?:version\s+)?v?(\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?)/i.exec(text) ??
+    /\b([a-z][a-z0-9-._]{1,60})\s+v?(\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?)\b/i.exec(text);
+  if (m) return { name: m[1], version: m[2], system };
+  return null;
+}
+
+async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
+  const system = pkg.system === "pypi" ? "PYPI" : "NPM";
+  const eco = pkg.system === "pypi" ? "PyPI" : "npm";
+  const rootLabel = `${pkg.name} ${pkg.version}`;
+
+  // The chain: deps.dev's dependency graph for this exact version (the
+  // colon-suffix subresource: …/versions/{v}:dependencies).
+  const graph = await fetchJson<DepsDevGraph>(
+    `https://api.deps.dev/v3/systems/${system}/packages/${encodeURIComponent(pkg.name)}/versions/${encodeURIComponent(pkg.version)}:dependencies`,
+  );
+
+  const nodes = graph?.nodes ?? [];
+  const edges = graph?.edges ?? [];
+  const byIndex = new Map<number, { name: string; version: string }>();
+  nodes.forEach((n, i) => {
+    if (n.versionKey?.name && n.versionKey?.version) byIndex.set(i, { name: n.versionKey.name, version: n.versionKey.version });
+  });
+  const adjacency = new Map<number, number[]>();
+  for (const e of edges) {
+    if (e.fromNode === undefined || e.toNode === undefined) continue;
+    adjacency.set(e.fromNode, [...(adjacency.get(e.fromNode) ?? []), e.toNode]);
+  }
+  const rootNode =
+    [...byIndex.entries()].find(([, v]) => v.name === pkg.name && v.version === pkg.version)?.[0] ??
+    [...byIndex.keys()][0] ??
+    -1;
+
+  // BFS depth ≤ 2 from the root, total nodes capped — deep full-tree walks
+  // would blow the edge-function budget for no scoring gain.
+  const parent = new Map<number, number>();
+  const seen = new Set<number>(rootNode >= 0 ? [rootNode] : []);
+  let frontier = rootNode >= 0 ? [rootNode] : [];
+  for (let depth = 0; depth < 2 && frontier.length > 0; depth += 1) {
+    const next: number[] = [];
+    for (const node of frontier) {
+      for (const child of adjacency.get(node) ?? []) {
+        if (seen.has(child) || seen.size >= CHAIN_MAX_NODES) continue;
+        seen.add(child);
+        parent.set(child, node);
+        next.push(child);
+      }
+    }
+    frontier = next;
+  }
+
+  const items = [...seen].map((idx) => byIndex.get(idx)).filter((v): v is { name: string; version: string } => Boolean(v));
+  const seenArr = [...seen];
+  const scanMode: "chain" | "direct_only" = seen.size > 1 ? "chain" : "direct_only";
+  if (scanMode === "direct_only") items.push({ name: pkg.name, version: pkg.version });
+
+  // One OSV batch call for every resolved package@version.
+  const batch = await fetchJson<OsvBatch>(
+    "https://api.osv.dev/v1/querybatch",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ queries: items.map((it) => ({ package: { name: it.name, ecosystem: eco }, version: it.version })) }),
+    },
+    15_000,
+  );
+  const hits: Array<{ id: string; item: { name: string; version: string }; nodeIdx: number }> = [];
+  (batch?.results ?? []).forEach((r, i) => {
+    const item = items[i];
+    if (!item) return;
+    for (const v of r?.vulns ?? []) {
+      if (v.id) hits.push({ id: v.id, item, nodeIdx: seenArr[i] ?? rootNode });
+    }
+  });
+  // Root hits first so the details budget is spent where scoring looks.
+  const ordered = [...hits.filter((h) => h.item.name === pkg.name), ...hits.filter((h) => h.item.name !== pkg.name)].slice(0, 12);
+  const details = await Promise.all(ordered.map((h) => fetchJson<OsvVuln>(`https://api.osv.dev/v1/vulns/${encodeURIComponent(h.id)}`)));
+
+  const vulns: PackageVuln[] = [];
+  const chains: string[] = [];
+  const seenVulnKeys = new Set<string>();
+  details.forEach((v, i) => {
+    if (!v?.id) return;
+    const h = ordered[i];
+    const isRoot = h.item.name === pkg.name && h.item.version === pkg.version;
+    const key = `${v.id}@${h.item.name}@${h.item.version}`;
+    if (seenVulnKeys.has(key)) return;
+    seenVulnKeys.add(key);
+    const vector = v.severity?.find((s) => s.type === "CVSS_V3")?.score ?? null;
+    const score = cvss31BaseScore(vector);
+    const aff = v.affected?.find((a) => (a.package?.name ?? "").toLowerCase() === h.item.name.toLowerCase());
+    const fixed =
+      aff?.ranges
+        ?.flatMap((r) => r.events ?? [])
+        .map((e) => e.fixed)
+        .filter((f): f is string => Boolean(f))
+        .pop() ?? null;
+    vulns.push({
+      osv_id: v.id,
+      cve_ids: (v.aliases ?? []).filter((al) => /^CVE-/i.test(al)),
+      package: h.item.name,
+      version: h.item.version,
+      is_transitive: !isRoot,
+      severity_label: v.database_specific?.severity ?? null,
+      cvss_score: score,
+      vector_string: vector,
+      fixed_in: fixed,
+      summary: v.summary ? v.summary.replace(/\s+/g, " ").slice(0, 200) : null,
+    });
+    if (!isRoot) {
+      // Reconstruct the import chain root → … → vulnerable package.
+      const parts: string[] = [];
+      let cur: number | undefined = h.nodeIdx;
+      const guard = new Set<number>();
+      while (cur !== undefined && !guard.has(cur) && parts.length < 8) {
+        guard.add(cur);
+        const it = byIndex.get(cur);
+        if (it) parts.unshift(`${it.name} ${it.version}`);
+        cur = parent.get(cur);
+      }
+      if (parts.length > 1) chains.push(parts.join(" → "));
+    }
+  });
+
+  vulns.sort((a, b) => (b.cvss_score ?? -1) - (a.cvss_score ?? -1));
+  const directCount = vulns.filter((v) => !v.is_transitive).length;
+  const transitiveCount = vulns.length - directCount;
+  const vulnerablePackages = [...new Set(vulns.map((v) => `${v.package} ${v.version}`))];
+  const top = vulns[0] ?? null;
+  const topScore = top?.cvss_score ?? null;
+  const topLabel = top?.severity_label ?? (topScore !== null ? severityBand(topScore) : null);
+  const topId = top?.cve_ids[0] ?? top?.osv_id ?? null;
+
+  const scope = scanMode === "chain" ? ` across ${items.length} resolved dependencies` : " (dependency graph unavailable — direct scan only)";
+  const vulnPart =
+    vulns.length === 0
+      ? `no known vulnerabilities matched the resolved ${scanMode === "chain" ? `${items.length} dependencies` : "package version"} in OSV`
+      : `${vulns.length} known vulnerabilit${vulns.length === 1 ? "y" : "ies"} (${directCount} direct, ${transitiveCount} transitive)`;
+  const topPart = top
+    ? ` Highest: ${topId} CVSS ${topScore ?? "n/a"} (${topLabel ?? "severity n/a"}) in ${top.package} ${top.version}${top.fixed_in ? ` — fixed in ${top.fixed_in}` : ""}.`
+    : vulns.length === 0
+      ? ` Highest severity: none — nothing known affects ${rootLabel}.`
+      : "";
+  const chainPart = chains.length > 0 ? ` Reaches ${rootLabel} via: ${chains[0]}.` : "";
+
+  return NextResponse.json(
+    answer({
+      available: true,
+      verdict: "package_scan",
+      id: topId,
+      score: topScore,
+      base_score: topScore,
+      cvss_score: topScore,
+      severity: topLabel,
+      vector_string: top?.vector_string ?? null,
+      metric_source: top?.vector_string ? "CVSS v3.1 computed from the OSV advisory vector" : null,
+      description: top?.summary ?? null,
+      package: pkg.name,
+      version: pkg.version,
+      ecosystem: eco,
+      scan_mode: scanMode,
+      dependencies_scanned: items.length,
+      direct_vuln_count: directCount,
+      transitive_vuln_count: transitiveCount,
+      vulnerable_packages: vulnerablePackages,
+      vulns,
+      chains,
+      source: "OSV.dev (querybatch + advisory details) + deps.dev dependency graph, keyless",
+      confidence: scanMode === "chain" ? 0.97 : 0.9,
+      reason: `${rootLabel}: ${vulnPart}${scope}.${topPart}${chainPart}`,
+      answer: `${rootLabel} (${eco}): ${vulnPart}${scope}.${topPart}${chainPart}`,
+    }),
+    { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=86400" } },
+  );
 }
 
 function severityBand(score: number): string {
@@ -175,6 +457,16 @@ function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict
     affected_products: [],
     cwe_ids: [],
     references: [],
+    package: null,
+    version: null,
+    ecosystem: null,
+    scan_mode: null,
+    dependencies_scanned: null,
+    direct_vuln_count: null,
+    transitive_vuln_count: null,
+    vulnerable_packages: [],
+    vulns: [],
+    chains: [],
     answer: null,
     source: "NVD API 2.0 (services.nvd.nist.gov)",
     retrieved_at: new Date().toISOString(),
@@ -190,6 +482,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
   const stated = (url.searchParams.get("cve_id") ?? url.searchParams.get("cveId") ?? "").trim().toUpperCase();
   const id = /^CVE-\d{4}-\d{4,7}$/.test(stated) ? stated : extractCveId(query);
+
+  // Package questions (explicit params or name@version in the text) take the
+  // transitive-chain path; CVE-id questions keep the NVD path unchanged.
+  const pkgRequest = extractPackageQuery(
+    query,
+    url.searchParams.get("package") ?? undefined,
+    url.searchParams.get("version") ?? undefined,
+  );
+  if (pkgRequest) return packageScan(pkgRequest);
 
   if (!id) {
     return NextResponse.json(
