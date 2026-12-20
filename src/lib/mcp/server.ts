@@ -48,6 +48,48 @@ const MAX_TEXT = 4000;
 const MAX_OBJECTIVE = 2000;
 
 /* ------------------------------------------------------------------ */
+/* The specialist fleet (free, keyless receipt surface)                */
+/* ------------------------------------------------------------------ */
+
+/** Every specialist the deployment serves under /api/miner/<slug>, with the
+ *  intent it answers. The MCP tools validate against this set so a typo
+ *  fails fast with the accepted list instead of a network 404. */
+const SPECIALIST_SLUGS: Record<string, string> = {
+  weather: "current weather (WEATHER_CHECK_TEMPERATURE)",
+  forecast: "weather forecast (WEATHER_FORECAST_VERIFY_GENERAL)",
+  crypto: "crypto USD price (CRYPTO_PRICE_USD)",
+  stock: "US equity price (STOCK_PRICE_US_EQUITY)",
+  fx: "FX rates EUR/CAD/SEK (FX_NOW_*)",
+  "fx-convert": "currency conversion (CURRENCY_EXCHANGE_CONVERT)",
+  gas: "gas price (GAS_PRICE_GENERAL)",
+  grammar: "grammar and spelling check (GRAMMAR_SPELL_CHECK_GENERAL)",
+  cve: "CVE, CVSS and dependency-chain scans (CVE_LOOKUP_CVSS)",
+  ssl: "TLS certificate check (SSL_VERIFICATION_CERT)",
+  dns: "DNS record lookup (DNS_RECORD_LOOKUP_GENERAL)",
+  domain: "URL safety check (URL_SAFE_GENERAL)",
+  ipgeo: "IP geolocation (IP_GEOLOCATION_GENERAL)",
+  netmonitor: "server uptime probe (SERVER_UPTIME_MONITOR_GENERAL)",
+  site: "site structure verification (SITE_STRUCTURE_VERIFY)",
+  threat: "threat-intelligence indicator (THREAT_INTELLIGENCE_INDICATOR)",
+  tvl: "protocol TVL (TVL_LOOKUP_GENERAL)",
+  sports: "sports scores and results (SPORTS_SCORE_GENERAL, GAME_RESULT_GENERAL)",
+  academic: "academic search (ACADEMIC_SEARCH_GENERAL)",
+  patent: "patent status (PATENT_STATUS_VERIFY)",
+  recall: "product recall check (PRODUCT_RECALL_CHECK)",
+  filing: "regulatory filing monitor (REGULATORY_FILING_MONITOR_GENERAL)",
+  event: "event hazard verification (EVENT_HAZARD_VERIFY)",
+  fleet: "aircraft movement check (AIRCRAFT_MOVEMENT_CHECK)",
+  hashprice: "mining hashprice (MINING_HASHPRICE_VERIFY_GENERAL)",
+  liquidity: "liquidity depth (LIQUIDITY_DEPTH_VERIFY_GENERAL)",
+  validator: "validator performance (VALIDATOR_PERFORMANCE_VERIFY_GENERAL)",
+  wallet: "sanctions screening (SANCTIONS_SCREENING_MATCH_GENERAL)",
+  package: "package supply risk (PACKAGE_SUPPLY_RISK_CHECK)",
+  review: "app review signals (APP_REVIEW_SIGNAL_CHECK)",
+};
+
+const SPECIALIST_SLUG_LIST = Object.keys(SPECIALIST_SLUGS).join(", ");
+
+/* ------------------------------------------------------------------ */
 /* Result helpers                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -536,6 +578,145 @@ export function createNightshiftMcpServer(caller: McpCaller = {}, deps: McpDeps 
         return ok(report);
       } catch (err) {
         return fail(`verification failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  );
+
+  /* ---- specialist miners: the free receipt surface ----------------------- */
+
+  server.registerTool(
+    "nightshift_ask_specialist",
+    {
+      title: "Ask a NIGHTSHIFT specialist",
+      description:
+        `Ask one of NIGHTSHIFT's ${Object.keys(SPECIALIST_SLUGS).length} free specialist miners and get its receipt envelope: verdict, the concrete answer numbers, a plain-language reason and the source. ` +
+        "Free and keyless — no payment path exists on these reads. Slugs and what they answer: " +
+        Object.entries(SPECIALIST_SLUGS)
+          .map(([slug, what]) => `${slug} — ${what}`)
+          .join("; ") +
+        ". Unknown slugs are rejected with the accepted list.",
+      inputSchema: {
+        slug: z.string().max(40).describe("Specialist endpoint name, e.g. 'weather', 'crypto', 'cve', 'stock'."),
+        query: z.string().min(1).max(400).describe("The question, phrased as it should be answered."),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ slug, query }) => {
+      const key = slug.toLowerCase().trim();
+      if (!(key in SPECIALIST_SLUGS)) {
+        return fail(`unknown specialist '${slug}'. The accepted slugs: ${SPECIALIST_SLUG_LIST}`);
+      }
+      try {
+        const result = await deps.askSpecialist(key, query);
+        if (!result.ok || !result.payload) {
+          return fail(
+            `specialist '${key}' did not answer (HTTP ${result.status}${result.error ? `: ${result.error}` : ""}); no answer is fabricated.`,
+            { slug: key, status: result.status, latency_ms: result.latencyMs },
+          );
+        }
+        return ok({ slug: key, latency_ms: result.latencyMs, receipt: result.payload });
+      } catch (err) {
+        return fail(`specialist call failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  );
+
+  server.registerTool(
+    "nightshift_scan_dependencies",
+    {
+      title: "Scan a package's dependency tree for vulnerabilities",
+      description:
+        "NIGHTSHIFT's flagship CVE capability in one call: resolves the exact-version dependency graph (deps.dev), OSV-scans every resolved dependency, and reports each direct and transitive hit with its CVSS v3.1 base score computed from the advisory vector, the fixed version and the chain that reaches the package. " +
+        "The receipt carries dependencies_scanned, direct_vuln_count, transitive_vuln_count, the vuln list and the import chains (e.g. express 4.17.0 → body-parser 1.19.0). Free and keyless.",
+      inputSchema: {
+        package: z.string().min(1).max(120).describe("Package name, e.g. 'express' or '@angular/core'."),
+        version: z
+          .string()
+          .regex(/^\d+\.\d+/)
+          .max(40)
+          .describe("Exact version, e.g. '4.17.0'. A bare name without a version is never scanned."),
+        ecosystem: z.enum(["npm", "pypi"]).optional().describe("Defaults to npm; use 'pypi' for Python packages."),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ package: pkg, version, ecosystem }) => {
+      const query = `${ecosystem === "pypi" ? "python " : ""}check package ${pkg} ${version} for vulnerabilities`;
+      try {
+        const result = await deps.askSpecialist("cve", query, { package: pkg, version });
+        if (!result.ok || !result.payload) {
+          return fail(`the CVE specialist did not answer (HTTP ${result.status}${result.error ? `: ${result.error}` : ""}); no answer is fabricated.`, {
+            status: result.status,
+            latency_ms: result.latencyMs,
+          });
+        }
+        const receipt = result.payload as { verdict?: string };
+        if (receipt.verdict !== "package_scan") {
+          return fail(`${pkg} ${version}: the scanner returned '${receipt.verdict}' instead of a scan — no answer is fabricated.`, {
+            latency_ms: result.latencyMs,
+          });
+        }
+        return ok({ slug: "cve", latency_ms: result.latencyMs, receipt: result.payload });
+      } catch (err) {
+        return fail(`dependency scan failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  );
+
+  server.registerTool(
+    "nightshift_compare_specialists",
+    {
+      title: "Ask several NIGHTSHIFT specialists the same question",
+      description:
+        "Run one question across 2-5 NIGHTSHIFT specialists in parallel and get their receipt envelopes side by side with per-call latency — corroboration across sources (weather vs forecast, fx vs fx-convert, crypto vs stock) and a latency comparison in one call. " +
+        "Each run carries verdict, score, severity and a truncated answer; the summary names the fastest specialist and whether verdicts agree. Free and keyless.",
+      inputSchema: {
+        query: z.string().min(1).max(400).describe("The question every specialist receives, verbatim."),
+        slugs: z.array(z.string().max(40)).min(2).max(5).describe("2-5 specialist slugs, e.g. ['weather', 'forecast']."),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ query, slugs }) => {
+      const keys = slugs.map((s) => s.toLowerCase().trim());
+      const unknown = keys.filter((k) => !(k in SPECIALIST_SLUGS));
+      if (unknown.length > 0) {
+        return fail(`unknown specialist slug(s): ${unknown.join(", ")}. The accepted slugs: ${SPECIALIST_SLUG_LIST}`);
+      }
+      try {
+        const results = await Promise.all(keys.map((k) => deps.askSpecialist(k, query)));
+        const runs = results.map((r) => {
+          const receipt = (r.payload ?? {}) as { verdict?: string; available?: boolean; score?: number; severity?: string; answer?: string };
+          return {
+            slug: r.slug,
+            ok: r.ok,
+            status: r.status,
+            latency_ms: r.latencyMs,
+            verdict: receipt.verdict ?? null,
+            available: receipt.available ?? null,
+            score: receipt.score ?? null,
+            severity: receipt.severity ?? null,
+            answer: receipt.answer ? receipt.answer.slice(0, 240) : null,
+          };
+        });
+        const answered = runs.filter((r) => r.ok);
+        const verdicts = [...new Set(answered.map((r) => r.verdict))];
+        return ok({
+          query,
+          runs,
+          summary: {
+            answered: answered.length,
+            total: runs.length,
+            fastest: answered.length > 0 ? answered.reduce((a, b) => (b.latency_ms < a.latency_ms ? b : a)).slug : null,
+            latency_ms: answered.map((r) => `${r.slug} ${r.latency_ms}ms`),
+            agreement:
+              verdicts.length === 1
+                ? `all ${answered.length} answering specialists returned verdict '${verdicts[0]}'`
+                : answered.length > 1
+                  ? "specialists returned different verdicts — compare their receipts"
+                  : "no specialist answered",
+          },
+        });
+      } catch (err) {
+        return fail(`comparison failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
   );
