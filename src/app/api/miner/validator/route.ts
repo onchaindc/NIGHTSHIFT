@@ -159,22 +159,23 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     try {
       row = await fetchValidator(id, "head");
     } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (/unknown validator/i.test(message)) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/unknown validator/i.test(message)) {
+        return NextResponse.json(
+          answer({
+            verdict: "validator_not_found",
+            confidence: 0.9,
+            reason: `The beacon chain knows no validator for "${id}" — the honest negative, not a guess.`,
+            answer: `No validator found for ${id}: the identifier does not exist on the Ethereum beacon chain (yet).`,
+          }),
+          { headers: jsonHeaders(120, 900) },
+        );
+      }
       return NextResponse.json(
-        answer({
-          verdict: "validator_not_found",
-          confidence: 0.9,
-          reason: `The beacon chain knows no validator for "${id}" — the honest negative, not a guess.`,
-          answer: `No validator found for ${id}: the identifier does not exist on the Ethereum beacon chain (yet).`,
-        }),
-        { headers: jsonHeaders(120, 900) },
+        answer({ verdict: "upstream_error", confidence: 0, reason: `Beacon API failure (${message}); no answer is guessed.` }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
       );
     }
-    return NextResponse.json(
-      answer({ verdict: "upstream_error", confidence: 0, reason: `Beacon API failure (${message}); no answer is guessed.` }),
-      { status: 200, headers: { "Cache-Control": "no-store" } },
-    );
   }
 
   if (row === null) {
