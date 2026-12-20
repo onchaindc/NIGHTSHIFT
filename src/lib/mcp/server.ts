@@ -85,6 +85,7 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   wallet: "sanctions screening (SANCTIONS_SCREENING_MATCH_GENERAL)",
   package: "package supply risk (PACKAGE_SUPPLY_RISK_CHECK)",
   review: "app review signals (APP_REVIEW_SIGNAL_CHECK)",
+  research: "research synthesis across the scientific literature (RESEARCH_QUERY_GENERAL, RESEARCH_SYNTHESIS_GENERAL)",
 };
 
 const SPECIALIST_SLUG_LIST = Object.keys(SPECIALIST_SLUGS).join(", ");

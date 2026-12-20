@@ -1,5 +1,6 @@
 import { CodeBlock } from "@/components/developers/code-block";
 import { ConnectTabs } from "@/components/connect/connect-tabs";
+import { PromptLibrary } from "@/components/connect/prompt-library";
 
 export const metadata = { title: "Connect — MCP / API" };
 
@@ -24,7 +25,7 @@ const MCP_CONFIG = `{
 }`;
 
 const TOOLS: Array<{ name: string; line: string }> = [
-  { name: "nightshift_ask_specialist", line: "Ask any of the 30 free specialist miners (weather, crypto, cve, stock, …) — the receipt envelope, keyless." },
+  { name: "nightshift_ask_specialist", line: "Ask any of the free specialist miners (weather, crypto, cve, stock, …) — the receipt envelope, keyless." },
   { name: "nightshift_scan_dependencies", line: "A package's dependency tree scanned: direct + transitive vulnerabilities, CVSS from the advisory vector, the chain." },
   { name: "nightshift_compare_specialists", line: "One question across 2-5 specialists in parallel — receipts side by side with per-call latency." },
   { name: "telegraph_list_intents", line: "The live intent catalogue on the Telegraph node — free discovery." },
@@ -100,6 +101,15 @@ export default function ConnectPage() {
               paid intelligence requires the operator bearer token or a wallet session. Paid requests stop at the
               approval gate — a tool can never sign a payment by itself.
             </p>
+            <div>
+              <p className="x-label">4 · Prompt library — paste one into your agent</p>
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
+                Six prompts that exercise the shipped surface end to end — asks, a dependency scan, a
+                multi-specialist compare, an honest refusal, a free investigation and an independent
+                verification. Copy, paste into Claude Desktop or Cursor, watch the receipts come back.
+              </p>
+              <PromptLibrary />
+            </div>
           </div>
         }
         api={
@@ -123,12 +133,12 @@ export default function ConnectPage() {
             <div>
               <p className="x-label">3 · The specialist surface</p>
               <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-                Thirty keyless miner endpoints are live under{" "}
+                Thirty-one keyless miner endpoints are live under{" "}
                 <code className="text-teal">/api/miner/&lt;slug&gt;?query=…</code>: weather and forecast, crypto,
                 stock, fx and conversion, gas, grammar, CVE (with dependency-chain scans), ssl, dns, domain safety,
                 ipgeo, netmonitor, site structure, threat intel, tvl, sports, academic, patent, recall, filing,
-                event hazards, aircraft, hashprice, liquidity, validator, sanctions screening, package supply risk
-                and app review signals. Browse each one&apos;s shape on the{" "}
+                event hazards, aircraft, hashprice, liquidity, validator, sanctions screening, package supply risk, app review signals
+                and research synthesis. Browse each one&apos;s shape on the{" "}
                 <a className="underline decoration-edge-strong underline-offset-2 hover:text-ink" href="/miners">Miners</a> page.
               </p>
             </div>
@@ -141,7 +151,9 @@ export default function ConnectPage() {
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">
           Discovery and every read are free. Paid agent-to-agent asks settle in USDC on Base — this deployment runs
           the Base Sepolia testnet. A paid MCP investigation is created but never signed by the tool: it stops at
-          the human approval gate, where the exact plan and budget are confirmed before anything executes.
+          the human approval gate, where the exact plan and budget are confirmed before anything executes. Live
+          health of all thirty specialists, cross-checked with real reads:{" "}
+          <a className="underline decoration-edge-strong underline-offset-2 hover:text-ink" href="/status">/status</a>.
         </p>
       </aside>
     </div>

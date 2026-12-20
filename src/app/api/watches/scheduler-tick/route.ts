@@ -82,6 +82,23 @@ async function tick(req: NextRequest) {
     } catch (err) {
       console.error("hunyuan continuum tick failed:", err);
     }
+    // Fleet-status warm: the daily cron guarantees at least one fresh full-fleet
+    // cross-check per day even with zero visitors — /status and /api/fleet-status
+    // serve this snapshot from their 15-minute cache. Fire-and-forget: a failure
+    // here must never fail the scheduler tick itself.
+    void (async () => {
+      try {
+        const origin = `${process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://nightshift-telegraph.vercel.app"}`;
+        const res = await fetch(`${origin}/api/fleet-status`, {
+          headers: { "User-Agent": "nightshift-scheduler/1.0" },
+          signal: AbortSignal.timeout(90_000),
+          cache: "no-store",
+        });
+        console.log(`fleet-status warm: HTTP ${res.status}`);
+      } catch (err) {
+        console.error("fleet-status warm failed:", err);
+      }
+    })();
   });
   return NextResponse.json({ ok: true, started: true });
 }

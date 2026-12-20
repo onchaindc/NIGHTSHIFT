@@ -29,18 +29,28 @@ function coreRequest(
       reject(new Error(`invalid URL: ${urlStr}`));
       return;
     }
+    // The socket `timeout` option only fires on an idle OPEN connection — a
+    // blackholed connect (SYN with no answer) never triggers it and the
+    // request would hang for minutes. This wall-clock deadline is the real
+    // budget: whatever the socket state, the read is dead at timeoutMs.
+    const hardMs = opts.timeoutMs ?? 12_000;
+    const deadline = setTimeout(() => {
+      req.destroy(new Error(`upstream timed out after ${hardMs}ms`));
+    }, hardMs);
+    deadline.unref?.();
     const mod = url.protocol === "http:" ? http : https;
     const req = mod.request(
       url,
       {
         method: opts.method ?? "GET",
         headers: { "User-Agent": UA, "Accept-Encoding": "identity", ...(opts.headers ?? {}) },
-        timeout: opts.timeoutMs ?? 12_000,
+        timeout: hardMs,
       },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
         res.on("end", () => {
+          clearTimeout(deadline);
           let body = Buffer.concat(chunks);
           // Some upstreams refuse identity encoding and REQUIRE gzip; when a
           // caller opted into gzip, transparently decompress so every reader
@@ -59,7 +69,10 @@ function coreRequest(
     req.on("timeout", () => {
       req.destroy(new Error(`upstream timed out after ${opts.timeoutMs ?? 12_000}ms`));
     });
-    req.on("error", (err) => reject(err));
+    req.on("error", (err) => {
+      clearTimeout(deadline);
+      reject(err);
+    });
     if (opts.body) req.write(opts.body);
     req.end();
   });

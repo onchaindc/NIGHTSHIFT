@@ -161,22 +161,31 @@ export function extractSymbol(text: string): string | null {
  *  against the market price with a tolerance, so a closed market still lands
  *  inside it). */
 async function fetchStooqClose(symbol: string): Promise<{ close: number; when: string | null }> {
-  let lastErr = "unknown";
-  for (const form of [`${symbol.toLowerCase()}.us`, symbol.toLowerCase()]) {
-    try {
-      const csv = (await getText(`https://stooq.com/q/l/?s=${encodeURIComponent(form)}&f=sd2t2ohlcv&h&e=csv`, 12_000)).trim();
-      const rows = csv.split("\n");
-      if (rows.length < 2) throw new Error("empty Stooq response");
-      const cols = rows[1].split(","); // Symbol,Date,Time,Open,High,Low,Close,Volume
-      const close = Number(cols[6]);
-      if (!Number.isFinite(close) || close <= 0) throw new Error("Stooq returned no close price");
-      const when = cols[1] && cols[2] ? `${cols[1]}T${cols[2]}Z` : null;
-      return { close, when };
-    } catch (err) {
-      lastErr = err instanceof Error ? err.message : String(err);
-    }
+  // Both ticker forms race in parallel under one hard budget — an
+  // unreachable Stooq now costs ~5s, not the 24s two sequential 12s reads
+  // used to burn before the route could even say "upstream is down".
+  const parse = (csv: string): { close: number; when: string | null } => {
+    const rows = csv.trim().split("\n");
+    if (rows.length < 2) throw new Error("empty Stooq response");
+    const cols = rows[1].split(","); // Symbol,Date,Time,Open,High,Low,Close,Volume
+    const close = Number(cols[6]);
+    if (!Number.isFinite(close) || close <= 0) throw new Error("Stooq returned no close price");
+    const when = cols[1] && cols[2] ? `${cols[1]}T${cols[2]}Z` : null;
+    return { close, when };
+  };
+  const attempts = [`${symbol.toLowerCase()}.us`, symbol.toLowerCase()].map(async (form) =>
+    parse((await getText(`https://stooq.com/q/l/?s=${encodeURIComponent(form)}&f=sd2t2ohlcv&h&e=csv`, 5_000)).trim()),
+  );
+  try {
+    return await Promise.any(attempts);
+  } catch (err) {
+    // Keep the per-form reasons: the route's definitive-404 classification
+    // reads this message, so "both forms failed" alone would turn a clean
+    // "no such listing" into a generic upstream error.
+    const agg = err as AggregateError;
+    const reasons = Array.isArray(agg?.errors) && agg.errors.length ? agg.errors.map((e) => (e instanceof Error ? e.message : String(e))).join("; ") : err instanceof Error ? err.message : String(err);
+    throw new Error(`both Stooq ticker forms failed (5s budget each): ${reasons}`);
   }
-  throw new Error(lastErr);
 }
 
 /** Nasdaq's public quote API — the third keyless read. Serves NYSE listings
@@ -186,7 +195,7 @@ async function fetchStooqClose(symbol: string): Promise<{ close: number; when: s
 async function fetchNasdaqQuote(symbol: string): Promise<{ last: number; when: string | null }> {
   const { status, body } = await getAllow404<{
     data?: { primaryData?: { lastSalePrice?: string; lastTradeTimestamp?: string } } | null;
-  }>(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info?assetclass=stocks`, 15_000);
+  }>(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info?assetclass=stocks`, 6_000);
   if (status === 404) throw new Error("Nasdaq HTTP 404");
   const raw = body?.data?.primaryData?.lastSalePrice ?? "";
   const last = Number(String(raw).replace(/[$,]/g, ""));
@@ -201,7 +210,7 @@ async function fetchFinnhubQuote(symbol: string): Promise<{ last: number }> {
   if (!key) throw new Error("Finnhub key not configured");
   const body = await getJson<{ c?: number }>(
     `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(key)}`,
-    12_000,
+    6_000,
   );
   if (typeof body.c !== "number" || body.c <= 0) throw new Error("Finnhub returned no current price");
   return { last: body.c };
