@@ -669,7 +669,7 @@ export function createNightshiftMcpServer(caller: McpCaller = {}, deps: McpDeps 
       title: "Ask several NIGHTSHIFT specialists the same question",
       description:
         "Run one question across 2-5 NIGHTSHIFT specialists in parallel and get their receipt envelopes side by side with per-call latency — corroboration across sources (weather vs forecast, fx vs fx-convert, crypto vs stock) and a latency comparison in one call. " +
-        "Each run carries verdict, score, severity and a truncated answer; the summary names the fastest specialist and whether verdicts agree. Free and keyless.",
+        "Each run carries verdict, source, score, severity and a truncated answer; the summary counts only receipts that actually answered (available) — a specialist that returned an honest refusal is not counted as answered — and names the fastest answerer. Free and keyless.",
       inputSchema: {
         query: z.string().min(1).max(400).describe("The question every specialist receives, verbatim."),
         slugs: z.array(z.string().max(40)).min(2).max(5).describe("2-5 specialist slugs, e.g. ['weather', 'forecast']."),
@@ -685,7 +685,7 @@ export function createNightshiftMcpServer(caller: McpCaller = {}, deps: McpDeps 
       try {
         const results = await Promise.all(keys.map((k) => deps.askSpecialist(k, query)));
         const runs = results.map((r) => {
-          const receipt = (r.payload ?? {}) as { verdict?: string; available?: boolean; score?: number; severity?: string; answer?: string };
+          const receipt = (r.payload ?? {}) as { verdict?: string; available?: boolean; score?: number; severity?: string; answer?: string; source?: string };
           return {
             slug: r.slug,
             ok: r.ok,
@@ -695,10 +695,17 @@ export function createNightshiftMcpServer(caller: McpCaller = {}, deps: McpDeps 
             available: receipt.available ?? null,
             score: receipt.score ?? null,
             severity: receipt.severity ?? null,
-            answer: receipt.answer ? receipt.answer.slice(0, 240) : null,
+            // Source attribution travels with every run — a receipt without
+            // its source is exactly the kind of claim the compare tool exists
+            // to let a caller cross-check.
+            source: receipt.source ?? null,
+            answer: receipt.answer ? clip(receipt.answer, 240) : null,
           };
         });
-        const answered = runs.filter((r) => r.ok);
+        // "Answered" is substance, not transport: an HTTP 200 carrying an
+        // honest refusal (available:false) is not an answer. Fastest and the
+        // latency list also name answerers only.
+        const answered = runs.filter((r) => r.ok && r.available === true);
         const verdicts = [...new Set(answered.map((r) => r.verdict))];
         return ok({
           query,
