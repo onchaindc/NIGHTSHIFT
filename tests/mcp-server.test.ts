@@ -557,6 +557,29 @@ describe("specialist miner tools", () => {
     expect(runs.map((r) => r.slug).sort()).toEqual(["forecast", "weather"]);
   });
 
+  it("nightshift_compare_specialists counts only receipts that actually answered, and carries sources", async () => {
+    // filing-shaped run: transport ok (HTTP 200) but an honest refusal —
+    // it must not count as answered, must not win fastest, and must still
+    // appear in runs with its source stripped of nothing.
+    const client = await connect({}, {
+      askSpecialist: async (slug) =>
+        slug === "tvl"
+          ? { slug, ok: true, status: 200, latencyMs: 1200, payload: { available: true, verdict: "ok", answer: "$12.7B per DefiLlama", source: "DefiLlama" } }
+          : slug === "filing"
+            ? { slug, ok: true, status: 200, latencyMs: 90, payload: { available: false, verdict: "upstream_blocked", answer: "EDGAR unreachable; nothing guessed.", source: "SEC EDGAR" } }
+            : { slug, ok: true, status: 200, latencyMs: 300, payload: { available: true, verdict: "quoted", answer: "AAVE $95.47", source: "Coinbase spot price API" } },
+    });
+    const res = await callTool(client, "nightshift_compare_specialists", { query: "What is the TVL of Aave?", slugs: ["tvl", "crypto", "filing"] });
+    expect(res.isError).toBeFalsy();
+    const summary = res.parsed.summary as { answered: number; total: number; fastest: string };
+    expect(summary.answered).toBe(2);       // filing is available:false — not an answer
+    expect(summary.total).toBe(3);
+    expect(summary.fastest).toBe("crypto"); // the 90ms refusal must not win
+    const runs = res.parsed.runs as Array<{ slug: string; source: string | null; answer: string }>;
+    expect(runs.find((r) => r.slug === "filing")?.source).toBe("SEC EDGAR");
+    expect(runs.find((r) => r.slug === "tvl")?.answer).toContain("DefiLlama");
+  });
+
   it("nightshift_compare_specialists rejects an unknown slug without calling anyone", async () => {
     const client = await connect({}, { askSpecialist: async () => { throw new Error("must not be called"); } });
     const res = await callTool(client, "nightshift_compare_specialists", { query: "x", slugs: ["weather", "stocks"] });
