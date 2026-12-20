@@ -1,6 +1,37 @@
 "use client";
 
 /**
+ * The node's intent schemas validate date params strictly (YYYY-MM-DD) and
+ * reject a malformed date before the ask is ever priced ("2026/12/12 is not
+ * a date in the form YYYY-MM-DD"). Accept the shapes people actually type —
+ * 2026/12/12, 2026.12.12, 12/12/2026, "December 12 2026" — and emit ISO.
+ * Ambiguous day/month order resolves month-first, matching Date.parse.
+ */
+function normalizeIsoDate(raw: string): string | null {
+  const s = raw.trim();
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(s)) {
+    const [y, m, d] = s.split("-").map(Number);
+    return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+  let m = /^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/.exec(s);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/.exec(s);
+  if (m) {
+    const first = Number(m[1]);
+    const second = Number(m[2]);
+    const month = first > 12 ? second : first;
+    const day = first > 12 ? first : second;
+    return `${m[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  const parsed = Date.parse(s);
+  if (Number.isFinite(parsed)) {
+    const dt = new Date(parsed);
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+  }
+  return null;
+}
+
+/**
  * The interactive payment terminal. A strict, human-checked sequence:
  *
  *   compose (guided or advanced JSON) → preview (the node's UNPAID verdict:
@@ -455,6 +486,10 @@ export default function TerminalClient({
           const num = Number(raw);
           if (!Number.isFinite(num)) return { body: null, error: `Param "${p.name}" must be a ${p.type}.` };
           params[p.name] = num;
+        } else if (p.type === "date") {
+          const iso = normalizeIsoDate(raw);
+          if (!iso) return { body: null, error: `Param "${p.name}" must be a date in the form YYYY-MM-DD (got "${raw.trim()}").` };
+          params[p.name] = iso;
         } else {
           params[p.name] = raw.trim();
         }
@@ -1043,7 +1078,7 @@ export default function TerminalClient({
                             <input
                               value={paramValues[p.name] ?? ""}
                               onChange={(e) => setParamValues((v) => ({ ...v, [p.name]: e.target.value }))}
-                              placeholder={`Enter ${p.name.replaceAll("_", " ")}`}
+                              placeholder={p.type === "date" ? "YYYY-MM-DD (e.g. 2026-12-12)" : `Enter ${p.name.replaceAll("_", " ")}`}
                               className="mt-1.5 h-9 w-full rounded-lg border border-edge bg-panel-2 px-3 tabular text-[13px] text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-teal"
                             />
                           </label>
