@@ -5,7 +5,7 @@ export const metadata = { title: "Connect — MCP / API" };
 
 /**
  * The Connect page the landing CTA opens. One screen, two tabs, everything
- * copy-pasteable: the remote MCP endpoint with a client config and the nine
+ * copy-pasteable: the remote MCP endpoint with a client config and the twelve
  * tools, and the plain REST surface with a real curl and its real receipt
  * envelope. Every snippet uses the shipped production URLs — nothing here is
  * a placeholder. Payment facts are stated once, plainly: reads are free,
@@ -24,6 +24,9 @@ const MCP_CONFIG = `{
 }`;
 
 const TOOLS: Array<{ name: string; line: string }> = [
+  { name: "nightshift_ask_specialist", line: "Ask any of the 30 free specialist miners (weather, crypto, cve, stock, …) — the receipt envelope, keyless." },
+  { name: "nightshift_scan_dependencies", line: "A package's dependency tree scanned: direct + transitive vulnerabilities, CVSS from the advisory vector, the chain." },
+  { name: "nightshift_compare_specialists", line: "One question across 2-5 specialists in parallel — receipts side by side with per-call latency." },
   { name: "telegraph_list_intents", line: "The live intent catalogue on the Telegraph node — free discovery." },
   { name: "telegraph_list_miners", line: "The live miner roster per intent, with advertised prices — free discovery." },
   { name: "nightshift_list_minds", line: "The Minds catalogue: specialist capabilities, status and readiness." },
@@ -82,7 +85,7 @@ export default function ConnectPage() {
               </div>
             </div>
             <div>
-              <p className="x-label">3 · What your agent gets — nine tools</p>
+              <p className="x-label">3 · What your agent gets — twelve tools</p>
               <ul className="mt-2 overflow-hidden rounded-lg border border-edge">
                 {TOOLS.map((t) => (
                   <li key={t.name} className="border-b border-edge bg-panel px-3.5 py-2.5 last:border-b-0">
@@ -120,10 +123,13 @@ export default function ConnectPage() {
             <div>
               <p className="x-label">3 · The specialist surface</p>
               <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-                Fourteen keyless miner endpoints are live under{" "}
-                <code className="text-teal">/api/miner/&lt;slug&gt;?query=…</code>: weather, crypto price, stock,
-                fx, grammar, CVE (with dependency-chain scans), ssl, dns, ipgeo, gas, sports, tvl, threat and
-                academic search. Browse each one&apos;s shape on the <a className="underline decoration-edge-strong underline-offset-2 hover:text-ink" href="/miners">Miners</a> page.
+                Thirty keyless miner endpoints are live under{" "}
+                <code className="text-teal">/api/miner/&lt;slug&gt;?query=…</code>: weather and forecast, crypto,
+                stock, fx and conversion, gas, grammar, CVE (with dependency-chain scans), ssl, dns, domain safety,
+                ipgeo, netmonitor, site structure, threat intel, tvl, sports, academic, patent, recall, filing,
+                event hazards, aircraft, hashprice, liquidity, validator, sanctions screening, package supply risk
+                and app review signals. Browse each one&apos;s shape on the{" "}
+                <a className="underline decoration-edge-strong underline-offset-2 hover:text-ink" href="/miners">Miners</a> page.
               </p>
             </div>
           </div>
