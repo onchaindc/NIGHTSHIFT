@@ -296,7 +296,7 @@ async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
   const details = await Promise.all(ordered.map((h) => fetchJson<OsvVuln>(`https://api.osv.dev/v1/vulns/${encodeURIComponent(h.id)}`)));
 
   const vulns: PackageVuln[] = [];
-  const chains: string[] = [];
+  const chainSet = new Set<string>();
   const seenVulnKeys = new Set<string>();
   details.forEach((v, i) => {
     if (!v?.id) return;
@@ -337,9 +337,13 @@ async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
         if (it) parts.unshift(`${it.name} ${it.version}`);
         cur = parent.get(cur);
       }
-      if (parts.length > 1) chains.push(parts.join(" → "));
+      if (parts.length > 1) chainSet.add(parts.join(" → "));
     }
   });
+
+  // One chain per distinct vulnerable package, not one per advisory — and
+  // the five longest (deepest transitive paths) lead the answer.
+  const chains = [...chainSet].sort((a, b) => b.split(" → ").length - a.split(" → ").length).slice(0, 5);
 
   vulns.sort((a, b) => (b.cvss_score ?? -1) - (a.cvss_score ?? -1));
   const directCount = vulns.filter((v) => !v.is_transitive).length;
