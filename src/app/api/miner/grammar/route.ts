@@ -10,6 +10,11 @@ import { minerRoute } from "@/lib/miner-activity";
  * issue comes back with its rule, message, and concrete replacement(s); the
  * corrected text is produced by applying non-overlapping first suggestions,
  * so every correction traces to a rule the engine actually fired.
+ *
+ * The scored object is the checked SENTENCE, not the instruction around it:
+ * the query is stripped of instruction wrappers ("check this sentence:",
+ * quoted payloads), and offsets/corrections are reported against checked_text,
+ * with offset_in_query mapping each issue back into the verbatim question.
  */
 
 export const runtime = "nodejs";
@@ -35,9 +40,16 @@ interface GrammarAnswer {
   issues_found: number | null;
   spelling_error_count: number | null;
   corrected_text: string | null;
+  checked_text: string | null;
+  checked_text_offset_in_query: number | null;
+  extraction: string | null;
+  error_offsets: number[] | null;
   issues: {
     offset: number;
+    start: number;
+    end: number;
     length: number;
+    offset_in_query: number;
     original: string;
     message: string;
     suggestion: string | null;
@@ -62,6 +74,10 @@ function answer(partial: Partial<GrammarAnswer> & Pick<GrammarAnswer, "verdict" 
     issues_found: null,
     spelling_error_count: null,
     corrected_text: null,
+    checked_text: null,
+    checked_text_offset_in_query: null,
+    extraction: null,
+    error_offsets: null,
     issues: [],
     source: "LanguageTool public API (api.languagetool.org/v2/check, keyless)",
     retrieved_at: new Date().toISOString(),
@@ -71,6 +87,58 @@ function answer(partial: Partial<GrammarAnswer> & Pick<GrammarAnswer, "verdict" 
   };
   if (out.answer == null && out.reason) out.answer = out.reason;
   return out;
+}
+
+/**
+ * The scored object is the SENTENCE the validator quotes, not the instruction
+ * around it ("Check this sentence: X"). Extract the payload: quoted runs
+ * first, then the first instruction-like colon, then the raw query. Offsets
+ * and corrections are reported against the extracted text; offset_in_query
+ * maps every issue back into the verbatim question.
+ */
+function extractCheckText(raw: string): { text: string; base: number; mode: string } {
+  // 1. Quoted runs are the most explicit payload marker — take the longest.
+  //    Straight single quotes are skipped on purpose: they collide with
+  //    apostrophes ("don't") and would slice sentences mid-word.
+  const quoteRes = [
+    /«([^»]{3,})»/g,
+    /"([^"]{3,})"/g,
+    /“([^”]{3,})”/g,
+    /‘([^’]{6,})’/g,
+    /`([^`]{3,})`/g,
+  ];
+  let best: { text: string; base: number } | null = null;
+  for (const re of quoteRes) {
+    re.lastIndex = 0;
+    let qm: RegExpExecArray | null;
+    while ((qm = re.exec(raw)) !== null) {
+      if (!best || qm[1].length > best.text.length) best = { text: qm[1], base: qm.index };
+    }
+  }
+  if (best) return { text: best.text, base: best.base, mode: "quoted" };
+
+  // 2. First instruction-like colon: "Check this sentence: …" / "Proofread: …".
+  //    The prefix must look like an instruction (keyword + ≤15 words) so a bare
+  //    sentence that merely contains a colon is not split.
+  const colonRe = /[^:]{0,200}:/g;
+  let cm: RegExpExecArray | null;
+  while ((cm = colonRe.exec(raw)) !== null) {
+    const head = cm[0].slice(0, -1);
+    const tailStart = cm.index + cm[0].length;
+    const tail = raw.slice(tailStart);
+    const trimmed = tail.trimStart();
+    const words = head.trim().split(/\s+/).length;
+    const instructional =
+      words <= 15 &&
+      /check|proofread|review|correct|fix|find|identif|analy[sz]e|exam|error|mistake|grammar|grammatical|spelling|typo|punctuat|sentence|text|passage|paragraph|following|below/i.test(head);
+    if (instructional && trimmed.length >= 6) {
+      const lead = tail.length - trimmed.length;
+      return { text: trimmed, base: tailStart + lead, mode: "after-colon" };
+    }
+  }
+
+  // 3. Fallback: the query itself is the text ("I has went to the store.").
+  return { text: raw, base: 0, mode: "full-query" };
 }
 
 /** Apply the first replacement per issue, skipping overlaps, left to right. */
@@ -97,9 +165,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = param(url, ["query", "q"]);
   const text = param(url, ["text", "sentence"]);
   const language = param(url, ["language", "lang"]) || "en-US";
-  const payload = text || query;
+  const raw = text || query;
 
-  if (!payload) {
+  if (!raw) {
     return NextResponse.json(
       answer({ verdict: "text_not_provided", confidence: 0.01, reason: "No text to check — pass `text` (or put the sentence in `query`)." }),
       { headers: jsonHeaders(60, 600) },
@@ -108,12 +176,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // The full text is forwarded verbatim to the third-party grammar service.
   // Without a cap, a multi-megabyte `text` param turns this free miner into
   // an outbound-bandwidth and quota-drain loop; 10 KB covers any real check.
-  if (payload.length > 10_000) {
+  if (raw.length > 10_000) {
     return NextResponse.json(
       answer({ verdict: "text_too_long", confidence: 0.01, reason: "Text is limited to 10,000 characters per check." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
+
+  // "Check this sentence: X" — check X, not the instruction. All offsets and
+  // the corrected sentence below are relative to checked_text; offset_in_query
+  // maps each issue back into the verbatim question string.
+  const { text: payload, base, mode } = extractCheckText(raw);
 
   try {
     const body = await postForm<{ matches?: LtMatch[]; language?: { code?: string } }>(
@@ -128,8 +201,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       .slice(0, 6)
       .map((m) => {
         const orig = JSON.stringify(payload.slice(m.offset, m.offset + m.length));
+        const at = ` at offset ${m.offset}–${m.offset + m.length}`;
         const sug = m.replacements?.[0]?.value !== undefined ? ` → ${JSON.stringify(m.replacements[0].value)}` : "";
-        return `${orig}${sug} (${m.rule?.category?.id ?? m.rule?.id ?? "rule"}: ${m.message})`;
+        return `${orig}${at}${sug} (${m.rule?.category?.id ?? m.rule?.id ?? "rule"}: ${m.message})`;
       })
       .join("; ");
 
@@ -145,9 +219,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         issues_found: matches.length,
         spelling_error_count: spelling,
         corrected_text: clean ? payload : fixed,
+        checked_text: payload,
+        checked_text_offset_in_query: base,
+        extraction: mode,
+        error_offsets: matches.slice(0, 20).map((m) => m.offset),
         issues: matches.slice(0, 20).map((m) => ({
           offset: m.offset,
+          start: m.offset,
+          end: m.offset + m.length,
           length: m.length,
+          offset_in_query: base + m.offset,
           original: payload.slice(m.offset, m.offset + m.length),
           message: m.message,
           suggestion: m.replacements?.[0]?.value ?? null,
@@ -155,10 +236,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           category: m.rule?.category?.id ?? null,
         })),
         confidence: 0.94,
-        reason: `LanguageTool (${body.language?.code ?? language}) fired ${matches.length} rule${matches.length === 1 ? "" : "s"} on ${payload.length} characters; corrected text applies each non-overlapping first suggestion.`,
+        reason: `LanguageTool (${body.language?.code ?? language}) fired ${matches.length} rule${matches.length === 1 ? "" : "s"} on the ${payload.length}-character checked text (extracted via ${mode}, base offset ${base}); offsets are relative to checked_text.`,
         answer: clean
-          ? `No grammar or spelling issues found (${language}).`
-          : `${matches.length} issue${matches.length === 1 ? "" : "s"} found${summary ? `: ${summary}` : ""}. Corrected: ${fixed}`,
+          ? `No grammar or spelling issues found in the checked text (${language}).`
+          : `${matches.length} issue${matches.length === 1 ? "" : "s"} found${summary ? `: ${summary}` : ""}. Corrected: ${JSON.stringify(fixed)}`,
       }),
       { headers: jsonHeaders(300, 1800) },
     );
