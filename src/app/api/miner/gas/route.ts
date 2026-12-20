@@ -151,7 +151,13 @@ function detectChain(query: string, stated: string): { key: string; label: strin
   const s = stated.toLowerCase().trim();
   if (s && CHAINS[s]) return { key: s, label: CHAINS[s].label };
   if (s) {
-    const hit = Object.entries(CHAINS).find(([, def]) => def.keywords.some((k) => s.includes(k) || def.label.toLowerCase() === s));
+    // Word boundaries here too: "notachain9" contains "tac" as a substring,
+    // which once resolved a nonsense chain name onto TAC Mainnet.
+    const hit = Object.entries(CHAINS).find(
+      ([, def]) =>
+        def.label.toLowerCase() === s ||
+        def.keywords.some((k) => new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(s)),
+    );
     if (hit) return { key: hit[0], label: hit[1].label };
   }
   const lower = query.toLowerCase();

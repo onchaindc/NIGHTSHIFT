@@ -25,18 +25,18 @@ const MCP_CONFIG = `{
 }`;
 
 const TOOLS: Array<{ name: string; line: string }> = [
-  { name: "nightshift_ask_specialist", line: "Ask any of the free specialist miners (weather, crypto, cve, stock, …) — the receipt envelope, keyless." },
-  { name: "nightshift_scan_dependencies", line: "A package's dependency tree scanned: direct + transitive vulnerabilities, CVSS from the advisory vector, the chain." },
-  { name: "nightshift_compare_specialists", line: "One question across 2-5 specialists in parallel — receipts side by side with per-call latency." },
-  { name: "telegraph_list_intents", line: "The live intent catalogue on the Telegraph node — free discovery." },
-  { name: "telegraph_list_miners", line: "The live miner roster per intent, with advertised prices — free discovery." },
-  { name: "nightshift_list_minds", line: "The Minds catalogue: specialist capabilities, status and readiness." },
-  { name: "nightshift_get_mind_coverage", line: "A Mind's verified capability matrix; live=true re-probes the node unpaid." },
-  { name: "nightshift_create_free_investigation", line: "A complete free dossier on an objective — plans nothing, spends $0.00." },
-  { name: "nightshift_request_intelligence", line: "Creates a paid investigation that ALWAYS stops at the human approval gate." },
-  { name: "nightshift_get_task", line: "One task's record: objective, plan, timeline, result, spend ledger." },
-  { name: "nightshift_get_task_evidence", line: "The evidence behind a task — signal hashes, receipts, settlements." },
-  { name: "nightshift_verify_task", line: "Independent re-verification: re-reads every signal hash and settlement, trusts nothing." },
+  { name: "nightshift_ask_specialist", line: "Any specialist; the receipt envelope." },
+  { name: "nightshift_scan_dependencies", line: "npm dependency tree; CVE chain + CVSS." },
+  { name: "nightshift_compare_specialists", line: "One question, 2-5 specialists in parallel." },
+  { name: "telegraph_list_intents", line: "Live intent catalogue." },
+  { name: "telegraph_list_miners", line: "Miner roster + prices." },
+  { name: "nightshift_list_minds", line: "Minds catalogue + readiness." },
+  { name: "nightshift_get_mind_coverage", line: "A Mind's verified capabilities." },
+  { name: "nightshift_create_free_investigation", line: "Full dossier, $0.00." },
+  { name: "nightshift_request_intelligence", line: "Paid ask; stops at the approval gate." },
+  { name: "nightshift_get_task", line: "Task record + spend ledger." },
+  { name: "nightshift_get_task_evidence", line: "Signal hashes, receipts, settlements." },
+  { name: "nightshift_verify_task", line: "Independent re-verification." },
 ];
 
 const CURL_SAMPLE = `curl "${"https://nightshift-telegraph.vercel.app/api/miner/cve"}?query=check%20package%20express%204.17.0%20for%20vulnerabilities"`;
@@ -87,26 +87,24 @@ export default function ConnectPage() {
             </div>
             <div>
               <p className="x-label">3 · What your agent gets — twelve tools</p>
-              <ul className="mt-2 overflow-hidden rounded-lg border border-edge">
+              <ul className="mt-2 grid gap-px overflow-hidden rounded-lg border border-edge bg-edge sm:grid-cols-2">
                 {TOOLS.map((t) => (
-                  <li key={t.name} className="border-b border-edge bg-panel px-3.5 py-2.5 last:border-b-0">
+                  <li key={t.name} className="bg-panel px-3.5 py-2">
                     <code className="text-[12.5px] font-medium text-teal">{t.name}</code>
-                    <span className="mt-0.5 block text-[12.5px] leading-snug text-ink-soft">{t.line}</span>
+                    <span className="block text-[12px] leading-snug text-ink-soft">{t.line}</span>
                   </li>
                 ))}
               </ul>
             </div>
             <p className="text-[12.5px] leading-relaxed text-ink-faint">
-              Authentication is per tool, exactly like the REST API: discovery and free investigations are open;
-              paid intelligence requires the operator bearer token or a wallet session. Paid requests stop at the
-              approval gate — a tool can never sign a payment by itself.
+              Auth mirrors the REST API: discovery and free reads are open; paid intelligence needs the operator
+              token or a wallet session, and stops at the approval gate — a tool never signs a payment.
             </p>
             <div>
               <p className="x-label">4 · Prompt library — paste one into your agent</p>
               <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-                Six prompts that exercise the shipped surface end to end — asks, a dependency scan, a
-                multi-specialist compare, an honest refusal, a free investigation and an independent
-                verification. Copy, paste into Claude Desktop or Cursor, watch the receipts come back.
+                Copy one, paste into Claude Desktop or Cursor: asks, a dependency scan, a five-way compare, a
+                refusal, a free investigation, a verification.
               </p>
               <PromptLibrary />
             </div>
@@ -149,10 +147,10 @@ export default function ConnectPage() {
       <aside className="mt-8 rounded-xl border border-edge bg-panel px-4 py-3.5">
         <p className="x-label !mt-0">Costs &amp; network</p>
         <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">
-          Discovery and every read are free. Paid agent-to-agent asks settle in USDC on Base — this deployment runs
-          the Base Sepolia testnet. A paid MCP investigation is created but never signed by the tool: it stops at
-          the human approval gate, where the exact plan and budget are confirmed before anything executes. Live
-          health of all thirty specialists, cross-checked with real reads:{" "}
+          Discovery and every read are free. Paid asks settle in Telegraph test USDC, escrowed on Ethereum Sepolia
+          (chain 11155111) — the node&apos;s challenge labels that rail &ldquo;Base Sepolia&rdquo;; mint tokens and
+          gas ETH on the Wallet page. A paid MCP investigation always stops at the human approval gate. Live fleet
+          health:{" "}
           <a className="underline decoration-edge-strong underline-offset-2 hover:text-ink" href="/status">/status</a>.
         </p>
       </aside>

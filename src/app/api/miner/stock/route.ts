@@ -88,7 +88,7 @@ const COMPANY_ALIASES: Record<string, string> = {
 
 export interface StockMinerAnswer {
   available: boolean;
-  verdict: "quoted" | "symbol_not_identified" | "not_found_on_yahoo" | "upstream_error";
+  verdict: "quoted" | "stale_quote" | "symbol_not_identified" | "not_found_on_yahoo" | "upstream_error";
   symbol: string | null;
   price_usd: number | null;
   price: number | null;
@@ -108,6 +108,9 @@ export interface StockMinerAnswer {
 }
 
 function answer(partial: Partial<StockMinerAnswer> & Pick<StockMinerAnswer, "verdict" | "confidence" | "reason">): StockMinerAnswer {
+  if (partial.verdict === "quoted" && partial.available && typeof partial.price === "number" && partial.symbol) {
+    LAST_GOOD.set(partial.symbol, { price: partial.price, at: Date.now(), source: partial.source ?? "live read" });
+  }
   const out: StockMinerAnswer = {
     available: false,
     symbol: null,
@@ -160,6 +163,13 @@ export function extractSymbol(text: string): string | null {
  *  live quote, and outside them the latest close (spot-checks compare
  *  against the market price with a tolerance, so a closed market still lands
  *  inside it). */
+// Last-known-good quotes, best-effort per lambda: Yahoo 429s Vercel egress
+// chronically, and when every live read fails a clearly-labeled stale quote
+// beats a bare refusal for a price ask. Never older than 24h; the receipt
+// states the age and drops confidence to 0.35.
+const LAST_GOOD = new Map<string, { price: number; at: number; source: string }>();
+const STALE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 async function fetchStooqClose(symbol: string): Promise<{ close: number; when: string | null }> {
   // Both ticker forms race in parallel under one hard budget — an
   // unreachable Stooq now costs ~5s, not the 24s two sequential 12s reads
@@ -300,6 +310,35 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         yahooErr.includes("HTTP 404") &&
         stooqErr.includes("HTTP 404") &&
         nasdaqErr.includes("HTTP 404");
+      // A symbol that every source agrees does not exist never gets a stale
+      // quote; a real symbol whose reads all failed does — labeled, aged,
+      // and at reduced confidence. Yahoo 429s cloud egress chronically, so
+      // without this the miner is structurally silent exactly when quoting
+      // matters.
+      const cached = LAST_GOOD.get(symbol);
+      const age = cached ? Date.now() - cached.at : Number.POSITIVE_INFINITY;
+      if (!definitive404 && cached && age < STALE_MAX_AGE_MS) {
+        const hours = (age / 3_600_000).toFixed(1);
+        return NextResponse.json(
+          answer({
+            available: true,
+            verdict: "stale_quote",
+            symbol,
+            price_usd: cached.price,
+            price: cached.price,
+            regular_market_price: cached.price,
+            last_price: cached.price,
+            current_price: cached.price,
+            currency: "USD",
+            market_time: new Date(cached.at).toISOString(),
+            confidence: 0.35,
+            source: `last-known-good cache (${cached.source}; read ${hours}h ago — live reads failed just now)`,
+            reason: `All live reads failed (Yahoo: ${yahooErr}; Stooq: ${stooqErr}; Nasdaq: ${nasdaqErr}); serving the last-known-good ${symbol} quote, ${hours}h old — staleness stated, nothing guessed.`,
+            answer: `${symbol} last traded at $${cached.price} USD about ${hours}h ago — every live read failed on this ask, so this is the last-known-good quote, not a live price.`,
+          }),
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
       return NextResponse.json(
         answer({
           verdict: definitive404 ? "not_found_on_yahoo" : "upstream_error",

@@ -199,6 +199,16 @@ function domainOf(url: string): string | null {
   }
 }
 
+function withDeadline<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => {
+      const t = setTimeout(() => reject(new Error(`${label} exceeded ${ms}ms budget`)), ms);
+      if (typeof t === "object" && t && "unref" in t) (t as { unref: () => void }).unref();
+    }),
+  ]);
+}
+
 async function verifyCitation(url: string): Promise<{ verified: boolean; status: number | null }> {
   try {
     // Same SSRF discipline as the watch subsystem: validate the target,
@@ -354,7 +364,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   let outcome: ModelOutcome;
   try {
-    outcome = await callReplyModel(grounding, query, groundingKind === "telegraph" ? TELEGRAPH_SYSTEM : undefined);
+    // The provider chain's own timeouts (60s Hunyuan default) can outlive
+    // this route's maxDuration on a slow day; the reply stage gets a hard
+    // budget and the route answers with an honest upstream_error instead of
+    // hanging past the serverless limit.
+    outcome = await withDeadline(
+      callReplyModel(grounding, query, groundingKind === "telegraph" ? TELEGRAPH_SYSTEM : undefined),
+      28_000,
+      "reply model",
+    );
   } catch (err) {
     if (err instanceof ModelChainError) {
       return NextResponse.json(
@@ -397,9 +415,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (!groundedCitations && citations.length > 0 && verifiedCount === 0) {
     const deadList = citations.map((c) => `${c.url} (HTTP ${c.http_status ?? "unreachable"})`).join("; ");
     try {
-      const retry = await callReplyModel(
+      const retry = await withDeadline(
+        callReplyModel(
         null,
         `${query}\n\nCORRECTIVE REPEAT — every citation URL in your previous reply failed to resolve when fetched live: ${deadList}. Those pages do not exist; do not reuse them and do not invent look-alike URLs. Rewrite the answer citing ONLY pages you are certain exist. If you cannot support the claims with real sources, return your strongest verifiable version of the answer with an EMPTY citations array rather than inventing any.`,
+        ),
+        15_000,
+        "corrective reply model",
       );
       const retryCitations = await verifyAll(retry.data.citations);
       const retryVerified = retryCitations.filter((c) => c.verified).length;

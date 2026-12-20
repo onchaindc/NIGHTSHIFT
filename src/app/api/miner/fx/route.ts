@@ -21,6 +21,8 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 
 interface FxAnswer {
+  available: boolean;
+  verdict: "ok" | "fx_pair_not_identified" | "upstream_error";
   amount: number | null;
   base: string;
   date: string | null;
@@ -90,6 +92,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (!ISO3.test(base) || !symbols.length) {
     return NextResponse.json(
       {
+        available: false,
+        verdict: "fx_pair_not_identified",
         amount: null,
         base,
         date: null,
@@ -98,7 +102,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         rate_date: null,
         source: "live FX feeds (Coinbase → open.er-api.com → Frankfurter)",
         retrieved_at: new Date().toISOString(),
-        answer: null,
+        answer: "No valid 3-letter ISO currency codes to quote — no rate is guessed.",
         confidence: 0.01,
         reason: "No valid 3-letter ISO currency codes to quote — no rate is guessed.",
       } satisfies FxAnswer,
@@ -172,6 +176,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (!rates || !rates[asked]) {
     return NextResponse.json(
       {
+        available: false,
+        verdict: "upstream_error",
         amount: null,
         base,
         date: null,
@@ -180,7 +186,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         rate_date: null,
         source: "live FX feeds (Coinbase → open.er-api.com → Frankfurter)",
         retrieved_at: new Date().toISOString(),
-        answer: null,
+        answer: `No live rate for ${base}/${asked} from any source (${errors.join("; ")}); no rate is guessed.`,
         confidence: 0,
         reason: `No live rate for ${base}/${asked} from any source (${errors.join("; ")}); no rate is guessed.`,
       } satisfies FxAnswer,
@@ -192,6 +198,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const staleness = live ? "live feed" : "dated feed";
   return NextResponse.json(
     {
+      available: true,
+      verdict: "ok",
       amount: 1,
       base,
       date: rateDate,

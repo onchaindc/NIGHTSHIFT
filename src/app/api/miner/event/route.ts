@@ -108,10 +108,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       { headers: jsonHeaders(60, 600) },
     );
   }
-  const date = (statedDate || extractIsoDate(query) || "").slice(0, 10);
+  const relative = !statedDate && !extractIsoDate(query)
+    ? /\btomorrow\b/i.test(query) ? 1 : /\btoday\b/i.test(query) ? 0 : null
+    : null;
+  const date = (statedDate || extractIsoDate(query) || (relative !== null
+    ? new Date(Date.now() + relative * 86_400_000).toISOString().slice(0, 10)
+    : "")).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json(
-      answer({ verdict: "date_not_identified", place, confidence: 0.01, reason: "No date in YYYY-MM-DD form in the request — hazard checks are per-date; nothing is guessed." }),
+      answer({ verdict: "date_not_identified", place, confidence: 0.01, reason: "No date in YYYY-MM-DD form (and no today/tomorrow token) in the request — hazard checks are per-date; nothing is guessed." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
