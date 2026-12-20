@@ -27,7 +27,7 @@ const MCP_CONFIG = `{
 const TOOLS: Array<{ name: string; line: string }> = [
   { name: "nightshift_ask_specialist", line: "Any specialist; the receipt envelope." },
   { name: "nightshift_scan_dependencies", line: "npm dependency tree; CVE chain + CVSS." },
-  { name: "nightshift_compare_specialists", line: "One question, 2-5 specialists in parallel; answered counts receipts that actually answered." },
+  { name: "nightshift_compare_specialists", line: "One question, 2-5 specialists in parallel." },
   { name: "telegraph_list_intents", line: "Live intent catalogue." },
   { name: "telegraph_list_miners", line: "Miner roster + prices." },
   { name: "nightshift_list_minds", line: "Minds catalogue + readiness." },
@@ -55,28 +55,6 @@ const SAMPLE_RESPONSE = `{
   "severity": "HIGH",
   "answer": "express 4.17.0 (npm): 12 known vulnerabilities (2 direct, 10 transitive) across 40 resolved dependencies. Highest: CVE-2026-111181 CVSS 7.5 (HIGH) in body-parser 1.19.0 — fixed in 2.4.0.",
   "source": "OSV.dev (querybatch + advisory details) + deps.dev dependency graph, keyless"
-}`;
-
-// Abridged from the live Aave TVL five-way compare (3 of 5 runs shown); the
-// values — including filing's refusal and the (truncated) marker — are the
-// shipped wire behavior, not hand-drawn examples.
-const COMPARE_SAMPLE = `{
-  "query": "What is the current total value locked in Aave?",
-  "runs": [
-    { "slug": "tvl", "available": true, "verdict": "ok",
-      "source": "DefiLlama (api.llama.fi/tvl + lite catalog, keyless)",
-      "answer": "Aave V3 currently holds $12,747,001,016 in total value locked (Lending), per DefiLlama." },
-    { "slug": "research", "available": true, "verdict": "ok",
-      "source": "NVIDIA NIM (server-side) with live citation verification",
-      "answer": "As of 2024, Aave's Total Value Locked (TVL) is approximately $14.5 billion, making it the third-largest DeFi protocol by TVL after Lido and MakerDAO. This figure represents a significant recovery from the 2022 bear market lows and reflects …(truncated)" },
-    { "slug": "filing", "available": false, "verdict": "upstream_blocked",
-      "source": "SEC EDGAR submissions + company_tickers (keyless)",
-      "answer": "SEC's EDGAR is unreachable from this deployment's cloud IP range, and \\"What is the current total value locked in Aave?\\" did not resolve to a locally-known issuer. No entity or filing data is guessed." }
-  ],
-  "summary": {
-    "answered": 4, "total": 5, "fastest": "tvl",
-    "agreement": "specialists returned different verdicts — compare their receipts"
-  }
 }`;
 
 export default function ConnectPage() {
@@ -117,18 +95,6 @@ export default function ConnectPage() {
                   </li>
                 ))}
               </ul>
-            </div>
-            <div>
-              <p className="x-label">3½ · What a compare receipt looks like</p>
-              <div className="mt-2">
-                <CodeBlock code={COMPARE_SAMPLE} title="JSON — LIVE RECEIPT, ABRIDGED (3 OF 5 RUNS)" />
-              </div>
-              <p className="mt-2 text-[12.5px] leading-relaxed text-ink-faint">
-                <code>answered</code> counts receipts that actually answered — filing returned HTTP 200 with an
-                honest refusal (<code>available:false</code>), so it is not counted and cannot win
-                <code> fastest</code>. Every run carries its <code>source</code>; answers over 240 characters end
-                in <code>…(truncated)</code> rather than cutting off silently.
-              </p>
             </div>
             <p className="text-[12.5px] leading-relaxed text-ink-faint">
               Auth mirrors the REST API: discovery and free reads are open; paid intelligence needs the operator
