@@ -13,7 +13,20 @@ import { probeMindCoverage, type MindCoverageProbe } from "@/lib/minds/capabilit
 import { createTask, runTask, type CreateTaskInput } from "@/lib/engine/engine";
 import { getTask, listTasks } from "@/lib/engine/store";
 import { getTransactionReceipt, type ChainReceipt } from "@/lib/chain/rpc";
+import { SITE_URL } from "@/lib/site";
 import type { TaskRecord } from "@/lib/engine/types";
+
+/** One specialist-miner call: the HTTP status, the wall-clock latency and the
+ *  receipt envelope the endpoint returned. Never throws — failures land in
+ *  `ok: false` so the MCP tool can answer honestly instead of crashing. */
+export interface SpecialistResult {
+  slug: string;
+  ok: boolean;
+  status: number;
+  latencyMs: number;
+  payload: unknown | null;
+  error?: string;
+}
 
 export interface McpDeps {
   listIntents(): Promise<IntentSummary[]>;
@@ -25,6 +38,7 @@ export interface McpDeps {
   listTasks(): Promise<TaskRecord[]>;
   lookupSignal(signalHash: string): Promise<SignalRecord>;
   getTransactionReceipt(txHash: string, rpcUrl?: string): Promise<ChainReceipt>;
+  askSpecialist(slug: string, query: string, extraParams?: Record<string, string>): Promise<SpecialistResult>;
   now(): number;
 }
 
@@ -39,6 +53,29 @@ export function defaultMcpDeps(): McpDeps {
     listTasks: () => listTasks(),
     lookupSignal: (hash: string) => lookupSignal(hash),
     getTransactionReceipt: (txHash: string, rpcUrl?: string) => getTransactionReceipt(txHash, rpcUrl),
+    askSpecialist: async (slug: string, query: string, extraParams?: Record<string, string>): Promise<SpecialistResult> => {
+      const started = Date.now();
+      try {
+        const params = new URLSearchParams({ query });
+        for (const [k, v] of Object.entries(extraParams ?? {})) params.set(k, v);
+        const res = await fetch(`${SITE_URL}/api/miner/${encodeURIComponent(slug)}?${params.toString()}`, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(25_000),
+          cache: "no-store",
+        });
+        const payload = res.ok ? ((await res.json()) as unknown) : null;
+        return { slug, ok: res.ok, status: res.status, latencyMs: Date.now() - started, payload };
+      } catch (err) {
+        return {
+          slug,
+          ok: false,
+          status: 0,
+          latencyMs: Date.now() - started,
+          payload: null,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
     now: () => Date.now(),
   };
 }

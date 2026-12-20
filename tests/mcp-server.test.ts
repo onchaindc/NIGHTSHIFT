@@ -108,18 +108,21 @@ describe("MCP initialization and tool discovery", () => {
     expect(client.getServerCapabilities()).toBeTruthy();
   });
 
-  it("exposes exactly the nine documented tools", async () => {
+  it("exposes exactly the twelve documented tools", async () => {
     const client = await connect();
     const tools = await client.listTools();
     const names = tools.tools.map((t: { name: string }) => t.name).sort();
     expect(names).toEqual(
       [
+        "nightshift_ask_specialist",
+        "nightshift_compare_specialists",
         "nightshift_create_free_investigation",
         "nightshift_get_mind_coverage",
         "nightshift_get_task",
         "nightshift_get_task_evidence",
         "nightshift_list_minds",
         "nightshift_request_intelligence",
+        "nightshift_scan_dependencies",
         "nightshift_verify_task",
         "telegraph_list_intents",
         "telegraph_list_miners",
@@ -481,5 +484,83 @@ describe("MCP errors when NIGHTSHIFT APIs are unavailable", () => {
     const task = await callTool(client, "nightshift_get_task", { taskId: "x" });
     expect(task.isError).toBe(true);
     expect(JSON.stringify(task.parsed)).toContain("storage unavailable");
+  });
+});
+
+describe("specialist miner tools", () => {
+  const RECEIPT = { available: true, verdict: "known_cve", id: "CVE-2021-44228", score: 10, severity: "CRITICAL" };
+
+  it("nightshift_ask_specialist passes the query through and returns the receipt envelope", async () => {
+    const calls: Array<{ slug: string; query: string }> = [];
+    const client = await connect({}, {
+      askSpecialist: async (slug, query) => {
+        calls.push({ slug, query });
+        return { slug, ok: true, status: 200, latencyMs: 142, payload: RECEIPT };
+      },
+    });
+    const res = await callTool(client, "nightshift_ask_specialist", { slug: "Crypto", query: "What is the USD price of BTC?" });
+    expect(res.isError).toBeFalsy();
+    expect(calls).toEqual([{ slug: "crypto", query: "What is the USD price of BTC?" }]);
+    expect(res.parsed.slug).toBe("crypto");
+    expect(res.parsed.latency_ms).toBe(142);
+    expect(res.parsed.receipt).toEqual(RECEIPT);
+  });
+
+  it("nightshift_ask_specialist rejects unknown slugs with the accepted list", async () => {
+    const client = await connect({}, { askSpecialist: async () => { throw new Error("must not be called"); } });
+    const res = await callTool(client, "nightshift_ask_specialist", { slug: "horoscope", query: "…" });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.parsed)).toContain("accepted slugs: weather, forecast, crypto");
+  });
+
+  it("nightshift_scan_dependencies calls the CVE specialist with explicit package/version params", async () => {
+    const calls: Array<{ slug: string; query: string; extra?: Record<string, string> }> = [];
+    const client = await connect({}, {
+      askSpecialist: async (slug, query, extra) => {
+        calls.push({ slug, query, extra });
+        return { slug, ok: true, status: 200, latencyMs: 3100, payload: { verdict: "package_scan", dependencies_scanned: 40 } };
+      },
+    });
+    const res = await callTool(client, "nightshift_scan_dependencies", { package: "express", version: "4.17.0" });
+    expect(res.isError).toBeFalsy();
+    expect(calls[0].slug).toBe("cve");
+    expect(calls[0].extra).toEqual({ package: "express", version: "4.17.0" });
+    expect(res.parsed.receipt).toEqual({ verdict: "package_scan", dependencies_scanned: 40 });
+  });
+
+  it("nightshift_scan_dependencies refuses to dress a non-scan verdict as a scan", async () => {
+    const client = await connect({}, {
+      askSpecialist: async (slug) => ({ slug, ok: true, status: 200, latencyMs: 50, payload: { verdict: "upstream_error" } }),
+    });
+    const res = await callTool(client, "nightshift_scan_dependencies", { package: "express", version: "4.17.0" });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.parsed)).toContain("instead of a scan");
+  });
+
+  it("nightshift_compare_specialists runs the slugs in parallel and summarises latency and agreement", async () => {
+    const client = await connect({}, {
+      askSpecialist: async (slug) => ({
+        slug,
+        ok: true,
+        status: 200,
+        latencyMs: slug === "weather" ? 120 : 480,
+        payload: { available: true, verdict: "ok", score: 21.5, severity: "MILD", answer: "21.5°C and clear." },
+      }),
+    });
+    const res = await callTool(client, "nightshift_compare_specialists", { query: "What is the weather in Lagos?", slugs: ["weather", "forecast"] });
+    expect(res.isError).toBeFalsy();
+    const summary = res.parsed.summary as { answered: number; fastest: string; agreement: string };
+    expect(summary.answered).toBe(2);
+    expect(summary.fastest).toBe("weather");
+    expect(summary.agreement).toContain("verdict 'ok'");
+    const runs = res.parsed.runs as Array<{ slug: string; latency_ms: number }>;
+    expect(runs.map((r) => r.slug).sort()).toEqual(["forecast", "weather"]);
+  });
+
+  it("nightshift_compare_specialists rejects an unknown slug without calling anyone", async () => {
+    const client = await connect({}, { askSpecialist: async () => { throw new Error("must not be called"); } });
+    const res = await callTool(client, "nightshift_compare_specialists", { query: "x", slugs: ["weather", "stocks"] });
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.parsed)).toContain("unknown specialist slug(s): stocks");
   });
 });
