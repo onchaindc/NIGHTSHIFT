@@ -11,6 +11,23 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The stock fallback ladder (Stooq, Nasdaq) rides node:http coreRequest —
+// stubbing global fetch never reaches it, so the upstream-failure test hung
+// on real egress (Yahoo 429s, Stooq blackholes) depending on the host. The
+// flag below makes those two helpers return their HTTP 404 receipts
+// deterministically; it is false everywhere else, so no other test changes.
+const fallbackMocks = vi.hoisted(() => ({ hermetic404: false }));
+vi.mock("@/lib/minerx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/minerx")>();
+  return {
+    ...actual,
+    getText: ((...args: Parameters<typeof actual.getText>) =>
+      fallbackMocks.hermetic404 ? Promise.reject(new Error("HTTP 404")) : actual.getText(...args)) as typeof actual.getText,
+    getAllow404: ((...args: Parameters<typeof actual.getAllow404>) =>
+      fallbackMocks.hermetic404 ? Promise.resolve({ status: 404, body: null }) : actual.getAllow404(...args)) as typeof actual.getAllow404,
+  };
+});
 import { NextRequest } from "next/server";
 
 import { GET as cveGET, extractCveId } from "@/app/api/miner/cve/route";
@@ -181,9 +198,18 @@ describe("stock miner — /api/miner/stock", () => {
     expect(body.verdict).toBe("symbol_not_identified");
     expect(body.price).toBeNull();
 
-    vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ chart: { result: [] } }, 404)));
-    const failed = (await stockGET(req("/api/miner/stock?symbol=NOPE")).then((r) => r.json())) as Record<string, unknown>;
-    expect(failed.verdict).toBe("not_found_on_yahoo");
-    expect(failed.price).toBeNull();
+    // The whole ladder agrees the symbol does not exist: Yahoo 404 (global
+    // fetch stub), Stooq and Nasdaq 404 (hermetic fallback mocks above) —
+    // which is exactly the definitive-404 classification, with no live
+    // network on the path.
+    fallbackMocks.hermetic404 = true;
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ chart: { result: [] } }, 404)));
+      const failed = (await stockGET(req("/api/miner/stock?symbol=NOPE")).then((r) => r.json())) as Record<string, unknown>;
+      expect(failed.verdict).toBe("not_found_on_yahoo");
+      expect(failed.price).toBeNull();
+    } finally {
+      fallbackMocks.hermetic404 = false;
+    }
   });
 });
