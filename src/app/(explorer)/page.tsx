@@ -189,6 +189,7 @@ export default async function OverviewPage() {
     {
       label: "Miners answering",
       value: miners.status === "ok" ? miners.payload.length : null,
+      href: "/miners",
     },
     {
       label: "Kinds of question",
@@ -303,17 +304,28 @@ export default async function OverviewPage() {
               </p>
             </div>
             <div className="mt-7 grid grid-cols-2 gap-4 lg:grid-cols-4">
-              {counts.map((c) => (
-                <div
-                  key={c.label}
-                  className="rise-in rise-in-item rounded-2xl border border-edge bg-panel p-5"
-                >
-                  <p className="tabular text-[34px] font-semibold leading-none tracking-tight text-ink">
-                    {c.value !== null ? c.value.toLocaleString() : "—"}
-                  </p>
-                  <p className="mt-3 text-[13px] text-ink-soft">{c.label}</p>
-                </div>
-              ))}
+              {counts.map((c) => {
+                const card = (
+                  <>
+                    <p className="tabular text-[34px] font-semibold leading-none tracking-tight text-ink">
+                      {c.value !== null ? c.value.toLocaleString() : "—"}
+                    </p>
+                    <p className="mt-3 text-[13px] text-ink-soft">
+                      {c.label}
+                      {c.href ? " →" : ""}
+                    </p>
+                  </>
+                );
+                return c.href ? (
+                  <Link key={c.label} href={c.href} className="rise-in rise-in-item rounded-2xl border border-edge bg-panel p-5 transition-colors hover:border-edge-strong">
+                    {card}
+                  </Link>
+                ) : (
+                  <div key={c.label} className="rise-in rise-in-item rounded-2xl border border-edge bg-panel p-5">
+                    {card}
+                  </div>
+                );
+              })}
             </div>
             {deepest && deepest.count > 0 && canonicalIntents !== null && canonicalIntents > 0 && (
               <p className="mt-5 max-w-[70ch] text-[13px] leading-relaxed text-ink-soft">

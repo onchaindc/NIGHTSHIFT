@@ -70,7 +70,7 @@ interface PatentsViewResponse {
   }[];
 }
 
-const PATENT_RE = /\b(US\s?\d{7,9})\b/i;
+const PATENT_RE = /\bUS[\s-]*(?:patent[\s-]*)?(\d{7,9})\b/i;
 const BARE_RE = /^\d{7,9}$/;
 
 async function handle(req: NextRequest): Promise<NextResponse> {

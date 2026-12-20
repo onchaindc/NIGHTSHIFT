@@ -189,13 +189,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   let date = statedDate || extractIsoDate(query) || "";
   if (!date && /\byesterday\b/i.test(query)) date = utcDaysAgo(1);
   if (!date && /\btoday\b/i.test(query)) date = utcToday();
+  if (!date && /\btomorrow\b/i.test(query)) date = utcDaysAgo(-1);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json(
       answer({
         verdict: "date_not_identified",
         location: place,
         confidence: 0.01,
-        reason: "No date in YYYY-MM-DD form (and no yesterday/today token) in the request — forecast verification is per-date; nothing is guessed.",
+        reason: "No date in YYYY-MM-DD form (and no yesterday/today/tomorrow token) in the request — forecast verification is per-date; nothing is guessed.",
       }),
       { headers: jsonHeaders(60, 600) },
     );

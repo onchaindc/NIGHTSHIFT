@@ -140,14 +140,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       { headers: jsonHeaders(60, 600) },
     );
   }
-  // npm names: scoped packages (@scope/pkg); strip a leading installer verb
-  // and any version tail for the plain-language case.
-  const nameMatch = source.match(/@?[\w.@/-]+/);
-  const name = (stated || nameMatch?.[0] || "")
+  // npm names: scoped packages (@scope/pkg). Extraction order: stated param,
+  // quoted name, an explicit "… (npm|pip|pypi) package X" / "package X"
+  // phrase, "install X", then a bare token like "express 4.17.0". Prose with
+  // no recognizable package never falls through to the first word — that
+  // once scanned a package literally named "What".
+  const quoted = source.match(/["'`]([^"'`]{1,214})["'`]/);
+  const pkgPhrase =
+    source.match(/\b(?:npm|pip|pypi)\s+package\s+([@A-Za-z0-9._/-]+)/i) ??
+    source.match(/\bpackage\s+([@A-Za-z0-9._/-]+)/i);
+  const installVerb = source.match(/\b(?:install|add)\s+([@A-Za-z0-9._/-]+)/i);
+  const bare = /^[\w.@/-]+$/.test(source) ? source : "";
+  const name = (stated || quoted?.[1] || pkgPhrase?.[1] || installVerb?.[1] || bare || "")
     .replace(/@[\^~<>=\d].*$/, "")
     .replace(/^install\s+/i, "")
-    .replace(/^npm\s+/i, "")
-    .replace(/^pip\s+/i, "")
     .trim();
   if (!name || name.length > 214) {
     return NextResponse.json(
