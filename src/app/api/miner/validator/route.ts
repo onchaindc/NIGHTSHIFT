@@ -8,7 +8,11 @@ import { minerRoute } from "@/lib/miner-activity";
  * "How is validator 12345 doing on the Ethereum beacon chain?" → answered
  * from the standard Beacon API via PublicNode, read live and keyless:
  * status, balance, activation epoch and slashed flag straight from chain
- * state. The scored fields are the chain-derived numbers themselves. An
+ * state — at HEAD, or at the question's named epoch ("as of epoch N" →
+ * state slot N*32) with an explicit pruned-state note and a head fallback,
+ * never an interpolated figure. Effective balance is mirrored in GWEI
+ * (effective_balance_gwei) because payout models ask in gwei, not ETH. The
+ * scored fields are the chain-derived numbers themselves. An
  * identifier with no validator is validator_not_found — the honest negative.
  * Per-epoch attestation effectiveness needs a specialised indexer; where we
  * cannot measure it we report null, never a guess. Cached 5 min for the
@@ -31,7 +35,11 @@ interface ValidatorAnswer {
   status: string | null;
   pubkey: string | null;
   balance_eth: number | null;
+  balance_gwei: number | null;
   effective_balance_eth: number | null;
+  effective_balance_gwei: number | null;
+  requested_epoch: number | null;
+  read_state: string | null;
   activation_epoch: number | null;
   active_since_days: number | null;
   exited: boolean | null;
@@ -50,7 +58,11 @@ function answer(partial: Partial<ValidatorAnswer> & Pick<ValidatorAnswer, "verdi
     status: null,
     pubkey: null,
     balance_eth: null,
+    balance_gwei: null,
     effective_balance_eth: null,
+    effective_balance_gwei: null,
+    requested_epoch: null,
+    read_state: null,
     activation_epoch: null,
     active_since_days: null,
     exited: null,
@@ -83,14 +95,28 @@ function extractValidatorId(text: string): string | null {
   if (pubkey) return pubkey[0];
   const eth1 = text.match(/0x[a-fA-F0-9]{40}/);
   if (eth1) return eth1[0];
+  // "validator index 157890" / "validator 24914" — the explicit form first,
+  // so a bare epoch number ("as of epoch 493472") can never become the id.
+  const named = text.match(/\bvalidator\s+(?:index\s+)?#?(\d{1,10})\b/i);
+  if (named) return named[1];
   const index = text.match(/\b(\d{1,10})\b/);
   if (index) return index[1];
   return null;
 }
 
-async function fetchValidator(id: string): Promise<BeaconValidatorRow> {
-  const { status, body } = await cached(`beacon-validator-${id}`, 5 * 60_000, async () => {
-    const r = await getAllow404<{ data: BeaconValidatorRow | null }>(`${BEACON}/eth/v1/beacon/states/head/validators/${id}`, 12_000);
+// "effective balance as of epoch 493472" — a payout-model question names a
+// historical state. Only an explicit as-of/as-of-like epoch counts; "active
+// since epoch 1007" describes the validator, it does not request a state.
+function extractRequestedEpoch(text: string): number | null {
+  const m = /(?:as\s+of|as-of|at|for|from)\s+epoch\s+(\d{1,10})\b/i.exec(text);
+  if (!m) return null;
+  const v = Number(m[1]);
+  return Number.isFinite(v) ? v : null;
+}
+
+async function fetchValidator(id: string, stateId: string): Promise<BeaconValidatorRow> {
+  const { status, body } = await cached(`beacon-validator-${stateId}-${id}`, 5 * 60_000, async () => {
+    const r = await getAllow404<{ data: BeaconValidatorRow | null }>(`${BEACON}/eth/v1/beacon/states/${stateId}/validators/${id}`, 12_000);
     return { status: r.status, body: r.body };
   });
   if (status === 404 || !body?.data || body.data.validator === undefined) throw new Error("unknown validator");
@@ -111,10 +137,28 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  let row: BeaconValidatorRow;
-  try {
-    row = await fetchValidator(id);
-  } catch (err) {
+  const requestedEpoch = extractRequestedEpoch(`${stated} ${query}`);
+  const requestedSlot = requestedEpoch !== null ? requestedEpoch * 32 : null;
+  const wantsGwei = /\bgwei\b/i.test(query);
+  let row: BeaconValidatorRow | null = null;
+  let readState = "head";
+  let stateNote = "";
+  if (requestedSlot !== null) {
+    // Historical read first: states are addressed by slot, an epoch maps to
+    // its first slot. Pruned pre-finality history is the expected failure —
+    // fall back to head and say the gap, never interpolate.
+    try {
+      row = await fetchValidator(id, String(requestedSlot));
+      readState = `slot ${requestedSlot} (epoch ${requestedEpoch})`;
+    } catch {
+      row = null;
+      stateNote = `the node does not serve state at epoch ${requestedEpoch} (pruned); figures are current head`;
+    }
+  }
+  if (row === null) {
+    try {
+      row = await fetchValidator(id, "head");
+    } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/unknown validator/i.test(message)) {
       return NextResponse.json(
@@ -133,11 +177,21 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  if (row === null) {
+    // Unreachable: the head-fetch failure paths above always return. Kept
+    // only so row narrows to a plain BeaconValidatorRow below.
+    return NextResponse.json(
+      answer({ verdict: "upstream_error", confidence: 0, reason: "Beacon API failure; no answer is guessed." }),
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const index = Number(row.index);
   const status = row.status ?? null;
   const balanceGwei = Number(row.balance);
   const balanceEth = Number.isFinite(balanceGwei) ? roundNum(balanceGwei / 1e9) : null;
-  const effectiveBalanceEth = row.validator.effective_balance !== undefined ? roundNum(Number(row.validator.effective_balance) / 1e9) : null;
+  const effectiveBalanceGwei = row.validator.effective_balance !== undefined ? Number(row.validator.effective_balance) : null;
+  const effectiveBalanceEth = effectiveBalanceGwei !== null ? roundNum(effectiveBalanceGwei / 1e9) : null;
   const activationEpoch = Number(row.validator.activation_epoch);
   const exitEpoch = Number(row.validator.exit_epoch);
   const slashed = row.validator.slashed;
@@ -148,7 +202,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const confidence = isActive ? 0.95 : 0.9;
 
   const bits: string[] = [`validator ${index}`, `status ${status}`];
-  if (balanceEth !== null) bits.push(`balance ${balanceEth} ETH`);
+  if (wantsGwei && effectiveBalanceGwei !== null) {
+    // Payout models ask in gwei — lead with the raw gwei figure.
+    bits.push(`effective balance ${effectiveBalanceGwei.toLocaleString("en-US")} gwei (${effectiveBalanceEth} ETH)`);
+  } else {
+    if (balanceEth !== null) bits.push(`balance ${balanceEth} ETH`);
+    if (effectiveBalanceEth !== null) bits.push(`effective balance ${effectiveBalanceEth} ETH`);
+  }
   if (activeSinceDays !== null) bits.push(`active ~${activeSinceDays} days`);
   if (slashed) bits.push("SLASHED");
   if (exited) bits.push("exited");
@@ -161,13 +221,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       status,
       pubkey: row.validator.pubkey,
       balance_eth: balanceEth,
+      balance_gwei: Number.isFinite(balanceGwei) ? balanceGwei : null,
       effective_balance_eth: effectiveBalanceEth,
+      effective_balance_gwei: effectiveBalanceGwei,
+      requested_epoch: requestedEpoch,
+      read_state: readState,
       activation_epoch: Number.isFinite(activationEpoch) ? activationEpoch : null,
       active_since_days: activeSinceDays,
       exited,
       slashed,
       confidence,
-      reason: `Read live from chain state via the Beacon API: status ${status}${balanceEth !== null ? `, balance ${balanceEth} ETH` : ""}${slashed ? ", SLASHED" : ""}.`,
+      reason: `Read live from chain state (${readState}) via the Beacon API: status ${status}${balanceEth !== null ? `, balance ${balanceEth} ETH` : ""}${slashed ? ", SLASHED" : ""}.${stateNote ? ` ${stateNote}.` : ""}`,
       answer: `${bits.join(", ")}.`,
     }),
     { headers: jsonHeaders(300, 1_800) },
