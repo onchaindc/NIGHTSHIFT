@@ -217,7 +217,7 @@ async function fetchNasdaqQuote(symbol: string): Promise<{ last: number; when: s
  *  (free tier, no card; the key stays server-side). */
 async function fetchFinnhubQuote(symbol: string): Promise<{ last: number }> {
   const key = process.env.FINNHUB_API_KEY;
-  if (!key) throw new Error("Finnhub key not configured");
+  if (!key) throw new Error("Finnhub key not configured — set FINNHUB_API_KEY on the deployment to enable this read");
   const body = await getJson<{ c?: number }>(
     `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(key)}`,
     6_000,
@@ -230,7 +230,7 @@ async function fetchFinnhubQuote(symbol: string): Promise<{ last: number }> {
  *  configured (free tier, no card; the key stays server-side). */
 async function fetchTwelveDataPrice(symbol: string): Promise<{ last: number }> {
   const key = process.env.TWELVEDATA_API_KEY;
-  if (!key) throw new Error("Twelve Data key not configured");
+  if (!key) throw new Error("Twelve Data key not configured — set TWELVEDATA_API_KEY on the deployment to enable this read");
   const body = await getJson<{ price?: string }>(
     `https://api.twelvedata.com/v1/price?symbol=${encodeURIComponent(symbol)}&apikey=${encodeURIComponent(key)}`,
     12_000,
