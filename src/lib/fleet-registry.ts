@@ -48,6 +48,7 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "filing", dir: "filing", label: "SEC filings", intent: "REGULATORY_FILING_MONITOR_GENERAL", probe: { query: "What are the latest SEC filings for Amazon?" } },
   { slug: "event", dir: "event", label: "Event hazards", intent: "EVENT_HAZARD_VERIFY", probe: { query: "Is there any severe weather hazard for a concert in Miami this weekend?" } },
   { slug: "fleet", dir: "fleet", label: "Aircraft movement", intent: "AIRCRAFT_MOVEMENT_CHECK", probe: { query: "Where is the aircraft with ICAO hex 4CA2B6 right now?" } },
+  { slug: "fingerprint", dir: "fingerprint", label: "Infrastructure fingerprint", intent: "DNS_RECORD_LOOKUP_GENERAL + SSL_VERIFICATION_CERT + IP_GEOLOCATION_GENERAL (composite)", probe: { query: "Fingerprint the infrastructure behind example.com" } },
   { slug: "hashprice", dir: "hashprice", label: "Mining hashprice", intent: "MINING_HASHPRICE_VERIFY_GENERAL", probe: { query: "What is the current bitcoin mining hashprice?" } },
   { slug: "liquidity", dir: "liquidity", label: "Liquidity depth", intent: "LIQUIDITY_DEPTH_VERIFY_GENERAL", probe: { query: "What is the current liquidity depth of the ETH/USDC pool on Uniswap?" } },
   { slug: "validator", dir: "validator", label: "Validator performance", intent: "VALIDATOR_PERFORMANCE_VERIFY_GENERAL", probe: { query: "What is the effective balance of Ethereum beacon-chain validator index 1527309?" } },

@@ -68,6 +68,7 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   dns: "DNS record lookup (DNS_RECORD_LOOKUP_GENERAL)",
   domain: "URL safety check (URL_SAFE_GENERAL)",
   ipgeo: "IP geolocation (IP_GEOLOCATION_GENERAL)",
+  fingerprint: "infrastructure fingerprint: DNS + TLS + geo in one receipt (composite of DNS_RECORD_LOOKUP_GENERAL, SSL_VERIFICATION_CERT, IP_GEOLOCATION_GENERAL)",
   netmonitor: "server uptime probe (SERVER_UPTIME_MONITOR_GENERAL)",
   site: "site structure verification (SITE_STRUCTURE_VERIFY)",
   threat: "threat-intelligence indicator (THREAT_INTELLIGENCE_INDICATOR)",

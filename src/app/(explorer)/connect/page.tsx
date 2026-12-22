@@ -131,7 +131,7 @@ export default function ConnectPage() {
             <div>
               <p className="x-label">3 · The specialist surface</p>
               <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-                Thirty-one keyless miner endpoints are live under{" "}
+                Thirty-two keyless miner endpoints are live under{" "}
                 <code className="text-teal">/api/miner/&lt;slug&gt;?query=…</code>: weather and forecast, crypto,
                 stock, fx and conversion, gas, grammar, CVE (with dependency-chain scans), ssl, dns, domain safety,
                 ipgeo, netmonitor, site structure, threat intel, tvl, sports, academic, patent, recall, filing,
