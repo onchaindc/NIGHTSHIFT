@@ -117,6 +117,10 @@ export interface CveMinerAnswer {
   vulnerable_packages: string[];
   vulns: PackageVuln[];
   chains: string[];
+  unresolved_hits: Array<{ osv_id: string; package: string; version: string }>;
+  partial: boolean;
+  deadline_ms: number | null;
+  elapsed_ms: number | null;
   answer: string | null;
   source: string;
   retrieved_at: string;
@@ -198,6 +202,53 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 12_000)
 
 const CHAIN_MAX_NODES = 40;
 
+/** Hard wall-clock budget for a package scan. Every upstream read gets the
+ *  remaining budget, never its own 12-15s; at the deadline the scan returns
+ *  what it has with partial:true and an honest note of what was cut — it
+ *  never guesses the missing parts. */
+const SCAN_DEADLINE_MS = 8_000;
+
+/** In-process TTL cache for the slow, slowly-changing reads (deps.dev graph,
+ *  OSV batch, OSV advisory details). Advisory data moves on days, not
+ *  seconds, so 30 minutes is safely fresh. Per lambda instance; identical-URL
+ *  reuse across instances stays with the CDN s-maxage layer. */
+const scanCache = new Map<string, { at: number; value: unknown }>();
+const SCAN_CACHE_TTL_MS = 30 * 60_000;
+const SCAN_CACHE_MAX_ENTRIES = 500;
+
+/** Test seam — resets the in-process scan cache between hermetic tests. */
+export function __clearScanCacheForTests(): void {
+  scanCache.clear();
+}
+
+function cacheGet<T>(key: string): T | null {
+  const hit = scanCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > SCAN_CACHE_TTL_MS) {
+    scanCache.delete(key);
+    return null;
+  }
+  return hit.value as T;
+}
+
+function cacheSet(key: string, value: unknown): void {
+  if (scanCache.size >= SCAN_CACHE_MAX_ENTRIES) {
+    const oldest = scanCache.keys().next().value;
+    if (oldest !== undefined) scanCache.delete(oldest);
+  }
+  scanCache.set(key, { at: Date.now(), value });
+}
+
+/** fetchJson through the TTL cache — only successful reads are cached, so a
+ *  throttled or failed upstream is retried on the next request, not frozen. */
+async function cachedJson<T>(key: string, url: string, init?: RequestInit, timeoutMs = 12_000): Promise<T | null> {
+  const hit = cacheGet<T>(key);
+  if (hit !== null) return hit;
+  const value = await fetchJson<T>(url, init, timeoutMs);
+  if (value !== null) cacheSet(key, value);
+  return value;
+}
+
 /** Recover a package + version from the question or explicit params.
  *  Requires an explicit version — a bare name is too ambiguous to scan,
  *  and a wrong-version scan would fabricate an answer. */
@@ -223,16 +274,34 @@ export function extractPackageQuery(text: string, nameParam?: string, versionPar
   return null;
 }
 
-async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
+export interface PackageScanOptions {
+  /** Test injection point — the production route always uses the 8s default. */
+  deadlineMs?: number;
+}
+
+async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<NextResponse> {
+  const started = Date.now();
+  const deadline = started + (opts?.deadlineMs ?? SCAN_DEADLINE_MS);
+  const remaining = () => Math.max(250, deadline - Date.now());
+  const cutByDeadline = () => Date.now() >= deadline - 250;
+  const notes: string[] = [];
+  let partial = false;
   const system = pkg.system === "pypi" ? "PYPI" : "NPM";
   const eco = pkg.system === "pypi" ? "PyPI" : "npm";
   const rootLabel = `${pkg.name} ${pkg.version}`;
 
-  // The chain: deps.dev's dependency graph for this exact version (the
-  // colon-suffix subresource: …/versions/{v}:dependencies).
-  const graph = await fetchJson<DepsDevGraph>(
-    `https://api.deps.dev/v3/systems/${system}/packages/${encodeURIComponent(pkg.name)}/versions/${encodeURIComponent(pkg.version)}:dependencies`,
-  );
+  // Stage 1 — two independent reads race: the deps.dev chain graph for this
+  // exact version (…/versions/{v}:dependencies) and the OSV batch for the
+  // root package alone. The root read does not need the graph, so a slow
+  // graph no longer delays the direct-only half; on a warm cache both are
+  // instant.
+  const graphUrl = `https://api.deps.dev/v3/systems/${system}/packages/${encodeURIComponent(pkg.name)}/versions/${encodeURIComponent(pkg.version)}:dependencies`;
+  const rootBatchBody = JSON.stringify({ queries: [{ package: { name: pkg.name, ecosystem: eco }, version: pkg.version }] });
+  const rootBatchInit = { method: "POST", headers: { "Content-Type": "application/json" }, body: rootBatchBody };
+  const [graph, rootBatch] = await Promise.all([
+    cachedJson<DepsDevGraph>(`depsdev:${system}:${pkg.name}@${pkg.version}`, graphUrl, undefined, remaining()),
+    cachedJson<OsvBatch>(`osvbatch:${eco}:${rootBatchBody}`, "https://api.osv.dev/v1/querybatch", rootBatchInit, remaining()),
+  ]);
 
   const nodes = graph?.nodes ?? [];
   const edges = graph?.edges ?? [];
@@ -273,27 +342,80 @@ async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
   const scanMode: "chain" | "direct_only" = seen.size > 1 ? "chain" : "direct_only";
   if (scanMode === "direct_only") items.push({ name: pkg.name, version: pkg.version });
 
-  // One OSV batch call for every resolved package@version.
-  const batch = await fetchJson<OsvBatch>(
-    "https://api.osv.dev/v1/querybatch",
-    {
+  // Stage 2 — one OSV batch for the resolved dependencies other than the
+  // root (the root's batch already raced the graph in stage 1). A failed
+  // dependency batch degrades to a root-only scan with partial:true; a
+  // failed root batch leaves no read at all — an honest upstream_error.
+  const restItems: Array<{ item: { name: string; version: string }; idx: number }> = [];
+  if (scanMode === "chain") {
+    items.forEach((it, i) => {
+      if (!(it.name === pkg.name && it.version === pkg.version)) restItems.push({ item: it, idx: i });
+    });
+  }
+  let restBatch: OsvBatch | null = null;
+  if (scanMode === "chain" && restItems.length > 0) {
+    const restBody = JSON.stringify({ queries: restItems.map((r) => ({ package: { name: r.item.name, ecosystem: eco }, version: r.item.version })) });
+    restBatch = await cachedJson<OsvBatch>(`osvbatch:${eco}:${restBody}`, "https://api.osv.dev/v1/querybatch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ queries: items.map((it) => ({ package: { name: it.name, ecosystem: eco }, version: it.version })) }),
-    },
-    15_000,
-  );
-  const hits: Array<{ id: string; item: { name: string; version: string }; nodeIdx: number }> = [];
-  (batch?.results ?? []).forEach((r, i) => {
-    const item = items[i];
-    if (!item) return;
-    for (const v of r?.vulns ?? []) {
-      if (v.id) hits.push({ id: v.id, item, nodeIdx: seenArr[i] ?? rootNode });
+      body: restBody,
+    }, remaining());
+    if (restBatch === null) {
+      partial = true;
+      notes.push(cutByDeadline() ? "dependency batch read stopped at the 8s deadline" : "dependency batch read failed upstream");
     }
-  });
+  }
+  const degradedRootOnly = scanMode === "chain" && restItems.length > 0 && restBatch === null;
+  if (rootBatch === null && restBatch === null) {
+    return NextResponse.json(
+      answer({
+        verdict: "upstream_error",
+        package: pkg.name,
+        version: pkg.version,
+        ecosystem: eco,
+        scan_mode: scanMode,
+        partial: cutByDeadline(),
+        deadline_ms: opts?.deadlineMs ?? SCAN_DEADLINE_MS,
+        elapsed_ms: Date.now() - started,
+        confidence: 0,
+        reason: `The OSV vulnerability read failed${cutByDeadline() ? " inside the 8s deadline" : ""}; no vulnerability answer is guessed from a failed read.`,
+      }),
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (rootBatch === null) {
+    partial = true;
+    notes.push("root package OSV read failed upstream — transitive hits only, the root itself was not scanned");
+  }
+
+  const hits: Array<{ id: string; item: { name: string; version: string }; nodeIdx: number }> = [];
+  const collect = (results: OsvBatch["results"] | undefined, list: Array<{ name: string; version: string }>, idxOf: (i: number) => number) => {
+    (results ?? []).forEach((r, i) => {
+      const item = list[i];
+      if (!item) return;
+      for (const v of r?.vulns ?? []) {
+        if (v.id) hits.push({ id: v.id, item, nodeIdx: idxOf(i) });
+      }
+    });
+  };
+  collect(rootBatch?.results, [{ name: pkg.name, version: pkg.version }], () => rootNode);
+  if (restBatch !== null) collect(restBatch.results, restItems.map((r) => r.item), (i) => seenArr[restItems[i].idx] ?? rootNode);
+
   // Root hits first so the details budget is spent where scoring looks.
   const ordered = [...hits.filter((h) => h.item.name === pkg.name), ...hits.filter((h) => h.item.name !== pkg.name)].slice(0, 12);
-  const details = await Promise.all(ordered.map((h) => fetchJson<OsvVuln>(`https://api.osv.dev/v1/vulns/${encodeURIComponent(h.id)}`)));
+
+  // Stage 3 — advisory details in parallel, each with the remaining budget.
+  const details = await Promise.all(
+    ordered.map((h) => cachedJson<OsvVuln>(`osv:${h.id}`, `https://api.osv.dev/v1/vulns/${encodeURIComponent(h.id)}`, undefined, remaining())),
+  );
+  if (cutByDeadline() && details.some((d) => d === null)) {
+    partial = true;
+    notes.push("advisory detail reads stopped at the 8s deadline");
+  }
+  const unresolved =
+    partial && details.some((d) => d === null)
+      ? ordered.filter((_, i) => details[i] === null).map((h) => ({ osv_id: h.id, package: h.item.name, version: h.item.version }))
+      : [];
 
   const vulns: PackageVuln[] = [];
   const chainSet = new Set<string>();
@@ -354,10 +476,15 @@ async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
   const topLabel = top?.severity_label ?? (topScore !== null ? severityBand(topScore) : null);
   const topId = top?.cve_ids[0] ?? top?.osv_id ?? null;
 
-  const scope = scanMode === "chain" ? ` across ${items.length} resolved dependencies` : " (dependency graph unavailable — direct scan only)";
+  const scannedCount = degradedRootOnly ? 1 : items.length;
+  const scope = degradedRootOnly
+    ? " (dependency reads failed — root package only; see notes)"
+    : scanMode === "chain"
+      ? ` across ${items.length} resolved dependencies`
+      : " (dependency graph unavailable — direct scan only)";
   const vulnPart =
     vulns.length === 0
-      ? `no known vulnerabilities matched the resolved ${scanMode === "chain" ? `${items.length} dependencies` : "package version"} in OSV`
+      ? `no known vulnerabilities matched the resolved ${scanMode === "chain" ? `${scannedCount} dependencies` : "package version"} in OSV`
       : `${vulns.length} known vulnerabilit${vulns.length === 1 ? "y" : "ies"} (${directCount} direct, ${transitiveCount} transitive)`;
   const topPart = top
     ? ` Highest: ${topId} CVSS ${topScore ?? "n/a"} (${topLabel ?? "severity n/a"}) in ${top.package} ${top.version}${top.fixed_in ? ` — fixed in ${top.fixed_in}` : ""}.`
@@ -365,6 +492,7 @@ async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
       ? ` Highest severity: none — nothing known affects ${rootLabel}.`
       : "";
   const chainPart = chains.length > 0 ? ` Reaches ${rootLabel} via: ${chains[0]}.` : "";
+  const notePart = notes.length > 0 ? ` Partial: ${notes.join("; ")}.` : "";
 
   return NextResponse.json(
     answer({
@@ -382,19 +510,29 @@ async function packageScan(pkg: PkgRequest): Promise<NextResponse> {
       version: pkg.version,
       ecosystem: eco,
       scan_mode: scanMode,
-      dependencies_scanned: items.length,
+      dependencies_scanned: scannedCount,
       direct_vuln_count: directCount,
       transitive_vuln_count: transitiveCount,
       vulnerable_packages: vulnerablePackages,
       vulns,
+      unresolved_hits: unresolved,
       chains,
+      partial,
+      deadline_ms: opts?.deadlineMs ?? SCAN_DEADLINE_MS,
+      elapsed_ms: Date.now() - started,
       source: "OSV.dev (querybatch + advisory details) + deps.dev dependency graph, keyless",
-      confidence: scanMode === "chain" ? 0.97 : 0.9,
-      reason: `${rootLabel}: ${vulnPart}${scope}.${topPart}${chainPart}`,
-      answer: `${rootLabel} (${eco}): ${vulnPart}${scope}.${topPart}${chainPart}`,
+      confidence: degradedRootOnly ? 0.8 : scanMode === "chain" ? 0.97 : 0.9,
+      reason: `${rootLabel}: ${vulnPart}${scope}.${topPart}${chainPart}${notePart}`,
+      answer: `${rootLabel} (${eco}): ${vulnPart}${scope}.${topPart}${chainPart}${notePart}`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=86400" } },
   );
+}
+
+/** Test seam — hermetic tests drive the scan with a short injected deadline
+ *  instead of waiting out the real 8s wall clock. */
+export function __packageScanForTests(pkg: PkgRequest, opts?: PackageScanOptions): Promise<NextResponse> {
+  return packageScan(pkg, opts);
 }
 
 function severityBand(score: number): string {
@@ -471,6 +609,10 @@ function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict
     vulnerable_packages: [],
     vulns: [],
     chains: [],
+    unresolved_hits: [],
+    partial: false,
+    deadline_ms: null,
+    elapsed_ms: null,
     answer: null,
     source: "NVD API 2.0 (services.nvd.nist.gov)",
     retrieved_at: new Date().toISOString(),
