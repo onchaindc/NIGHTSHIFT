@@ -45,6 +45,7 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "academic", dir: "academic", label: "Academic search", intent: "ACADEMIC_SEARCH_GENERAL", probe: { query: "Find peer-reviewed academic research papers about LLM watermarking" } },
   { slug: "patent", dir: "patent", label: "Patent status", intent: "PATENT_STATUS_VERIFY", probe: { query: "What is the status of US patent 10186070?" } },
   { slug: "recall", dir: "recall", label: "Product recalls", intent: "PRODUCT_RECALL_CHECK", probe: { query: "Are there any current recalls for the Toyota RAV4?" } },
+  { slug: "rescan", dir: "rescan", label: "Scheduled re-scan watch", intent: "CVE_LOOKUP_CVSS (scheduled, diffed, webhook-delivered)", probe: { query: "Watch express 4.17.0 for new vulnerabilities" } },
   { slug: "filing", dir: "filing", label: "SEC filings", intent: "REGULATORY_FILING_MONITOR_GENERAL", probe: { query: "What are the latest SEC filings for Amazon?" } },
   { slug: "event", dir: "event", label: "Event hazards", intent: "EVENT_HAZARD_VERIFY", probe: { query: "Is there any severe weather hazard for a concert in Miami this weekend?" } },
   { slug: "fleet", dir: "fleet", label: "Aircraft movement", intent: "AIRCRAFT_MOVEMENT_CHECK", probe: { query: "Where is the aircraft with ICAO hex 4CA2B6 right now?" } },
