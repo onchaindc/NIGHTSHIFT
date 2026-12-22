@@ -70,6 +70,8 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   ipgeo: "IP geolocation (IP_GEOLOCATION_GENERAL)",
   fingerprint: "infrastructure fingerprint: DNS + TLS + geo in one receipt (composite of DNS_RECORD_LOOKUP_GENERAL, SSL_VERIFICATION_CERT, IP_GEOLOCATION_GENERAL)",
   rescan: "scheduled CVE re-scan watch with diff and webhook (builds on CVE_LOOKUP_CVSS)",
+  verify: "independent claim re-check against the same authoritative source (confirmed/exposed/unknown)",
+  asof: "freshness/replay guard for receipt timestamps (confirmed/stale/exposed/unknown)",
   netmonitor: "server uptime probe (SERVER_UPTIME_MONITOR_GENERAL)",
   site: "site structure verification (SITE_STRUCTURE_VERIFY)",
   threat: "threat-intelligence indicator (THREAT_INTELLIGENCE_INDICATOR)",
