@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cvss31BaseScore } from "@/lib/cvss";
 import { minerRoute } from "@/lib/miner-activity";
+import { enrichCves, type EnrichmentFact } from "@/lib/threat-enrichment";
 
 /**
  * Track 1 miner endpoint — CVE_LOOKUP_CVSS.
@@ -88,6 +89,11 @@ export interface PackageVuln {
   vector_string: string | null;
   fixed_in: string | null;
   summary: string | null;
+  label: "exposed" | "confirmed" | "unknown";
+  epss_score: number | null;
+  epss_percentile: number | null;
+  kev_listed: boolean | null;
+  kev_date_added: string | null;
 }
 
 export interface CveMinerAnswer {
@@ -118,6 +124,8 @@ export interface CveMinerAnswer {
   vulns: PackageVuln[];
   chains: string[];
   unresolved_hits: Array<{ osv_id: string; package: string; version: string }>;
+  kev_count: number | null;
+  epss_scored_count: number | null;
   partial: boolean;
   deadline_ms: number | null;
   elapsed_ms: number | null;
@@ -417,6 +425,22 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
       ? ordered.filter((_, i) => details[i] === null).map((h) => ({ osv_id: h.id, package: h.item.name, version: h.item.version }))
       : [];
 
+  // Stage 4 — EPSS + CISA KEV enrichment on the CVE ids the scan surfaced,
+  // under the remaining deadline. Labels: exposed (KEV-listed, exploited in
+  // the wild) > confirmed (EPSS-scored) > unknown (source failed to answer;
+  // never inferred). Each fact carries its source and retrieval time.
+  const cveIds = [...new Set(details.flatMap((d) => (d?.aliases ?? []).filter((a) => /^CVE-/i.test(a))))];
+  const enrichment = cveIds.length > 0 ? await enrichCves(cveIds, remaining(), new Date().toISOString()) : new Map<string, EnrichmentFact>();
+  const exposedCount = [...enrichment.values()].filter((f) => f.label === "exposed").length;
+  const kevKnownCount = [...enrichment.values()].filter((f) => f.kev.label === "confirmed").length;
+  const epssKnownCount = [...enrichment.values()].filter((f) => f.epss.label === "confirmed").length;
+  const allEnrichmentUnknown =
+    cveIds.length > 0 && [...enrichment.values()].every((f) => f.label === "unknown");
+  if (allEnrichmentUnknown && cutByDeadline()) {
+    partial = true;
+    notes.push("EPSS/KEV enrichment read stopped at the 8s deadline");
+  }
+
   const vulns: PackageVuln[] = [];
   const chainSet = new Set<string>();
   const seenVulnKeys = new Set<string>();
@@ -447,6 +471,11 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
       vector_string: vector,
       fixed_in: fixed,
       summary: v.summary ? v.summary.replace(/\s+/g, " ").slice(0, 200) : null,
+      label: "unknown",
+      epss_score: null,
+      epss_percentile: null,
+      kev_listed: null,
+      kev_date_added: null,
     });
     if (!isRoot) {
       // Reconstruct the import chain root → … → vulnerable package.
@@ -460,6 +489,15 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
         cur = parent.get(cur);
       }
       if (parts.length > 1) chainSet.add(parts.join(" → "));
+    }
+    const fact = vulns.length > 0 ? enrichment.get(vulns[vulns.length - 1].cve_ids[0] ?? "") ?? null : null;
+    if (fact) {
+      const v2 = vulns[vulns.length - 1];
+      v2.label = fact.label;
+      v2.epss_score = fact.epss.score;
+      v2.epss_percentile = fact.epss.percentile;
+      v2.kev_listed = fact.kev.label === "confirmed" ? fact.kev.listed : null;
+      v2.kev_date_added = fact.kev.date_added;
     }
   });
 
@@ -492,6 +530,17 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
       ? ` Highest severity: none — nothing known affects ${rootLabel}.`
       : "";
   const chainPart = chains.length > 0 ? ` Reaches ${rootLabel} via: ${chains[0]}.` : "";
+  // Every clause states what was actually read: a failed source is
+  // "unknown", never folded into a verified-negative count.
+  const kevClause =
+    kevKnownCount > 0
+      ? `${exposedCount} of ${cveIds.length} CVEs CISA KEV-listed (known exploited)`
+      : "CISA KEV catalog read failed — KEV status unknown";
+  const epssClause =
+    epssKnownCount > 0
+      ? `${epssKnownCount} of ${cveIds.length} EPSS-scored`
+      : "FIRST EPSS read failed — EPSS unknown";
+  const kevPart = cveIds.length === 0 ? "" : ` Exploitation: ${kevClause}; ${epssClause}.`;
   const notePart = notes.length > 0 ? ` Partial: ${notes.join("; ")}.` : "";
 
   return NextResponse.json(
@@ -516,14 +565,16 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
       vulnerable_packages: vulnerablePackages,
       vulns,
       unresolved_hits: unresolved,
+      kev_count: cveIds.length > 0 ? exposedCount : null,
+      epss_scored_count: cveIds.length > 0 ? epssKnownCount : null,
       chains,
       partial,
       deadline_ms: opts?.deadlineMs ?? SCAN_DEADLINE_MS,
       elapsed_ms: Date.now() - started,
-      source: "OSV.dev (querybatch + advisory details) + deps.dev dependency graph, keyless",
+      source: "OSV.dev (querybatch + advisory details) + deps.dev dependency graph + FIRST EPSS + CISA KEV catalog, keyless",
       confidence: degradedRootOnly ? 0.8 : scanMode === "chain" ? 0.97 : 0.9,
-      reason: `${rootLabel}: ${vulnPart}${scope}.${topPart}${chainPart}${notePart}`,
-      answer: `${rootLabel} (${eco}): ${vulnPart}${scope}.${topPart}${chainPart}${notePart}`,
+      reason: `${rootLabel}: ${vulnPart}${scope}.${topPart}${chainPart}${kevPart}${notePart}`,
+      answer: `${rootLabel} (${eco}): ${vulnPart}${scope}.${topPart}${chainPart}${kevPart}${notePart}`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=86400" } },
   );
@@ -610,6 +661,8 @@ function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict
     vulns: [],
     chains: [],
     unresolved_hits: [],
+    kev_count: null,
+    epss_scored_count: null,
     partial: false,
     deadline_ms: null,
     elapsed_ms: null,
