@@ -159,7 +159,7 @@ interface CirclCve {
 
 /* ---- package mode: transitive vulnerability chains --------------------- */
 
-interface PkgRequest {
+export interface PkgRequest {
   name: string;
   version: string;
   system: "npm" | "pypi";
@@ -287,7 +287,9 @@ export interface PackageScanOptions {
   deadlineMs?: number;
 }
 
-async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<NextResponse> {
+/** Composite-miner seam (scheduled re-scan): the full scan envelope object
+ *  without HTTP wrapping — the rescan tick persists and diffs this shape. */
+export async function buildPackageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<CveMinerAnswer> {
   const started = Date.now();
   const deadline = started + (opts?.deadlineMs ?? SCAN_DEADLINE_MS);
   const remaining = () => Math.max(250, deadline - Date.now());
@@ -375,21 +377,18 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
   }
   const degradedRootOnly = scanMode === "chain" && restItems.length > 0 && restBatch === null;
   if (rootBatch === null && restBatch === null) {
-    return NextResponse.json(
-      answer({
-        verdict: "upstream_error",
-        package: pkg.name,
-        version: pkg.version,
-        ecosystem: eco,
-        scan_mode: scanMode,
-        partial: cutByDeadline(),
-        deadline_ms: opts?.deadlineMs ?? SCAN_DEADLINE_MS,
-        elapsed_ms: Date.now() - started,
-        confidence: 0,
-        reason: `The OSV vulnerability read failed${cutByDeadline() ? " inside the 8s deadline" : ""}; no vulnerability answer is guessed from a failed read.`,
-      }),
-      { status: 200, headers: { "Cache-Control": "no-store" } },
-    );
+    return answer({
+      verdict: "upstream_error",
+      package: pkg.name,
+      version: pkg.version,
+      ecosystem: eco,
+      scan_mode: scanMode,
+      partial: cutByDeadline(),
+      deadline_ms: opts?.deadlineMs ?? SCAN_DEADLINE_MS,
+      elapsed_ms: Date.now() - started,
+      confidence: 0,
+      reason: `The OSV vulnerability read failed${cutByDeadline() ? " inside the 8s deadline" : ""}; no vulnerability answer is guessed from a failed read.`,
+    });
   }
   if (rootBatch === null) {
     partial = true;
@@ -543,10 +542,9 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
   const kevPart = cveIds.length === 0 ? "" : ` Exploitation: ${kevClause}; ${epssClause}.`;
   const notePart = notes.length > 0 ? ` Partial: ${notes.join("; ")}.` : "";
 
-  return NextResponse.json(
-    answer({
-      available: true,
-      verdict: "package_scan",
+  return answer({
+    available: true,
+    verdict: "package_scan",
       id: topId,
       score: topScore,
       base_score: topScore,
@@ -573,11 +571,18 @@ async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<
       elapsed_ms: Date.now() - started,
       source: "OSV.dev (querybatch + advisory details) + deps.dev dependency graph + FIRST EPSS + CISA KEV catalog, keyless",
       confidence: degradedRootOnly ? 0.8 : scanMode === "chain" ? 0.97 : 0.9,
-      reason: `${rootLabel}: ${vulnPart}${scope}.${topPart}${chainPart}${kevPart}${notePart}`,
-      answer: `${rootLabel} (${eco}): ${vulnPart}${scope}.${topPart}${chainPart}${kevPart}${notePart}`,
-    }),
-    { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=86400" } },
-  );
+    reason: `${rootLabel}: ${vulnPart}${scope}.${topPart}${chainPart}${kevPart}${notePart}`,
+    answer: `${rootLabel} (${eco}): ${vulnPart}${scope}.${topPart}${chainPart}${kevPart}${notePart}`,
+  });
+}
+
+/** The HTTP wrapper: envelope object + the cache headers the verdict earns. */
+async function packageScan(pkg: PkgRequest, opts?: PackageScanOptions): Promise<NextResponse> {
+  const out = await buildPackageScan(pkg, opts);
+  const headers = out.available
+    ? { headers: { "Cache-Control": "public, s-maxage=1800, stale-while-revalidate=86400" } }
+    : { status: 200, headers: { "Cache-Control": "no-store" } };
+  return NextResponse.json(out, headers);
 }
 
 /** Test seam — hermetic tests drive the scan with a short injected deadline
