@@ -68,6 +68,55 @@ async function safe<T>(p: Promise<T>): Promise<T | null> {
   }
 }
 
+export interface DnsRecords {
+  resolve4_error: string | null;
+  a: string[];
+  aaaa: string[];
+  mx: { priority: number; exchange: string }[];
+  ns: string[];
+  txt: string[];
+  cname: string | null;
+  ttl_seconds: number | null;
+  record_types: string[];
+}
+
+/** Composite-miner seam (infrastructure fingerprint): the raw record set for
+ *  a domain, resolved live via node:dns. Empty record_types means the domain
+ *  does not resolve — a factual answer, not an error. */
+export async function readDnsRecords(domain: string): Promise<DnsRecords> {
+  const dns = (await import("node:dns")).promises;
+  // resolve4's raw error is preserved so the fingerprint can tell a factual
+  // NXDOMAIN (the absence is the answer) from a resolver outage (no answer).
+  let resolve4_error: string | null = null;
+  const [aT, aaaaRaw, mxRaw, nsRaw, txtRaw, cnameT] = await Promise.all([
+    dns.resolve4(domain, { ttl: true }).catch((err: unknown) => {
+      resolve4_error = err instanceof Error ? err.message : String(err);
+      return null;
+    }),
+    safe(dns.resolve6(domain)),
+    safe(dns.resolveMx(domain)),
+    safe(dns.resolveNs(domain)),
+    safe(dns.resolveTxt(domain)),
+    safe(dns.resolveCname(domain)),
+  ]);
+  const a = (aT ?? []).map((r) => (typeof r === "string" ? r : r.address));
+  const ttl = (aT ?? []).find((r) => typeof r === "object" && typeof (r as { ttl?: number }).ttl === "number");
+  const aaaa: string[] = aaaaRaw ?? [];
+  const mx: { priority: number; exchange: string }[] = mxRaw ?? [];
+  const ns: string[] = nsRaw ?? [];
+  const txtJoined = (txtRaw ?? []).map((chunks) => chunks.join(""));
+  const cname = cnameT?.[0] ?? null;
+  const record_types = [
+    a.length ? "A" : null,
+    aaaa.length ? "AAAA" : null,
+    mx.length ? "MX" : null,
+    ns.length ? "NS" : null,
+    txtJoined.length ? "TXT" : null,
+    cname ? "CNAME" : null,
+  ].filter((x): x is string => !!x);
+  return { resolve4_error, a, aaaa, mx, ns, txt: txtJoined, cname, ttl_seconds: typeof ttl === "object" && ttl !== null ? ttl.ttl : null, record_types };
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -82,31 +131,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const dns = (await import("node:dns")).promises;
-    const [aT, aaaaRaw, mxRaw, nsRaw, txtRaw, cnameT] = await Promise.all([
-      safe(dns.resolve4(domain, { ttl: true })),
-      safe(dns.resolve6(domain)),
-      safe(dns.resolveMx(domain)),
-      safe(dns.resolveNs(domain)),
-      safe(dns.resolveTxt(domain)),
-      safe(dns.resolveCname(domain)),
-    ]);
-
-    const a = (aT ?? []).map((r) => (typeof r === "string" ? r : r.address));
-    const ttl = (aT ?? []).find((r) => typeof r === "object" && typeof (r as { ttl?: number }).ttl === "number");
-    const aaaa: string[] = aaaaRaw ?? [];
-    const mx: { priority: number; exchange: string }[] = mxRaw ?? [];
-    const ns: string[] = nsRaw ?? [];
-    const txtJoined = (txtRaw ?? []).map((chunks) => chunks.join(""));
-    const cname = cnameT?.[0] ?? null;
-    const types = [
-      a.length ? "A" : null,
-      aaaa.length ? "AAAA" : null,
-      mx.length ? "MX" : null,
-      ns.length ? "NS" : null,
-      txtJoined.length ? "TXT" : null,
-      cname ? "CNAME" : null,
-    ].filter((x): x is string => !!x);
+    const recs = await readDnsRecords(domain);
+    const { a, aaaa, mx, ns, txt: txtJoined, cname, ttl_seconds: ttl, record_types: types } = recs;
 
     if (!types.length) {
       return NextResponse.json(
@@ -142,7 +168,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         ns,
         txt: txtJoined.slice(0, 12),
         cname,
-        ttl_seconds: ttl ? (ttl as { ttl: number }).ttl : null,
+        ttl_seconds: ttl,
         record_types: types,
         ips: ipAll,
         resolved_ips: ipAll,

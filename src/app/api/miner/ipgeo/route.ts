@@ -207,6 +207,21 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   );
 }
 
+/** Composite-miner seam (infrastructure fingerprint): the three-source
+ *  ladder returning the raw GeoRecord. The route's handle stays the
+ *  canonical envelope builder. */
+export async function readGeoRecord(ip: string): Promise<GeoRecord> {
+  const errors: string[] = [];
+  for (const fn of [fromIpwhois, fromGeojs, fromIpApi]) {
+    try {
+      return await fn(ip);
+    } catch (err) {
+      errors.push(`${fn === fromIpwhois ? "ipwho.is" : fn === fromGeojs ? "geojs" : "ip-api"}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  throw new Error(errors.join("; ") || "all geolocation sources failed");
+}
+
 function Net6(s: string): boolean {
   return /^[0-9a-f:]+:[0-9a-f:]+$/i.test(s) && s.includes("::") || (s.match(/:/g)?.length ?? 0) >= 2;
 }

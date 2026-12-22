@@ -86,7 +86,7 @@ function answer(partial: Partial<SslAnswer> & Pick<SslAnswer, "verdict" | "confi
  *  we still SEE invalid chains — the authorization error is the verdict input.
  *  `ip` is the SSRF-validated address to dial; `servername` carries SNI + the
  *  hostname the certificate must match (connecting to the IP never re-resolves). */
-function readCert(host: string, port: number, timeoutMs = 10_000, ip?: string): Promise<{ cert: tls.PeerCertificate; authError: string | null }> {
+export function readCert(host: string, port: number, timeoutMs = 10_000, ip?: string): Promise<{ cert: tls.PeerCertificate; authError: string | null }> {
   return new Promise((resolve, reject) => {
     const socket = tls.connect({ host: ip ?? host, port, servername: host, rejectUnauthorized: false }, () => {
       const cert = socket.getPeerCertificate();
@@ -104,7 +104,7 @@ function readCert(host: string, port: number, timeoutMs = 10_000, ip?: string): 
 
 /** Sanitized connection-failure classes: the raw node error can name internal
  *  hosts, ports or addresses — the public answer only needs the class. */
-function connectErrorClass(err: unknown): string {
+export function connectErrorClass(err: unknown): string {
   const msg = err instanceof Error ? `${err.message} ${err.name}` : String(err);
   if (/ECONNREFUSED/i.test(msg)) return "connection refused — no TLS service answering on port 443";
   if (/ETIMEDOUT|timed out|TimeoutError|AbortError/i.test(msg)) return "connection timed out";
