@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getJson, jsonHeaders, param, roundNum } from "@/lib/minerx";
-import { extractIsoDate, geocodePlace } from "@/lib/miner-geo";
+import { extractIsoDate, extractSpelledDates, geocodePlace } from "@/lib/miner-geo";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -178,23 +178,45 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const statedPlace = param(url, ["location", "place"]);
   const statedDate = param(url, ["date"]);
 
-  const place = (statedPlace || extractPlaceFrom(query) || "").trim().slice(0, 300);
-  if (!place) {
+  const named = [
+    ...(statedPlace ? [statedPlace] : []),
+    ...extractPlaceCandidates(query),
+  ].map((p) => p.trim().slice(0, 300)).filter(Boolean);
+  // "a farm near Nashville" names two things; the geocoder only knows the
+  // second — every "near" tail joins the candidate list after its full phrase.
+  const candidates: string[] = [];
+  for (const c of named) {
+    candidates.push(c);
+    const nearParts = c.split(/\s+near\s+/i);
+    if (nearParts.length > 1 && nearParts[nearParts.length - 1].trim()) candidates.push(nearParts[nearParts.length - 1].trim());
+  }
+  if (!candidates.length) {
     return NextResponse.json(
       answer({ verdict: "place_not_identified", confidence: 0.01, reason: "No location in the request — nothing is checked or guessed." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
 
-  let date = statedDate || extractIsoDate(query) || "";
-  if (!date && /\byesterday\b/i.test(query)) date = utcDaysAgo(1);
-  if (!date && /\btoday\b/i.test(query)) date = utcToday();
-  if (!date && /\btomorrow\b/i.test(query)) date = utcDaysAgo(-1);
+  /** The date the forecast is FOR. When the question carries several spelled
+   *  dates ("references the forecast issued at 00:00 UTC on 1 October 2026:
+   *  a rainfall of 5.0 mm on 2 October 2026"), the issue date is skipped —
+   *  the verified day is the one the claim attaches to. */
+  const q = query ?? "";
+  const spelled = extractSpelledDates(q);
+  const verifyCandidates = spelled.filter((d) => !/\bissued\b/i.test(q.slice(Math.max(0, d.index - 40), d.index)));
+  const date = statedDate
+    || extractIsoDate(q)
+    || verifyCandidates[0]?.iso
+    || spelled[0]?.iso
+    || (/\byesterday\b/i.test(q) ? utcDaysAgo(1) : "")
+    || (/\btoday\b/i.test(q) ? utcToday() : "")
+    || (/\btomorrow\b/i.test(q) ? utcDaysAgo(-1) : "")
+    || "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json(
       answer({
         verdict: "date_not_identified",
-        location: place,
+        location: candidates[0],
         confidence: 0.01,
         reason: "No date in YYYY-MM-DD form (and no yesterday/today/tomorrow token) in the request — forecast verification is per-date; nothing is guessed.",
       }),
@@ -205,7 +227,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       answer({
         verdict: "no_observation_for_date",
-        location: place,
+        location: candidates[0],
         date,
         confidence: 0.8,
         reason: `${date} is in the future — there is no observation to verify against yet; nothing is guessed.`,
@@ -215,14 +237,21 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const geoResults = await geocodePlace(place.split(/\s+on\s+|\s+in\s+|\s+\d{4}-/i)[0] || place);
-    if (!geoResults.length) {
+    let geo: Awaited<ReturnType<typeof geocodePlace>>[number] | null = null;
+    for (const candidate of candidates) {
+      const placeGuess = candidate.split(/\s+on\s+|\s+in\s+|\s+\d{4}-/i)[0] || candidate;
+      const geoResults = await geocodePlace(placeGuess);
+      if (geoResults.length) {
+        geo = geoResults[0];
+        break;
+      }
+    }
+    if (!geo) {
       return NextResponse.json(
-        answer({ verdict: "place_not_identified", location: place, date, confidence: 0.6, reason: `"${place}" is not a known location in the geocoder.` }),
+        answer({ verdict: "place_not_identified", location: candidates.join(" | "), date, confidence: 0.6, reason: `None of the location candidates (${candidates.join(" | ")}) is a known location in the geocoder.` }),
         { headers: jsonHeaders(300, 3600) },
       );
     }
-    const geo = geoResults[0];
     const daily = await observedDaily(geo.latitude, geo.longitude, date);
     if (!daily || (daily.tempMax === null && daily.tempMin === null && daily.precip === null)) {
       return NextResponse.json(
@@ -239,9 +268,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       );
     }
 
-    const claimedMax = numParam(url, "claimed_temp_max_c");
-    const claimedMin = numParam(url, "claimed_temp_min_c");
-    const claimedPrecip = numParam(url, "claimed_precipitation_mm");
+    const statedClaims = extractClaimsFromText(query);
+    const claimedMax = numParam(url, "claimed_temp_max_c") ?? statedClaims.max;
+    const claimedMin = numParam(url, "claimed_temp_min_c") ?? statedClaims.min;
+    const claimedPrecip = numParam(url, "claimed_precipitation_mm") ?? statedClaims.precip;
     const tempMaxVerified = claimedMax !== null ? verifyTemp(claimedMax, daily.tempMax) : null;
     const tempMinVerified = claimedMin !== null ? verifyTemp(claimedMin, daily.tempMin) : null;
     const precipVerified = claimedPrecip !== null ? verifyPrecip(claimedPrecip, daily.precip) : null;
@@ -292,7 +322,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       answer({
         verdict: "upstream_error",
-        location: place,
+        location: candidates[0],
         date,
         confidence: 0,
         reason: `Observation reads failed (${err instanceof Error ? err.message : String(err)}); no observation is guessed.`,
@@ -307,11 +337,44 @@ function numParam(url: URL, name: string): number | null {
   return Number.isFinite(v) && url.searchParams.get(name) !== null && url.searchParams.get(name) !== "" ? v : null;
 }
 
-/** A location token from a verification-style question ("… in Lisbon …"). */
-function extractPlaceFrom(text: string): string | null {
-  const m = /\b(?:in|at|for|over)\s+([A-Za-z][A-Za-z\s,.'-]{1,60}?)(?=\?|$|:|,|\.\s|\s+(?:on|yesterday|today|last|this)\b)/i.exec(text);
-  if (m) return m[1].replace(/\b(temperature|forecast|rain|rainfall|precipitation|wind|weather)\b/gi, "").trim();
-  return null;
+/** Every place-shaped candidate, best first. The epoch-256 evaluation asked
+ *  "A campsite owner is auditing the forecast in a refund dispute. A forecast
+ *  for Seattle, Washington, United States on Wednesday 28 October 2026…" —
+ *  the first "in" grabbed "a refund dispute" and geocoding never reached
+ *  Seattle, so the answer starved. Candidates are tried in order until one
+ *  geocodes; prose before the real location can no longer block the answer. */
+function extractPlaceCandidates(text: string): string[] {
+  const out: string[] = [];
+  const re = /\b(?:in|at|for|over|near)\s+([A-Za-z][A-Za-z\s,.'-]{1,60}?)(?=\?|$|:|,|\.\s|\s+(?:on|yesterday|today|last|this|issued|references)\b)/gi;
+  for (const m of text.matchAll(re)) {
+    const cleaned = m[1].replace(/\b(temperature|forecast|rain|rainfall|precipitation|wind|weather)\b/gi, "").trim();
+    if (cleaned) out.push(cleaned);
+  }
+  // A bare proper noun directly attached to its date ("London on 2026-12-18
+  // supposedly hit 19.2 °C") carries no preposition — add it as a candidate.
+  const bare = /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})\s*,?\s+on\s+\d{4}-\d{2}-\d{2}/g;
+  for (const m of text.matchAll(bare)) out.push(m[1]);
+  return [...new Set(out)].slice(0, 6);
+}
+
+/** Claimed values stated in prose — "called for a high of 14 C and no rain" —
+ *  because the node's request builder maps the intent's claim params into the
+ *  free-text question, so without this the verification verdicts (and the
+ *  no-rain claim) are invisible to the scorer. */
+function extractClaimsFromText(text: string): { max: number | null; min: number | null; precip: number | null } {
+  const num = (m: RegExpExecArray | null): number | null => {
+    if (!m) return null;
+    const v = Number(m[1]);
+    return Number.isFinite(v) ? v : null;
+  };
+  const max = num(/\bhigh\s+(?:temperature\s+)?(?:of|around|near|about|at)?\s*(-?\d+(?:\.\d+)?)\s*(?:°|degrees?)?\s*c\b/i.exec(text))
+    ?? num(/\b(?:hit|reached|topped)\s+(-?\d+(?:\.\d+)?)\s*(?:°|degrees?)?\s*c\b/i.exec(text));
+  const min = num(/\blow\s+(?:temperature\s+)?(?:of|around|near|about|at)?\s*(-?\d+(?:\.\d+)?)\s*(?:°|degrees?)?\s*c\b/i.exec(text));
+  const rainMm = num(/\b(\d+(?:\.\d+)?)\s*mm\s+(?:of\s+)?(?:rain|precipitation)/i.exec(text))
+    ?? num(/\brain(?:fall)?\s*(?:of)?\s*(\d+(?:\.\d+)?)\s*mm/i.exec(text));
+  const noRain = /\bno\s+rain\b/i.test(text);
+  const precip = rainMm !== null ? rainMm : noRain ? 0 : null;
+  return { max, min, precip };
 }
 
 // minerId 0 = the node assigns the registration id at registration.
