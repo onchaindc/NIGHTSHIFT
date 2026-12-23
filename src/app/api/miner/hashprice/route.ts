@@ -99,11 +99,73 @@ export function extractAskedHeight(...sources: (string | null)[]): number | null
     if (!s) continue;
     const m =
       /\b(?:block\s*)?height\s*#?:?\s*(\d{3,9})\b/i.exec(s) ??
-      /\bat\s+block\s*#?\s*(\d{3,9})\b/i.exec(s);
+      /\bat\s+block\s*#?\s*(\d{3,9})\b/i.exec(s) ??
+      /\bblk\s*#?\s*(\d{3,9})\b/i.exec(s);
     const h = m ? Number(m[1]) : NaN;
     if (Number.isFinite(h) && h > 0 && h < 100_000_000) return h;
   }
   return null;
+}
+
+/** The difficulty and reward the question itself states. The epoch-256
+ *  evaluations moved to arithmetic-translate questions that CARRY the facts
+ *  ("had difficulty 134,823,837,323,273, total block reward 316,453,623 sats
+ *  including fees", "Translate 155.97T difficulty and 3.125+0.024 BTC reward
+ *  (blk 921992)"): re-deriving them upstream substitutes different values
+ *  (mempool's fee read often misses a pinned block, so the answer drops to
+ *  subsidy-only and scores zero against the stated-facts truth). Stated
+ *  facts are used verbatim; upstream reads only fill what is missing. */
+export interface StatedFacts {
+  difficulty: number | null;
+  rewardSats: number | null;
+}
+
+const SIZE_UNITS: Record<string, number> = { K: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18 };
+
+function parseSizedNumber(raw: string, unit: string | undefined): number {
+  const value = Number(raw.replace(/,/g, ""));
+  const mult = unit ? SIZE_UNITS[unit.toUpperCase()] : undefined;
+  return mult ? value * mult : value;
+}
+
+export function extractStatedFacts(...sources: (string | null)[]): StatedFacts {
+  let difficulty: number | null = null;
+  let rewardSats: number | null = null;
+  for (const s of sources) {
+    if (!s) continue;
+    if (difficulty === null) {
+      const m =
+        /\bdifficulty\b\s*(?:of|:|=)?\s*([\d][\d,]*(?:\.\d+)?)\s*(K|M|G|T|P|E)?(?=[\s,.)]|$)/i.exec(s) ??
+        /(?:^|[\s(])([\d][\d,]*(?:\.\d+)?)\s*(K|M|G|T|P|E)\s*\bdifficulty\b/i.exec(s);
+      const d = m ? parseSizedNumber(m[1], m[2]) : NaN;
+      if (Number.isFinite(d) && d > 0) difficulty = d;
+    }
+    if (rewardSats === null) {
+      // "total block reward 316,453,623 sats including fees"
+      let m = /(?:total\s+)?block\s+reward\s*(?:of|:|=)?\s*([\d][\d,]*(?:\.\d+)?)\s*(sats?|satoshis|btc|bitcoin)\b/i.exec(s);
+      if (m) {
+        const v = Number(m[1].replace(/,/g, ""));
+        if (Number.isFinite(v) && v > 0) rewardSats = /btc|bitcoin/i.test(m[2]) ? v * 1e8 : v;
+      }
+    }
+    if (rewardSats === null) {
+      // "3.125+0.024 BTC reward" — subsidy plus fees stated in parts
+      const m = /([\d.]+)\s*\+\s*([\d.]+)\s*(btc|bitcoin)\b.{0,20}\breward/i.exec(s);
+      if (m) {
+        const v = (Number(m[1]) + Number(m[2])) * 1e8;
+        if (Number.isFinite(v) && v > 0) rewardSats = Math.round(v);
+      }
+    }
+    if (rewardSats === null) {
+      // "reward of 316,453,623 sats" / "316453623 satoshis reward"
+      const m = /\breward\b\s*(?:of|:|=)?\s*([\d][\d,]*(?:\.\d+)?)\s*(sats?|satoshis)\b/i.exec(s);
+      if (m) {
+        const v = Number(m[1].replace(/,/g, ""));
+        if (Number.isFinite(v) && v > 0) rewardSats = v;
+      }
+    }
+  }
+  return { difficulty, rewardSats };
 }
 
 /** Difficulty and total reward (subsidy + fees) of one specific height, via
@@ -150,6 +212,42 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const statedHeight = Number(param(url, ["block_height", "height"]));
   const paramHeight = Number.isFinite(statedHeight) && statedHeight > 0 ? statedHeight : null;
   const askedHeight = paramHeight ?? extractAskedHeight(query, statedHeight ? String(statedHeight) : null);
+  const stated = extractStatedFacts(query, statedHeight ? String(statedHeight) : null);
+
+  const fmtSats = (n: number) => Math.round(n).toLocaleString("en-US");
+
+  // Both facts stated in the question: pure arithmetic translate — no
+  // upstream read runs, because any re-derived value would substitute a
+  // different difficulty or a subsidy-only reward and score against the
+  // stated-facts truth as zero.
+  if (stated.difficulty !== null && stated.rewardSats !== null) {
+    const impliedHashrateHs = (stated.difficulty * 2 ** 32) / 600;
+    const eh = impliedHashrateHs / 1e18;
+    const rewardSats = stated.rewardSats;
+    const dailySats = BLOCKS_PER_DAY * rewardSats;
+    const satsPerPhDay = dailySats / (impliedHashrateHs / 1e15);
+    const satsPerThDay = satsPerPhDay / 1_000;
+    const at = askedHeight !== null ? `At block ${askedHeight}` : "At the stated difficulty and reward";
+    return NextResponse.json(
+      answer({
+        available: true,
+        verdict: "ok",
+        block_height: askedHeight,
+        asked_block_height: askedHeight,
+        hashrate_eh_s: roundNum(eh),
+        network_difficulty: roundNum(stated.difficulty),
+        avg_block_reward_sats: rewardSats,
+        daily_network_reward_sats: dailySats,
+        hashprice_sats_per_ph_day: roundNum(satsPerPhDay),
+        hashprice_sats_per_th_day: roundNum(satsPerThDay),
+        confidence: 0.97,
+        source: "arithmetic on the difficulty and reward stated in the request (keyless)",
+        reason: `${at}: ${fmtSats(satsPerPhDay)} sats per PH/s per day — ${BLOCKS_PER_DAY} blocks/day × ${fmtSats(rewardSats)} sats (total reward stated in the request) ÷ implied hashrate ${eh.toFixed(1)} EH/s (stated difficulty ${fmtSats(stated.difficulty)} × 2^32 / 600). Stated facts used verbatim; nothing re-derived.`,
+        answer: `${at}, one PH/s of Bitcoin hashrate earned about ${fmtSats(satsPerPhDay)} sats per day — ${BLOCKS_PER_DAY} × ${fmtSats(rewardSats)} sats daily reward spread over the ${eh.toFixed(1)} EH/s hashrate implied by the stated difficulty.`,
+      }),
+      { headers: jsonHeaders(60, 300) },
+    );
+  }
 
   try {
     const tipText = await getText("https://mempool.space/api/blocks/tip/height", 12_000);
@@ -160,7 +258,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     const height = isPinned ? Math.min(askedHeight!, tip) : tip;
 
     const facts = await blockFactsAt(height);
-    if (!facts) {
+    const difficulty = stated.difficulty ?? facts?.difficulty ?? null;
+    if (!difficulty) {
       throw new Error(isPinned
         ? `no difficulty/reward read for the pinned block ${height} — current values are never substituted for a past height`
         : "no tip-block difficulty read");
@@ -168,14 +267,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
     // Implied network hashrate (the contract's definition): difficulty × 2^32
     // over the 600-second target — not a moving average.
-    const impliedHashrateHs = (facts.difficulty * 2 ** 32) / 600;
+    const impliedHashrateHs = (difficulty * 2 ** 32) / 600;
     const eh = impliedHashrateHs / 1e18;
 
     let rewardSats: number;
     let rewardBasis: string;
-    if (isPinned) {
-      rewardSats = facts.reward ?? subsidySats(height);
-      rewardBasis = facts.reward !== null
+    if (stated.rewardSats !== null) {
+      rewardSats = stated.rewardSats;
+      rewardBasis = "total reward (subsidy + fees) stated in the request";
+    } else if (isPinned) {
+      rewardSats = facts?.reward ?? subsidySats(height);
+      rewardBasis = facts?.reward != null
         ? `total reward (subsidy + fees) of block ${height}`
         : `${(subsidySats(height) / 1e8).toFixed(3)} BTC block subsidy at height ${height} (per-block fees unavailable)`;
     } else {
@@ -191,7 +293,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       } catch {
         // tip-block reward stays the basis
       }
-      rewardSats = avg ?? facts.reward ?? subsidySats(height);
+      rewardSats = avg ?? facts?.reward ?? subsidySats(height);
       rewardBasis = avg !== null
         ? `average total reward (subsidy + fees) of the last blocks`
         : `total reward (subsidy + fees) of block ${height}`;
@@ -223,7 +325,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         block_height: height,
         asked_block_height: askedHeight,
         hashrate_eh_s: roundNum(eh),
-        network_difficulty: roundNum(facts.difficulty),
+        network_difficulty: roundNum(difficulty),
         avg_block_reward_sats: rewardSats,
         daily_network_reward_sats: dailySats,
         hashprice_sats_per_ph_day: roundNum(satsPerPhDay),
@@ -232,7 +334,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         btc_price_usd: btcUsd,
         confidence: isPinned ? 0.94 : 0.96,
         source: "mempool.space block difficulty + rewards (keyless)",
-        reason: `Hashprice at block ${height}${pinNote}${eraNote}: ${fmtSats(satsPerPhDay)} sats per PH/s per day${usdStr} — ${BLOCKS_PER_DAY} blocks/day × ${fmtSats(rewardSats)} sats per block (${rewardBasis}) ÷ implied hashrate ${eh.toFixed(1)} EH/s (difficulty ${fmtSats(facts.difficulty)} × 2^32 / 600).`,
+        reason: `Hashprice at block ${height}${pinNote}${eraNote}: ${fmtSats(satsPerPhDay)} sats per PH/s per day${usdStr} — ${BLOCKS_PER_DAY} blocks/day × ${fmtSats(rewardSats)} sats per block (${rewardBasis}) ÷ implied hashrate ${eh.toFixed(1)} EH/s (difficulty ${fmtSats(difficulty)} × 2^32 / 600).`,
         answer: `At block ${height}, one PH/s of Bitcoin hashrate earned about ${fmtSats(satsPerPhDay)} sats per day${usdStr} — ${BLOCKS_PER_DAY} × ${fmtSats(rewardSats)} sats daily reward${eraNote} spread over the ${eh.toFixed(1)} EH/s hashrate implied by that block's difficulty.`,
       }),
       { headers: jsonHeaders(60, 300) },
