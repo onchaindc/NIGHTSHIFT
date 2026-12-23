@@ -1,47 +1,87 @@
 /**
  * Infrastructure fingerprint — hermetic tests (no network, no sockets).
  *
- * Pinned here: the composite reads (dns via node:dns, tls via the ssl miner's
- * readCert, geo via the ipgeo miner's source ladder) label confirmed/unknown
- * per component; a host that does not resolve is the factual "unresolvable"
- * verdict, not an error; a deadline-cut component read marks the fingerprint
- * partial with the deadline named; and an all-failed read is "unknown" —
- * never dressed up as an answer.
+ * The dns miner's seams (readDnsRecords / resolveCnameChain / resolveFirstA)
+ * are mocked at the module level rather than raw node:dns: the composite must
+ * exercise the miner's own exports, and a builtin-module mock only covered
+ * the first variant's dynamic import under vitest (the second variant silently
+ * hit the sandbox's real resolver). Pinned here: BOTH the apex and the www
+ * variant are read and every result records the hostname it read; a host that
+ * does not resolve is the factual "unresolvable" verdict, not an error, and a
+ * dead apex with a live www answers from the read that worked; the geo read
+ * is classified cdn_edge/origin with the provider labeled "from CNAME"
+ * (authoritative, deepest hop wins) or "inferred from IP range" (ASN
+ * heuristic, never confirmed); a deadline-cut component read marks the
+ * fingerprint partial with the deadline named; and an all-failed read is
+ * "unknown" — never dressed up as an answer.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import tls from "node:tls";
 import { NextRequest } from "next/server";
 
-import { __fingerprintForTests, GET } from "@/app/api/miner/fingerprint/route";
+import { __fingerprintForTests, GET, selectVariants } from "@/app/api/miner/fingerprint/route";
+import { classifyEdge } from "@/lib/cdn-classify";
 
-const state = vi.hoisted(() => ({ dnsFail: false, dnsFailError: "nxdomain", ssrfFail: false, tlsHang: false }));
+const state = vi.hoisted(() => ({
+  dnsFail: false as false | "all" | "apex",
+  dnsFailError: "nxdomain",
+  ssrfFail: false,
+  tlsHang: false,
+  cnameMap: {} as Record<string, string>,
+  geoAsn: 64123,
+  geoOrg: "Example Org",
+}));
 
-vi.mock("node:dns", () => ({
-  promises: {
-    resolve4: async () => {
-      if (state.dnsFail) throw new Error(state.dnsFailError === "outage" ? "getaddrinfo EAI_AGAIN example.com" : "getaddrinfo ENOTFOUND example.com");
-      return ["93.184.216.34"];
-    },
-    resolve6: async () => {
-      if (state.dnsFail) throw new Error("getaddrinfo ENOTFOUND example.com");
-      return [];
-    },
-    resolveMx: async () => {
-      if (state.dnsFail) throw new Error("queryFailed");
-      return [{ priority: 10, exchange: "mail.example.com" }];
-    },
-    resolveNs: async () => {
-      if (state.dnsFail) throw new Error("queryFailed");
-      return ["ns1.example.com"];
-    },
-    resolveTxt: async () => {
-      if (state.dnsFail) throw new Error("queryFailed");
-      return [["v=spf1 -all"]];
-    },
-    resolveCname: async () => {
-      throw new Error("queryENODATA");
-    },
+/** A resolver failure hitting every queried name, or only non-www names. */
+const failFor = (host: string) =>
+  state.dnsFail === "all" || (state.dnsFail === "apex" && !String(host).startsWith("www."));
+
+const resolve4Error = (host: string) =>
+  state.dnsFailError === "outage" ? "getaddrinfo EAI_AGAIN example.com" : `getaddrinfo ENOTFOUND ${host}`;
+
+// The composite reads the dns miner through its exported seams — mock those,
+// not node:dns (see file header).
+vi.mock("@/app/api/miner/dns/route", () => ({
+  readDnsRecords: async (domain: string) => {
+    if (failFor(domain)) {
+      return {
+        resolve4_error: resolve4Error(domain),
+        a: [],
+        aaaa: [],
+        mx: [],
+        ns: [],
+        txt: [],
+        cname: null,
+        ttl_seconds: null,
+        record_types: [],
+      };
+    }
+    const cname = state.cnameMap[domain] ?? null;
+    return {
+      resolve4_error: null,
+      a: ["93.184.216.34"],
+      aaaa: [],
+      mx: [{ priority: 10, exchange: `mail.${domain}` }],
+      ns: ["ns1.example.com"],
+      txt: ["v=spf1 -all"],
+      cname,
+      ttl_seconds: 300,
+      record_types: ["A", "MX", "NS", "TXT", ...(cname ? ["CNAME"] : [])],
+    };
+  },
+  resolveCnameChain: async (domain: string) => {
+    const chain: string[] = [];
+    let current = state.cnameMap[domain] ?? null;
+    while (current && chain.length < 3) {
+      chain.push(current);
+      current = state.cnameMap[current] ?? null;
+    }
+    return chain;
+  },
+  resolveFirstA: async (domain: string) => {
+    if (failFor(domain)) throw new Error(resolve4Error(domain));
+    return "93.184.216.34";
   },
 }));
 
@@ -61,7 +101,7 @@ vi.mock("@/lib/minerx", async (importOriginal) => {
           city: "Los Angeles",
           latitude: 34.05,
           longitude: -118.24,
-          connection: { asn: 64123, org: "Example Org" },
+          connection: { asn: state.geoAsn, org: state.geoOrg },
         };
       }
       throw new Error(`HTTP 500`);
@@ -115,7 +155,7 @@ function stubGeo(): void {
           city: "Los Angeles",
           latitude: 34.05,
           longitude: -118.24,
-          connection: { asn: 64123, org: "Example Org" },
+          connection: { asn: state.geoAsn, org: state.geoOrg },
         });
       }
       throw new Error(`unexpected fetch: ${u}`);
@@ -129,6 +169,9 @@ beforeEach(() => {
   state.dnsFailError = "nxdomain";
   state.ssrfFail = false;
   state.tlsHang = false;
+  state.cnameMap = {};
+  state.geoAsn = 64123;
+  state.geoOrg = "Example Org";
 });
 
 afterEach(() => {
@@ -161,15 +204,97 @@ describe("infrastructure fingerprint", () => {
     expect(geo.data.country).toBe("United States");
     expect(geo.data.asn).toBe(64123);
     expect(String(out.answer)).toMatch(/resolves with A/);
-    expect(String(out.answer)).toMatch(/hosted in/);
+    expect(String(out.answer)).toMatch(/origin server, not a CDN edge/);
+  });
+
+  it("both the apex and the www variant are read, each result recording the hostname it read", async () => {
+    stubGeo();
+    const out = await __fingerprintForTests("example.com");
+    expect(out.variants).toEqual(["example.com", "www.example.com"]);
+    expect(out.read_host).toBe("example.com");
+    const results = out.results as { hostname: string; verdict: string; components_confirmed: number }[];
+    expect(results).toHaveLength(2);
+    expect(results[0].hostname).toBe("example.com");
+    expect(results[1].hostname).toBe("www.example.com");
+    for (const r of results) {
+      expect(r.verdict).toBe("ok");
+      expect(r.components_confirmed).toBe(3);
+    }
+    // top-level dns/tls/geo are the primary (apex) read
+    const dns = out.dns as { data: { a: string[] } };
+    expect(dns.data.a).toEqual(["93.184.216.34"]);
+    expect(String(out.reason)).toMatch(/example\.com: 3\/3 confirmed.*www\.example\.com: 3\/3 confirmed/);
+  });
+
+  it("a www query also reads the bare apex, with www as the primary read", async () => {
+    stubGeo();
+    const out = await __fingerprintForTests("www.example.com");
+    expect(out.variants).toEqual(["www.example.com", "example.com"]);
+    expect(out.read_host).toBe("www.example.com");
+    const results = out.results as { hostname: string }[];
+    expect(results.map((r) => r.hostname)).toEqual(["www.example.com", "example.com"]);
+  });
+
+  it("a dead apex with a live www answers from the www read that worked", async () => {
+    state.dnsFail = "apex";
+    stubGeo();
+    const out = await __fingerprintForTests("example.com");
+    expect(out.verdict).toBe("ok");
+    expect(out.read_host).toBe("www.example.com");
+    const results = out.results as { hostname: string; verdict: string }[];
+    expect(results[0].verdict).toBe("unresolvable");
+    expect(results[1].verdict).toBe("ok");
+    const dns = out.dns as { data: { record_types: string[] } };
+    expect(dns.data.record_types).toContain("MX");
+  });
+
+  it("a CNAME chain pointing at a CDN names the provider 'from CNAME'", async () => {
+    state.cnameMap = { "www.example.com": "d31k2v3x.cloudfront.net" };
+    stubGeo();
+    const out = await __fingerprintForTests("example.com");
+    const results = out.results as {
+      hostname: string;
+      dns: { data: { cname: string | null; cname_chain: string[] } };
+      geo: { data: { geo_basis: string | null; provider: string | null; provider_source: string | null } };
+      answer: string;
+    }[];
+    // apex: no CNAME, plain org IP → origin, inferred from the IP range
+    expect(results[0].dns.data.cname).toBeNull();
+    expect(results[0].dns.data.cname_chain).toEqual([]);
+    expect(results[0].geo.data.geo_basis).toBe("origin");
+    expect(results[0].geo.data.provider).toBe("Example Org");
+    expect(results[0].geo.data.provider_source).toBe("inferred from IP range");
+    // www: the chain carries the CloudFront target → authoritative evidence
+    expect(results[1].dns.data.cname).toBe("d31k2v3x.cloudfront.net");
+    expect(results[1].dns.data.cname_chain).toEqual(["d31k2v3x.cloudfront.net"]);
+    expect(results[1].geo.data.geo_basis).toBe("cdn_edge");
+    expect(results[1].geo.data.provider).toBe("Amazon CloudFront");
+    expect(results[1].geo.data.provider_source).toBe("from CNAME");
+    expect(String(results[1].answer)).toMatch(/Amazon CloudFront CDN edge, from CNAME/);
+    expect(String(results[0].answer)).toMatch(/origin server, not a CDN edge/);
+  });
+
+  it("a CDN ASN with no CNAME evidence is 'inferred from IP range', never confirmed", async () => {
+    state.geoAsn = 16509;
+    state.geoOrg = "Amazon Technologies Inc.";
+    stubGeo();
+    const out = await __fingerprintForTests("example.com");
+    const results = out.results as { geo: { data: { geo_basis: string; provider: string; provider_source: string } } }[];
+    for (const r of results) {
+      expect(r.geo.data.geo_basis).toBe("cdn_edge");
+      expect(r.geo.data.provider).toBe("Amazon CloudFront");
+      expect(r.geo.data.provider_source).toBe("inferred from IP range");
+    }
+    expect(String(out.answer)).toMatch(/inferred from IP range/);
   });
 
   it("a non-resolving host is the factual 'unresolvable' verdict — the absence is confirmed, not unknown", async () => {
-    state.dnsFail = true;
+    state.dnsFail = "all";
     stubGeo();
     const out = await __fingerprintForTests("example.com");
     expect(out.verdict).toBe("unresolvable");
     expect(out.available).toBe(true);
+    expect(out.read_host).toBe("example.com");
     const dns = out.dns as { label: string; data: { record_types: string[] } };
     expect(dns.label).toBe("confirmed");
     expect(dns.data.record_types).toEqual([]);
@@ -180,7 +305,7 @@ describe("infrastructure fingerprint", () => {
 
   it("every read failing is 'unknown' overall — available:false, no component dressed up", async () => {
     state.dnsFailError = "outage"; // resolver outage, not NXDOMAIN
-    state.dnsFail = true;
+    state.dnsFail = "all";
     state.ssrfFail = true;
     const out = await __fingerprintForTests("example.com");
     expect(out.verdict).toBe("upstream_error");
@@ -209,9 +334,65 @@ describe("infrastructure fingerprint", () => {
     const out = await body(res);
     expect(out.verdict).toBe("ok");
     expect(out.host).toBe("example.com");
+    expect(out.read_host).toBe("example.com");
     const res2 = await GET(new NextRequest("http://localhost/api/miner/fingerprint?query=hello%20there"));
     const out2 = await body(res2);
     expect(out2.verdict).toBe("domain_not_identified");
     expect(out2.available).toBe(false);
+  });
+});
+
+describe("selectVariants", () => {
+  it("pairs an apex with its www sibling and strips www back to the apex", () => {
+    expect(selectVariants("example.com")).toEqual(["example.com", "www.example.com"]);
+    expect(selectVariants("www.example.com")).toEqual(["www.example.com", "example.com"]);
+    expect(selectVariants("example.com.au")).toEqual(["example.com.au", "www.example.com.au"]);
+  });
+});
+
+describe("classifyEdge", () => {
+  it("CNAME evidence is authoritative, and the deepest hop names the edge", () => {
+    expect(classifyEdge(["www.example.com.edgekey.net"], 16509, "Amazon Technologies Inc.")).toEqual({
+      geo_basis: "cdn_edge",
+      provider: "Akamai",
+      provider_source: "from CNAME",
+    });
+    expect(classifyEdge(["d1.cloudfront.net", "e2.b.akamaiedge.net"], 16509, "Amazon")).toEqual({
+      geo_basis: "cdn_edge",
+      provider: "Akamai",
+      provider_source: "from CNAME",
+    });
+    expect(classifyEdge(["a.b.azurefd.net"], 8075, "Microsoft Corporation")).toEqual({
+      geo_basis: "cdn_edge",
+      provider: "Microsoft Azure Front Door",
+      provider_source: "from CNAME",
+    });
+  });
+
+  it("known CDN ASNs infer the edge from the IP range", () => {
+    expect(classifyEdge([], 13335, "Cloudflare, Inc.")).toEqual({
+      geo_basis: "cdn_edge",
+      provider: "Cloudflare",
+      provider_source: "inferred from IP range",
+    });
+    expect(classifyEdge([], 54113, null)).toEqual({
+      geo_basis: "cdn_edge",
+      provider: "Fastly",
+      provider_source: "inferred from IP range",
+    });
+  });
+
+  it("everything else is an origin, labeled from the IP's registration (or bare ASN)", () => {
+    expect(classifyEdge(["origin-host.example.com"], 8075, "Microsoft Corporation")).toEqual({
+      geo_basis: "origin",
+      provider: "Microsoft Corporation",
+      provider_source: "inferred from IP range",
+    });
+    expect(classifyEdge([], 64512, null)).toEqual({
+      geo_basis: "origin",
+      provider: "AS64512",
+      provider_source: "inferred from IP range",
+    });
+    expect(classifyEdge([], null, null)).toEqual({ geo_basis: null, provider: null, provider_source: null });
   });
 });
