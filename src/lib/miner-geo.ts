@@ -150,3 +150,44 @@ export function extractIsoDate(text: string): string | null {
   const m = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
 }
+
+const MONTHS: Record<string, number> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4,
+  may: 5, june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8,
+  september: 9, sep: 9, sept: 9, october: 10, oct: 10, november: 11, nov: 11,
+  december: 12, dec: 12,
+};
+
+function isoFrom(y: number, mo: number, d: number): string | null {
+  if (y < 1900 || y > 2200 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const iso = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  return Number.isFinite(Date.parse(`${iso}T00:00:00Z`)) ? iso : null;
+}
+
+/** Every spelled-out date found, in order. Ordinals and a leading weekday
+ *  are consumed; abbreviations (Oct, Sept) work too. */
+export function extractSpelledDates(text: string): { iso: string; index: number }[] {
+  const out: { iso: string; index: number }[] = [];
+  const reDayFirst = /\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b/gi;
+  const reMonthFirst = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/gi;
+  for (const re of [reDayFirst, reMonthFirst]) {
+    for (const m of text.matchAll(re)) {
+      const key = re === reDayFirst ? m[2] : m[1];
+      const mo = MONTHS[key.toLowerCase()];
+      const day = re === reDayFirst ? m[1] : m[2];
+      const year = m[3];
+      const iso = mo ? isoFrom(Number(year), mo, Number(day)) : null;
+      if (iso) out.push({ iso, index: m.index ?? 0 });
+    }
+  }
+  // Deduplicate by iso (both patterns can hit the same date), keeping the
+  // earliest position — callers pick among candidates contextually.
+  const seen = new Map<string, number>();
+  for (const { iso, index } of out) if (!seen.has(iso)) seen.set(iso, index);
+  return [...seen.entries()].map(([iso, index]) => ({ iso, index })).sort((a, b) => a.index - b.index);
+}
+
+/** The first spelled-out date, or null. */
+export function extractSpelledDate(text: string): string | null {
+  return extractSpelledDates(text)[0]?.iso ?? null;
+}

@@ -37,7 +37,7 @@ export interface GeoRecord {
 
 interface IpGeoAnswer {
   available: boolean;
-  verdict: "ok" | "ip_not_identified" | "lookup_failed" | "upstream_error";
+  verdict: "ok" | "ip_not_identified" | "reserved_not_routable" | "lookup_failed" | "upstream_error";
   ip: string | null;
   country: string | null;
   country_code: string | null;
@@ -169,6 +169,25 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Reserved address space has no public geolocation: the epoch-256
+  // evaluations asked where documentation IPs live (198.51.100.1,
+  // 203.0.113.10) and the geo ladder confidently returned placeholders
+  // ("unknown location, AS64512") — a wrong answer is worse than the honest
+  // classification, so reserved ranges are answered before any source call.
+  const reserved = reservedAddressReason(ip);
+  if (reserved) {
+    return NextResponse.json(
+      answer({
+        verdict: "reserved_not_routable",
+        ip,
+        confidence: 0.9,
+        reason: `${ip} is ${reserved} — it is not routable on the public internet and has no geolocation; geo sources return only placeholders for it, and no location is invented.`,
+        answer: `${ip} is ${reserved}: not routable on the public internet, so it has no geographic location to report.`,
+      }),
+      { headers: jsonHeaders(300, 3600) },
+    );
+  }
+
   const errors: string[] = [];
   for (const fn of [fromIpwhois, fromGeojs, fromIpApi]) {
     try {
@@ -224,6 +243,98 @@ export async function readGeoRecord(ip: string): Promise<GeoRecord> {
 
 function Net6(s: string): boolean {
   return /^[0-9a-f:]+:[0-9a-f:]+$/i.test(s) && s.includes("::") || (s.match(/:/g)?.length ?? 0) >= 2;
+}
+
+/** Reserved address space — no public routing, no public geolocation. Each
+ *  entry is [base, prefix bits, why]; matched against the parsed address. */
+const RESERVED_V4: [string, number, string][] = [
+  ["0.0.0.0", 8, "the this-host network (RFC 1122)"],
+  ["10.0.0.0", 8, "in the private range (RFC 1918)"],
+  ["100.64.0.0", 10, "in the carrier-grade NAT range (RFC 6598)"],
+  ["127.0.0.0", 8, "a loopback address"],
+  ["169.254.0.0", 16, "a link-local address (RFC 3927)"],
+  ["172.16.0.0", 12, "in the private range (RFC 1918)"],
+  ["192.0.0.0", 24, "IETF protocol-assignment space (RFC 6890)"],
+  ["192.0.2.0", 24, "a documentation TEST-NET-1 address (RFC 5737)"],
+  ["192.88.99.0", 24, "in the decommissioned 6to4 relay-anycast range (RFC 7526)"],
+  ["192.168.0.0", 16, "in the private range (RFC 1918)"],
+  ["198.18.0.0", 15, "in the benchmarking range (RFC 2544)"],
+  ["198.51.100.0", 24, "a documentation TEST-NET-2 address (RFC 5737)"],
+  ["203.0.113.0", 24, "a documentation TEST-NET-3 address (RFC 5737)"],
+  ["224.0.0.0", 4, "a multicast address"],
+  ["240.0.0.0", 4, "reserved for future use (RFC 1112)"],
+];
+
+const RESERVED_V6: [string, number, string][] = [
+  ["::", 128, "the unspecified address"],
+  ["::1", 128, "a loopback address"],
+  ["2001:db8::", 32, "a documentation address (RFC 3849)"],
+  ["fc00::", 7, "in the unique-local range (RFC 4193)"],
+  ["fe80::", 10, "a link-local address (RFC 4291)"],
+  ["ff00::", 8, "a multicast address"],
+];
+
+function v4ToInt(ip: string): number | null {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let out = 0;
+  for (const p of parts) {
+    const n = Number(p);
+    if (!Number.isInteger(n) || n < 0 || n > 255 || !/^\d{1,3}$/.test(p)) return null;
+    out = out * 256 + n;
+  }
+  return out;
+}
+
+function v6ToInt(ip: string): bigint | null {
+  let s = ip.toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (mapped) return null; // unwrapped by the caller into the v4 check
+  if (!/^[0-9a-f:]+$/.test(s) || (s.match(/:/g)?.length ?? 0) < 2) return null;
+  const halves = s.split("::");
+  if (halves.length > 2) return null;
+  const groupsOf = (part: string): number[] =>
+    part === "" ? [] : part.split(":").map((g) => parseInt(g || "0", 16));
+  const left = groupsOf(halves[0]);
+  const right = halves.length === 2 ? groupsOf(halves[1]) : [];
+  const total = left.length + right.length;
+  if (halves.length === 1 && total !== 8) return null;
+  if (total > 8) return null;
+  const fill = 8 - total;
+  let value = 0n;
+  for (const g of [...left, ...Array(fill).fill(0), ...right]) {
+    if (g < 0 || g > 0xffff) return null;
+    value = (value << 16n) + BigInt(g);
+  }
+  return value;
+}
+
+function cidrHit(value: bigint, base: bigint, bits: number, addrBits: number): boolean {
+  const shift = BigInt(addrBits - bits);
+  return value >> shift === base >> shift;
+}
+
+/** Why the address is reserved (never publicly routed), or null when it is
+ *  a normal public address with a real geolocation. IPv4-mapped IPv6 is
+ *  unwrapped and judged by the embedded v4 address. */
+export function reservedAddressReason(ip: string): string | null {
+  let s = ip.trim().toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (mapped) s = mapped[1];
+  if (s.includes(":")) {
+    const v = v6ToInt(s);
+    if (v === null) return null;
+    for (const [base, bits, why] of RESERVED_V6) {
+      if (cidrHit(v, v6ToInt(base)!, bits, 128)) return why;
+    }
+    return null;
+  }
+  const v = v4ToInt(s);
+  if (v === null) return null;
+  for (const [base, bits, why] of RESERVED_V4) {
+    if (cidrHit(BigInt(v), BigInt(v4ToInt(base)!), bits, 32)) return why;
+  }
+  return null;
 }
 
 /** Domain-shaped token (label ≥2 chars, alpha TLD ≥2 chars). */
