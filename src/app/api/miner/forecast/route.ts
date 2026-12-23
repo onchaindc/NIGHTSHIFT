@@ -184,12 +184,19 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   ].map((p) => p.trim().slice(0, 300)).filter(Boolean);
   // "a farm near Nashville" names two things; the geocoder only knows the
   // second — every "near" tail joins the candidate list after its full phrase.
-  const candidates: string[] = [];
+  const prose: string[] = [];
   for (const c of named) {
-    candidates.push(c);
+    prose.push(c);
     const nearParts = c.split(/\s+near\s+/i);
-    if (nearParts.length > 1 && nearParts[nearParts.length - 1].trim()) candidates.push(nearParts[nearParts.length - 1].trim());
+    if (nearParts.length > 1 && nearParts[nearParts.length - 1].trim()) prose.push(nearParts[nearParts.length - 1].trim());
   }
+  // Station-ID references — "Seattle-Tacoma International Airport (USW00024233)"
+  // — name the exact observation source the scored values must come from. They
+  // go first, and while one is present the prose candidates are not geocoded
+  // at all: a fuzzy match on unrelated prose once sent the miner to
+  // "Pourrières, France" instead of the named station. Live 2026-12-23.
+  const stationRefs = extractStationRefs(query ?? "");
+  const candidates: string[] = [...new Set([...stationRefs.map((s) => s.name), ...prose])];
   if (!candidates.length) {
     return NextResponse.json(
       answer({ verdict: "place_not_identified", confidence: 0.01, reason: "No location in the request — nothing is checked or guessed." }),
@@ -238,13 +245,28 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   try {
     let geo: Awaited<ReturnType<typeof geocodePlace>>[number] | null = null;
-    for (const candidate of candidates) {
+    let usedStation: { name: string; id: string } | null = null;
+    const geocodeCandidates = stationRefs.length ? stationRefs.map((s) => s.name) : candidates;
+    for (const candidate of geocodeCandidates) {
       const placeGuess = candidate.split(/\s+on\s+|\s+in\s+|\s+\d{4}-/i)[0] || candidate;
       const geoResults = await geocodePlace(placeGuess);
       if (geoResults.length) {
         geo = geoResults[0];
+        usedStation = stationRefs.find((s) => s.name === candidate) ?? null;
         break;
       }
+    }
+    if (!geo && stationRefs.length) {
+      return NextResponse.json(
+        answer({
+          verdict: "place_not_identified",
+          location: stationRefs.map((s) => `${s.name} (${s.id})`).join(" | "),
+          date,
+          confidence: 0.6,
+          reason: `The named station(s) ${stationRefs.map((s) => `${s.name} (${s.id})`).join(", ")} did not resolve to coordinates — the named station is the scored source and no other station is substituted; nothing is guessed.`,
+        }),
+        { headers: jsonHeaders(300, 3600) },
+      );
     }
     if (!geo) {
       return NextResponse.json(
@@ -313,8 +335,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         precipitation_verified: precipVerified,
         data_source: daily.basis,
         confidence: claims ? 0.94 : 0.92,
-        reason: `${date} at ${loc}: ${verdictText} (${daily.basis}).`,
-        answer: `What was actually measured at ${loc} on ${date}: ${parts.join(", ")} — the station-observed values to check the forecast claim against (${daily.basis}).`,
+        reason: `${date} at ${loc}${usedStation ? ` (station ${usedStation.id})` : ""}: ${verdictText} (${daily.basis}).`,
+        answer: `What was actually measured at ${loc}${usedStation ? ` (station ${usedStation.id})` : ""} on ${date}: ${parts.join(", ")} — the station-observed values to check the forecast claim against (${daily.basis}).`,
       }),
       { headers: jsonHeaders(600, 3600) },
     );
@@ -335,6 +357,26 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 function numParam(url: URL, name: string): number | null {
   const v = Number(url.searchParams.get(name));
   return Number.isFinite(v) && url.searchParams.get(name) !== null && url.searchParams.get(name) !== "" ? v : null;
+}
+
+/** Station-ID references — "Seattle-Tacoma International Airport (USW00024233)".
+ *  The node's evaluation questions name the exact station the scored values
+ *  must come from. The id shape is GHCN/METAR-style: 3-5 letters then 5-8
+ *  digits inside parentheses (a prose "(blk 921992)" does not match). The
+ *  name must START at a capitalised word and keeps only its trailing run of
+ *  capitalised words, so "low and precipitation at Seattle-Tacoma …" yields
+ *  the station, not the sentence fragment. */
+function extractStationRefs(text: string): { name: string; id: string }[] {
+  const out: { name: string; id: string }[] = [];
+  const re = /\b([A-Z][A-Za-z.'-]*(?:\s+(?:[A-Z][A-Za-z.'-]*|[a-z]{1,4})){0,6}?)\s*\(\s*([A-Z]{3,5}\d{5,8})\s*\)/g;
+  for (const m of text.matchAll(re)) {
+    const words = m[1].split(/\s+/);
+    let start = 0;
+    while (start < words.length && !/^[A-Z]/.test(words[start])) start++;
+    const name = start < words.length ? words.slice(start).join(" ").trim() : "";
+    if (name) out.push({ name, id: m[2] });
+  }
+  return [...new Map(out.map((s) => [s.id, s])).values()].slice(0, 4);
 }
 
 /** Every place-shaped candidate, best first. The epoch-256 evaluation asked

@@ -12,7 +12,10 @@
  *  - forecast (6546): the evaluations spell dates out ("on Wednesday 28
  *    October 2026") and carry the claimed values in prose; the ISO-only
  *    parser refused them, so temp_max_c — the contract's scored field — was
- *    always null.
+ *    always null. Live verification then caught the station phrase
+ *    ("… at Seattle-Tacoma International Airport (USW00024233) …") losing to
+ *    a prose candidate that a fuzzy geocoder matched to a French village —
+ *    station references now outrank prose and are never substituted.
  *  - hashprice (6544): the evaluations now STATE the difficulty and reward
  *    ("Translate 155.97T difficulty and 3.125+0.024 BTC reward (blk 921992)")
  *    — the miner re-derived them upstream and answered subsidy-only where
@@ -32,6 +35,7 @@ const state = vi.hoisted(() => ({
   openMeteo: {} as Record<string, unknown>,
   ipwho: {} as Record<string, unknown>,
   geocode: {} as Record<string, unknown[]>,
+  geocodeCalls: [] as string[],
 }));
 
 vi.mock("@/lib/minerx", async (importOriginal) => {
@@ -64,6 +68,7 @@ vi.mock("@/lib/miner-geo", async (importOriginal) => {
   return {
     ...actual,
     geocodePlace: async (place: string) => {
+      state.geocodeCalls.push(place.toLowerCase());
       const hits = state.geocode[place.toLowerCase()];
       return (hits ?? []) as never[];
     },
@@ -75,6 +80,7 @@ beforeEach(() => {
   state.openMeteo = {};
   state.ipwho = {};
   state.geocode = {};
+  state.geocodeCalls = [];
 });
 
 const jsonOf = async (res: Response): Promise<Record<string, unknown>> => (await res.json()) as Record<string, unknown>;
@@ -152,9 +158,10 @@ describe("forecast — the node's epoch-256 questions against the scorer contrac
   const SEATTLE_Q = "A campsite owner is auditing the forecast in a refund dispute. A forecast for Seattle, Washington, United States on Wednesday 28 October 2026 called for a high of 14 C and no rain. Give the high, low and precipitation at Seattle-Tacoma International Airport (USW00024233) that day, and whether the fo";
 
   function mockSeattle(): void {
-    state.geocode["refund dispute"] = [];
+    // the named station is the only thing geocoded once a station id is present
+    state.geocode["seattle-tacoma international airport"] = [{ name: "Seattle-Tacoma International Airport", admin1: "Washington", country: "United States", latitude: 47.44899, longitude: -122.30929 }];
     state.geocode["seattle"] = [{ name: "Seattle", admin1: "Washington", country: "United States", latitude: 47.6062, longitude: -122.3321 }];
-    state.openMeteo["https://archive-api.open-meteo.com/v1/archive?latitude=47.6062&longitude=-122.3321&start_date=2026-10-28&end_date=2026-10-28&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=auto"] = {
+    state.openMeteo["https://archive-api.open-meteo.com/v1/archive?latitude=47.44899&longitude=-122.30929&start_date=2026-10-28&end_date=2026-10-28&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=auto"] = {
       daily: {
         time: ["2026-10-28"],
         temperature_2m_max: [12.4],
@@ -171,7 +178,10 @@ describe("forecast — the node's epoch-256 questions against the scorer contrac
     const out = await jsonOf(res);
     expect(out.verdict).toBe("ok");
     expect(out.date).toBe("2026-10-28");
-    expect(out.location).toContain("Seattle");
+    expect(out.location).toContain("Seattle-Tacoma");
+    expect(String(out.reason)).toContain("USW00024233");
+    // the named station is the ONLY place geocoded — prose candidates never run
+    expect(state.geocodeCalls).toEqual(["seattle-tacoma international airport"]);
     expect(out.temp_max_c).toBe(12.4);
     expect(out.temp_min_c).toBe(8.1);
     expect(out.precipitation_mm).toBe(0.4);
@@ -181,6 +191,18 @@ describe("forecast — the node's epoch-256 questions against the scorer contrac
     // documented tolerance ±1.0 °C → 14 vs 12.4 does not verify; no-rain vs 0.4 mm is within max(5, 50%)
     expect(out.temp_max_verified).toBe(false);
     expect(out.precipitation_verified).toBe(true);
+  });
+
+  it("a named station that does not resolve refuses instead of verifying another station's observations", async () => {
+    const q = "Give the high, low and precipitation at Nonexistent Field Station (USW99999999) on 2026-12-01, and whether the forecast verified.";
+    state.geocode["nonexistent field station"] = [];
+    const res = await forecastGET(get("/api/miner/forecast?query=" + encodeURIComponent(q)));
+    const out = await jsonOf(res);
+    expect(out.verdict).toBe("place_not_identified");
+    expect(String(out.reason)).toContain("USW99999999");
+    expect(String(out.reason)).toContain("no other station is substituted");
+    // no observation read for some other place — nothing is guessed
+    expect(state.calls).toHaveLength(0);
   });
 
   it("replays the Nashville parametric-cover question: the issue date is skipped, the claim's date is verified", async () => {
