@@ -54,6 +54,10 @@ interface GeckoPoolBody {
   data?: { attributes?: { name?: string; address?: string; reserve_in_usd?: string | number; volume_usd?: { h24?: number | string } } };
 }
 
+interface GeckoPoolListBody {
+  data?: { attributes?: { name?: string; address?: string; reserve_in_usd?: string | number } }[];
+}
+
 interface LiquidityAnswer {
   available: boolean;
   verdict: "ok" | "pool_not_identified" | "pool_not_found" | "upstream_error";
@@ -230,6 +234,49 @@ function carriesWrappedNative(p: DexPair, alias: { symbol: string; address: stri
   );
 }
 
+/** Pair-name matching against GeckoTerminal pool names — the wrapped spelling
+ *  counts ("WAVAX / USDC" answers an AVAX/USDC question). */
+function poolNameMatchesPair(name: string, pair: [string, string]): boolean {
+  const tokens = name.split("/").map((s) => s.trim().toUpperCase().replace(/\(.*\)/, ""));
+  const accepts = (ticker: string) => tokens.some((t) => t === ticker || t === `W${ticker}` || t.replace(/^W/, "") === ticker);
+  return accepts(pair[0]) && accepts(pair[1]);
+}
+
+/** GeckoTerminal's dex-scoped pool list as the last resolver for a named-dex
+ *  pair question: DexScreener's indexes miss native-asset pools entirely, and
+ *  this endpoint names every pool a dex serves on the chain. */
+async function geckoDexPool(net: string, dex: string, pair: [string, string]): Promise<{ name: string; address: string; reserve: number } | null> {
+  try {
+    const g = await getAllow404<GeckoPoolListBody>(
+      `https://api.geckoterminal.com/api/v2/networks/${net}/dexes/${dex}/pools?page=1`,
+      15_000,
+    );
+    const pools = (g.body?.data ?? [])
+      .map((p) => p.attributes ?? {})
+      .filter((a): a is { name: string; address: string; reserve_in_usd: string | number } => {
+        const reserve = Number(a.reserve_in_usd);
+        return typeof a.name === "string" && typeof a.address === "string" && Number.isFinite(reserve) && reserve > 0;
+      })
+      .map((a) => ({ name: a.name, address: a.address, reserve: Number(a.reserve_in_usd) }))
+      .filter((a) => poolNameMatchesPair(a.name, pair));
+    return pools.sort((x, y) => y.reserve - x.reserve)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function geckoPoolAsDexPair(hit: { name: string; address: string; reserve: number }, chainId: string, dex: string): DexPair {
+  const [base, quote] = hit.name.split("/").map((s) => s.trim());
+  return {
+    chainId,
+    dexId: dex,
+    pairAddress: hit.address,
+    baseToken: { symbol: base ?? "?" },
+    quoteToken: { symbol: quote ?? "?" },
+    liquidity: { usd: hit.reserve },
+  };
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -252,6 +299,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   try {
     let pool: DexPair | null = null;
     let chainNote = "";
+    let geckoListTried = "";
 
     if (addr) {
       // Rule 1: the address is the pool identity — search by it, never answer
@@ -311,7 +359,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
               pool = (dexMatched.length ? dexMatched : cands).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0] ?? null;
               if (pool) chainNote = ` (the native ${nativeTicker} side searched as ${alias.symbol})`;
             } catch {
-              // token-pools read failed — the refusal below stands
+              // token-pools read failed — the fallbacks below stand
+            }
+          }
+        }
+        if (!pool && chainHint && dexHint) {
+          // DexScreener's indexes miss whole native-asset dexes; GeckoTerminal
+          // names every pool a dex serves on the chain.
+          const net = geckoNetworkFor(chainHint);
+          if (net) {
+            geckoListTried = `GeckoTerminal's ${dexHint} pool list on ${net}`;
+            const hit = await geckoDexPool(net, dexHint, pair);
+            if (hit) {
+              pool = geckoPoolAsDexPair(hit, net, dexHint);
+              chainNote = ` (resolved via GeckoTerminal's ${dexHint} pool list)`;
             }
           }
         }
@@ -320,7 +381,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
             answer({
               verdict: "pool_not_identified",
               confidence: 0.05,
-              reason: `No live ${pair[0]}/${pair[1]} pool${chainHint ? ` on ${chainHint}` : ""}${dexHint ? ` on dex ${dexHint}` : ""} found in DexScreener search — a pool without both named tokens is never the answer.`,
+              reason: `No live ${pair[0]}/${pair[1]} pool${chainHint ? ` on ${chainHint}` : ""}${dexHint ? ` on dex ${dexHint}` : ""} found via DexScreener search${geckoListTried ? ` or ${geckoListTried}` : ""} — a pool without both named tokens is never the answer.`,
             }),
             { headers: jsonHeaders(60, 600) },
           );

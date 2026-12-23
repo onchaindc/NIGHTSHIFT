@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   v1Blocks: {} as Record<string, unknown>,
   dexSearch: {} as Record<string, unknown>,
   tokenPools: {} as Record<string, unknown[]>,
+  geckoDexPools: {} as Record<string, unknown>,
   geckoPools: {} as Record<string, unknown>,
 }));
 
@@ -89,7 +90,12 @@ vi.mock("@/lib/minerx", async (importOriginal) => {
     },
     getAllow404: async (url: string) => {
       track(url);
-      const m = /\/networks\/([^/]+)\/pools\/([^/]+)/.exec(url);
+      let m = /\/networks\/([^/]+)\/dexes\/([^/]+)\/pools/.exec(url);
+      if (m) {
+        const body = state.geckoDexPools[`${m[1]}/${m[2]}`];
+        return body ? { status: 200, body } : { status: 404, body: null };
+      }
+      m = /\/networks\/([^/]+)\/pools\/([^/]+)/.exec(url);
       if (m) {
         const body = state.geckoPools[`${m[1]}/${m[2]}`];
         return body ? { status: 200, body } : { status: 404, body: null };
@@ -109,6 +115,7 @@ beforeEach(() => {
   state.v1Blocks = {};
   state.dexSearch = {};
   state.tokenPools = {};
+  state.geckoDexPools = {};
   state.geckoPools = {};
 });
 
@@ -334,6 +341,45 @@ describe("liquidity — the node's epoch questions against the scorer contract",
     // the $234M Solana memecoin never wins, the named dex beats the rival venue
     expect(out.pool_address).toBe("0xtj-lb-pool");
     expect(String(out.reason)).toContain("WAVAX");
+  });
+
+  it("replays the LIVE traderjoe refusal end to end — DexScreener misses the native-asset dex entirely (no token pools either), GeckoTerminal's pool list resolves it", async () => {
+    state.dexSearch["AVAX/USDC"] = {
+      pairs: [
+        {
+          pairAddress: "0xsolmemecoin",
+          chainId: "solana",
+          dexId: "raydium",
+          baseToken: { symbol: "AVAX" },
+          quoteToken: { symbol: "USDC" },
+          liquidity: { usd: 234_121_056 },
+        },
+      ],
+    };
+    // the live /tokens/v1/avax/<WAVAX> answer: an empty list
+    state.geckoDexPools["avax/traderjoe"] = {
+      data: [
+        { attributes: { name: "WAVAX / USDC", address: "0xtj-lb-live", reserve_in_usd: "2450000" } },
+        { attributes: { name: "WAVAX / USDC.e", address: "0xtj-other", reserve_in_usd: "1800000" } },
+      ],
+    };
+    const out = await jsonOf(await liquidityGET(get("/api/miner/liquidity?query=Verify%20Trader%20Joe%20Liquidity%20Book%20AVAX%2FUSDC%20pool%20on%20Avalanche.")));
+    expect(out.verdict).toBe("ok");
+    expect(out.dex).toBe("traderjoe");
+    expect(out.liquidity_usd).toBe(2_450_000);
+    expect(out.chain).toBe("avax");
+    expect(out.pool_address).toBe("0xtj-lb-live");
+    expect(String(out.reason)).toContain("WAVAX");
+    expect(state.calls.some((c) => c.includes("/tokens/v1/avax/"))).toBe(true);
+    expect(state.calls.some((c) => c.includes("/dexes/traderjoe/pools"))).toBe(true);
+  });
+
+  it("when every resolver misses, the refusal names what was searched", async () => {
+    state.dexSearch["AVAX/USDC"] = { pairs: [] };
+    const out = await jsonOf(await liquidityGET(get("/api/miner/liquidity?query=Verify%20Trader%20Joe%20Liquidity%20Book%20AVAX%2FUSDC%20pool%20on%20Avalanche.")));
+    expect(out.verdict).toBe("pool_not_identified");
+    expect(String(out.reason)).toContain("GeckoTerminal's traderjoe pool list");
+    expect(out.liquidity_usd).toBeNull();
   });
 
   it("replays the fleet probe 'What is the current liquidity depth of the ETH/USDC pool on Uniswap?' and refuses when no pool carries both tokens", async () => {
