@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   blockHashes: {} as Record<string, string>,
   v1Blocks: {} as Record<string, unknown>,
   dexSearch: {} as Record<string, unknown>,
+  tokenPools: {} as Record<string, unknown[]>,
   geckoPools: {} as Record<string, unknown>,
 }));
 
@@ -73,6 +74,12 @@ vi.mock("@/lib/minerx", async (importOriginal) => {
         return blk;
       }
       if (url.includes("api.dexscreener.com")) {
+        if (url.includes("/tokens/v1/")) {
+          const m = /\/tokens\/v1\/([^/]+)\/([^/?]+)/.exec(url)!;
+          const body = state.tokenPools[`${m[1]}/${m[2]}`];
+          if (!body) throw new Error(`HTTP 404`);
+          return body;
+        }
         const q = decodeURIComponent((url.split("q=")[1] ?? "").split("&")[0]);
         const body = state.dexSearch[q];
         if (!body) throw new Error(`HTTP 404`);
@@ -101,6 +108,7 @@ beforeEach(() => {
   state.blockHashes = {};
   state.v1Blocks = {};
   state.dexSearch = {};
+  state.tokenPools = {};
   state.geckoPools = {};
 });
 
@@ -283,6 +291,49 @@ describe("liquidity — the node's epoch questions against the scorer contract",
     expect(out.dex).toBe("traderjoe");
     expect(out.liquidity_usd).toBe(1_213_000);
     expect(out.chain).toBe("avalanche");
+  });
+
+  it("replays the LIVE Trader Joe failure — the free-text search only surfaces a Solana memecoin named AVAX, so the wrapped-native fallback finds the real pool", async () => {
+    // exactly what api.dexscreener.com returns for q=AVAX/USDC today: the
+    // deepest "AVAX" pools are a Solana token of that name — none on avalanche
+    state.dexSearch["AVAX/USDC"] = {
+      pairs: [
+        {
+          pairAddress: "0xsolmemecoin",
+          chainId: "solana",
+          dexId: "raydium",
+          baseToken: { symbol: "AVAX" },
+          quoteToken: { symbol: "USDC" },
+          liquidity: { usd: 234_121_056 },
+        },
+      ],
+    };
+    state.tokenPools["avax/0xB31f66AA3C1e785363F0875A1B74E27b85FD12c7"] = [
+      {
+        pairAddress: "0xtj-lb-pool",
+        chainId: "avax",
+        dexId: "traderjoe",
+        baseToken: { symbol: "WAVAX", address: "0xB31f66AA3C1e785363F0875A1B74E27b85FD12c7" },
+        quoteToken: { symbol: "USDC" },
+        liquidity: { usd: 2_450_000 },
+      },
+      {
+        pairAddress: "0xpangolin-pool",
+        chainId: "avax",
+        dexId: "pangolin",
+        baseToken: { symbol: "WAVAX", address: "0xB31f66AA3C1e785363F0875A1B74E27b85FD12c7" },
+        quoteToken: { symbol: "USDC" },
+        liquidity: { usd: 900_000 },
+      },
+    ];
+    const out = await jsonOf(await liquidityGET(get("/api/miner/liquidity?query=Verify%20Trader%20Joe%20Liquidity%20Book%20AVAX%2FUSDC%20pool%20on%20Avalanche.")));
+    expect(out.verdict).toBe("ok");
+    expect(out.dex).toBe("traderjoe");
+    expect(out.liquidity_usd).toBe(2_450_000);
+    expect(out.chain).toBe("avax");
+    // the $234M Solana memecoin never wins, the named dex beats the rival venue
+    expect(out.pool_address).toBe("0xtj-lb-pool");
+    expect(String(out.reason)).toContain("WAVAX");
   });
 
   it("replays the fleet probe 'What is the current liquidity depth of the ETH/USDC pool on Uniswap?' and refuses when no pool carries both tokens", async () => {
