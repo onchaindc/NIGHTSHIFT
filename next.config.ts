@@ -9,23 +9,9 @@ const nextConfig: NextConfig = {
   // minimization carry no such risk.
   async headers() {
     return [
-      {
-        // Open CORS for the public, keyless miner reads. Other builders' browser
-        // pages call these cross-origin with a plain GET fetch (Rita's Cascade app
-        // at adversarialeval.vercel.app reads /api/miner/fingerprint and
-        // /api/miner/cve from her page). Payment flows (x402, ACP) are
-        // server-to-server and unaffected; nothing outside /api/miner/* becomes
-        // cross-origin-readable, and these endpoints already answer any keyless
-        // caller — this only lets the BROWSER read the answer it was always able
-        // to request.
-        source: "/api/miner/:path*",
-        headers: [
-          { key: "Access-Control-Allow-Origin", value: "*" },
-          { key: "Access-Control-Allow-Methods", value: "GET, OPTIONS" },
-          { key: "Access-Control-Allow-Headers", value: "Content-Type" },
-          { key: "Access-Control-Max-Age", value: "86400" },
-        ],
-      },
+      // CORS for /api/miner/* is NOT set here: the static headers config cannot
+      // exclude a subpath, and the rule must stay GET-only and skip the rescan
+      // registry. It lives in src/proxy.ts instead.
       {
         source: "/:path*",
         headers: [
