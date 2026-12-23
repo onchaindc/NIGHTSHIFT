@@ -117,6 +117,35 @@ export async function readDnsRecords(domain: string): Promise<DnsRecords> {
   return { resolve4_error, a, aaaa, mx, ns, txt: txtJoined, cname, ttl_seconds: typeof ttl === "object" && ttl !== null ? ttl.ttl : null, record_types };
 }
 
+/** Composite-miner seam (infrastructure fingerprint): the followed CNAME
+ *  chain for a domain (≤ maxHops), empty when the name has no CNAME. ENODATA
+ *  at any owner name ends the chain — the edge is the deepest hop. */
+export async function resolveCnameChain(domain: string, maxHops = 3): Promise<string[]> {
+  const dns = (await import("node:dns")).promises;
+  const chain: string[] = [];
+  let current = domain;
+  for (let hops = 0; hops < maxHops; hops++) {
+    try {
+      const next = (await dns.resolveCname(current))[0] ?? null;
+      if (!next) break;
+      chain.push(next);
+      current = next;
+    } catch {
+      break; // ENODATA — no CNAME at this owner name; chain ends here
+    }
+  }
+  return chain;
+}
+
+/** Composite-miner seam (infrastructure fingerprint): the first A record for
+ *  a domain, or null. Throws the resolver error so the caller can tell "no A
+ *  record" (the geo leg's factual nothing-to-geolocate) from an outage. */
+export async function resolveFirstA(domain: string): Promise<string | null> {
+  const dns = (await import("node:dns")).promises;
+  const a = await dns.resolve4(domain);
+  return a[0] ?? null;
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);

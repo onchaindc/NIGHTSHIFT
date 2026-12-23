@@ -1,28 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractHost, jsonHeaders, param } from "@/lib/minerx";
-import { readDnsRecords } from "@/app/api/miner/dns/route";
+import { readDnsRecords, resolveCnameChain, resolveFirstA } from "@/app/api/miner/dns/route";
 import { readCert, connectErrorClass } from "@/app/api/miner/ssl/route";
 import { readGeoRecord } from "@/app/api/miner/ipgeo/route";
 import { assertPublicTarget } from "@/lib/watch/ssrf";
+import { classifyEdge, type EdgeClassification } from "@/lib/cdn-classify";
 
 /**
  * Composite miner — INFRASTRUCTURE_FINGERPRINT (not yet a canonical intent;
  * see the build-plan intent search). One question about a host, three live
  * reads that already exist as miners, run concurrently under one deadline:
  *
- *  - DNS  — readDnsRecords (node:dns, the dns miner's exact resolver work);
+ *  - DNS  — readDnsRecords (node:dns, the dns miner's exact resolver work),
+ *           with the CNAME chain followed (≤3 hops) as edge evidence;
  *  - TLS  — readCert (node:tls, the ssl miner's handshake, SSRF-pinned via
  *           the shared assertPublicTarget discipline, port fixed at 443);
  *  - GEO  — readGeoRecord (ipwho.is → geojs.io → ip-api.com ladder, the
  *           ipgeo miner's order) for the first A record.
  *
+ * Both the queried host and its www sibling are read (an apex query reads
+ * apex + www.<apex>; a www query reads www + apex) — six component reads in
+ * one parallel fan-out — and every result records the hostname it actually
+ * read. The top-level dns/tls/geo are the "primary" read: the first variant
+ * that resolved, so a dead apex with a live www still answers from the read
+ * that worked; `results[]` always carries both reads verbatim.
+ *
+ * The geo read is classified with classifyEdge (src/lib/cdn-classify.ts):
+ * geo_basis "cdn_edge" | "origin" with the provider labeled "from CNAME"
+ * (authoritative) or "inferred from IP range" (ASN heuristic).
+ *
  * Every component carries the plan's label vocabulary: "confirmed" — the
  * authoritative source answered for this host; "unknown" — the read failed
  * and nothing is inferred. ("exposed" is reserved for scan-shaped findings
  * like KEV listing; a fingerprint has no exploited/not-exploited axis.)
- * The overall label is confirmed when at least one component read, unknown
- * when none did — a fingerprint built entirely of failed reads is never
- * dressed up as an answer.
+ * A fingerprint built entirely of failed reads is never dressed up as an
+ * answer.
  *
  * Not yet registered on the node's miner roster (no minerId), so executions
  * do not flow into the miner-activity log; registration is the operator's
@@ -67,6 +79,8 @@ interface DnsData {
   mx: { priority: number; exchange: string }[];
   ns: string[];
   txt: string[];
+  cname: string | null;
+  cname_chain: string[];
   record_types: string[];
   ttl_seconds: number | null;
 }
@@ -88,11 +102,21 @@ interface GeoData {
   city: string | null;
   asn: number | null;
   org: string | null;
+  geo_basis: "cdn_edge" | "origin" | null;
+  provider: string | null;
+  provider_source: "from CNAME" | "inferred from IP range" | null;
+}
+
+/** The apex/www pair to read: an apex query reads www.<apex> as its second
+ *  variant, a www query reads the bare apex — either way, both hosts. */
+export function selectVariants(host: string): string[] {
+  const stripped = host.replace(/^www\./i, "");
+  return host === stripped ? [host, `www.${host}`] : [host, stripped];
 }
 
 async function dnsComponent(host: string): Promise<ComponentView<DnsData>> {
   try {
-    const recs = await readDnsRecords(host);
+    const [recs, cname_chain] = await Promise.all([readDnsRecords(host), resolveCnameChain(host)]);
     const absenceIsFactual =
       recs.record_types.length > 0 || recs.resolve4_error === null || /ENOTFOUND|NXDOMAIN/i.test(recs.resolve4_error);
     if (recs.record_types.length === 0 && !absenceIsFactual) {
@@ -106,6 +130,8 @@ async function dnsComponent(host: string): Promise<ComponentView<DnsData>> {
         mx: recs.mx.slice(0, 8),
         ns: recs.ns.slice(0, 8),
         txt: recs.txt.slice(0, 8),
+        cname: recs.cname,
+        cname_chain,
         record_types: recs.record_types,
         ttl_seconds: recs.ttl_seconds,
       },
@@ -147,17 +173,14 @@ async function tlsComponent(host: string, timeoutMs: number): Promise<ComponentV
 }
 
 async function geoComponent(host: string): Promise<ComponentView<GeoData>> {
-  let ip: string | null = null;
-  try {
-    const dns = (await import("node:dns")).promises;
-    ip = (await dns.resolve4(host))[0] ?? null;
-  } catch {
+  const ip = await resolveFirstA(host).catch(() => null);
+  if (!ip) {
     return component<GeoData>(null, null, "no A record resolved — nothing to geolocate");
   }
   try {
     const rec = await readGeoRecord(ip);
     return component(
-      { ip: rec.ip, country: rec.country, country_code: rec.country_code, city: rec.city, asn: rec.asn, org: rec.org },
+      { ip: rec.ip, country: rec.country, country_code: rec.country_code, city: rec.city, asn: rec.asn, org: rec.org, geo_basis: null, provider: null, provider_source: null },
       rec.source,
       null,
     );
@@ -166,19 +189,40 @@ async function geoComponent(host: string): Promise<ComponentView<GeoData>> {
   }
 }
 
-export async function buildFingerprint(host: string, opts?: FingerprintOptions) {
-  const started = Date.now();
-  const deadline = started + (opts?.deadlineMs ?? DEADLINE_MS);
-  const cutByDeadline = () => Date.now() >= deadline - 250;
-  const notes: string[] = [];
-  let partial = false;
+/** Attach geo_basis/provider/provider_source to the geo read from this
+ *  variant's own DNS and IP evidence (pure — no extra lookups). */
+function withEdgeClassification(dns: ComponentView<DnsData>, geo: ComponentView<GeoData>): ComponentView<GeoData> {
+  if (!geo.data) return geo;
+  const cls: EdgeClassification = classifyEdge(dns.data?.cname_chain ?? [], geo.data.asn, geo.data.org);
+  return { ...geo, data: { ...geo.data, geo_basis: cls.geo_basis, provider: cls.provider, provider_source: cls.provider_source } };
+}
 
-  const [dns, tls, geo] = await Promise.all([
+export interface VariantResult {
+  hostname: string;
+  dns: ComponentView<DnsData>;
+  tls: ComponentView<TlsData>;
+  geo: ComponentView<GeoData>;
+  available: boolean;
+  verdict: "ok" | "unresolvable" | "upstream_error";
+  label: "confirmed" | "unknown";
+  components_confirmed: number;
+  partial: boolean;
+  elapsed_ms: number;
+  answer: string;
+}
+
+async function readVariant(host: string, deadline: number): Promise<VariantResult> {
+  const started = Date.now();
+  const [dns, tls, geoRaw] = await Promise.all([
     dnsComponent(host),
     tlsComponent(host, deadline - Date.now()),
     geoComponent(host),
   ]);
-  if (cutByDeadline() && [dns, tls, geo].some((c) => c.label === "unknown")) {
+  const geo = withEdgeClassification(dns, geoRaw);
+
+  const notes: string[] = [];
+  let partial = false;
+  if (Date.now() >= deadline - 250 && [dns, tls, geo].some((c) => c.label === "unknown")) {
     partial = true;
     notes.push("component reads stopped at the 8s deadline");
   }
@@ -194,7 +238,8 @@ export async function buildFingerprint(host: string, opts?: FingerprintOptions) 
 
   const parts: string[] = [];
   if (dns.data && dns.data.record_types.length) {
-    parts.push(`resolves with ${dns.data.record_types.join("/")}${dns.data.a.length ? ` (A ${dns.data.a.join(", ")})` : ""}`);
+    const cnamePart = dns.data.cname ? `, CNAME ${dns.data.cname}` : "";
+    parts.push(`resolves with ${dns.data.record_types.join("/")}${dns.data.a.length ? ` (A ${dns.data.a.join(", ")}${cnamePart})` : ""}`);
   } else if (dnsUnresolvable) {
     parts.push("does not resolve");
   }
@@ -202,7 +247,15 @@ export async function buildFingerprint(host: string, opts?: FingerprintOptions) 
     parts.push(`TLS ${tls.data.valid ? "valid" : "INVALID"} via ${tls.data.issuer ?? "unknown issuer"}, ${tls.data.days_remaining ?? "?"} days left`);
   }
   if (geo.data) {
-    parts.push(`hosted in ${geo.data.city ? `${geo.data.city}, ` : ""}${geo.data.country ?? "unknown"}${geo.data.asn ? ` (AS${geo.data.asn} ${geo.data.org ?? ""})` : ""}`);
+    const place = `${geo.data.city ? `${geo.data.city}, ` : ""}${geo.data.country ?? "unknown"}`;
+    const asnPart = geo.data.asn ? ` (AS${geo.data.asn} ${geo.data.org ?? ""})` : "";
+    if (geo.data.geo_basis === "cdn_edge" && geo.data.provider) {
+      parts.push(`served from ${place}${asnPart} — ${geo.data.provider} CDN edge, ${geo.data.provider_source}`);
+    } else if (geo.data.geo_basis === "origin") {
+      parts.push(`served from ${place}${asnPart} — origin server, not a CDN edge`);
+    } else {
+      parts.push(`hosted in ${place}${asnPart}`);
+    }
   }
   const failures = [dns, tls, geo].filter((c) => c.label === "unknown").map((c) => c.error ?? "failed");
   const failurePart = failures.length && verdict !== "unresolvable" ? ` Unknown: ${failures.join("; ")}.` : "";
@@ -213,22 +266,57 @@ export async function buildFingerprint(host: string, opts?: FingerprintOptions) 
       : `${host}: ${parts.join("; ") || "no component data"}.${failurePart}${notePart}`;
 
   return {
-    available: verdict !== "upstream_error",
-    verdict,
-    host,
-    label,
+    hostname: host,
     dns,
     tls,
     geo,
+    available: verdict !== "upstream_error",
+    verdict,
+    label,
     components_confirmed: confirmed,
     partial,
+    elapsed_ms: Date.now() - started,
+    answer: answerText,
+  };
+}
+
+export async function buildFingerprint(host: string, opts?: FingerprintOptions) {
+  const started = Date.now();
+  const deadline = started + (opts?.deadlineMs ?? DEADLINE_MS);
+  const variants = selectVariants(host);
+  const results = await Promise.all(variants.map((v) => readVariant(v, deadline)));
+
+  // Primary = the first variant that actually resolved, so a dead apex with
+  // a live www still answers from the read that worked; otherwise the
+  // queried host (keeping the factual "does not resolve" verdict).
+  const primary =
+    results.find((r) => r.dns.label === "confirmed" && r.dns.data !== null && r.dns.data.record_types.length > 0) ??
+    results[0];
+
+  const reason = results
+    .map((r) => `${r.hostname}: ${r.components_confirmed}/3 confirmed (dns/tls/geo).${r.partial ? " Partial: component reads stopped at the 8s deadline." : ""}`)
+    .join(" | ");
+
+  return {
+    available: primary.verdict !== "upstream_error",
+    verdict: primary.verdict,
+    host,
+    read_host: primary.hostname,
+    variants,
+    results,
+    label: primary.label,
+    dns: primary.dns,
+    tls: primary.tls,
+    geo: primary.geo,
+    components_confirmed: primary.components_confirmed,
+    partial: results.some((r) => r.partial),
     deadline_ms: opts?.deadlineMs ?? DEADLINE_MS,
     elapsed_ms: Date.now() - started,
-    source: "composite: node:dns (dns miner) + node:tls handshake (ssl miner) + ipwho.is→geojs.io→ip-api.com (ipgeo miner), keyless",
+    source: "composite: node:dns (dns miner) + node:tls handshake (ssl miner) + ipwho.is→geojs.io→ip-api.com (ipgeo miner), keyless; apex and www.<domain> read live in parallel",
     retrieved_at: new Date().toISOString(),
-    confidence: verdict === "ok" ? 0.95 : dnsUnresolvable ? 0.85 : 0,
-    reason: `${host}: ${confirmed}/3 component reads confirmed (dns/tls/geo).${failurePart}${notePart}`,
-    answer: answerText,
+    confidence: primary.verdict === "ok" ? 0.95 : primary.verdict === "unresolvable" ? 0.85 : 0,
+    reason,
+    answer: primary.answer,
   };
 }
 
@@ -244,6 +332,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         available: false,
         verdict: "domain_not_identified",
         host: null,
+        read_host: null,
+        variants: [],
+        results: [],
         label: "unknown",
         confidence: 0.01,
         reason: "No hostname in the question — nothing to fingerprint.",
