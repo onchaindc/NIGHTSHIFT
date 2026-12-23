@@ -31,6 +31,8 @@ const state = vi.hoisted(() => ({
   cnameMap: {} as Record<string, string>,
   geoAsn: 64123,
   geoOrg: "Example Org",
+  dohFail: false,
+  dohTxt: {} as Record<string, string[]>,
 }));
 
 /** A resolver failure hitting every queried name, or only non-www names. */
@@ -41,9 +43,19 @@ const resolve4Error = (host: string) =>
   state.dnsFailError === "outage" ? "getaddrinfo EAI_AGAIN example.com" : `getaddrinfo ENOTFOUND ${host}`;
 
 // The composite reads the dns miner through its exported seams — mock those,
-// not node:dns (see file header).
-vi.mock("@/app/api/miner/dns/route", () => ({
-  readDnsRecords: async (domain: string) => {
+// not node:dns (see file header). The real module is spread in so the DoH TXT
+// parser under test stays the production implementation.
+vi.mock("@/app/api/miner/dns/route", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/app/api/miner/dns/route")>();
+  return {
+    ...actual,
+    // TXT over DoH is served from state so tests pin both the full-set read
+    // and the fallback when DoH fails.
+    readTxtOverDoh: async (domain: string) => {
+      if (state.dohFail) throw new Error("HTTP 503");
+      return state.dohTxt[domain] ?? [];
+    },
+    readDnsRecords: async (domain: string) => {
     if (failFor(domain)) {
       return {
         resolve4_error: resolve4Error(domain),
@@ -83,7 +95,8 @@ vi.mock("@/app/api/miner/dns/route", () => ({
     if (failFor(domain)) throw new Error(resolve4Error(domain));
     return "93.184.216.34";
   },
-}));
+  };
+});
 
 // ipgeo's getJson rides node:http (coreRequest) — global fetch never sees
 // it, so the source payloads are served by overriding getJson here.
@@ -172,6 +185,8 @@ beforeEach(() => {
   state.cnameMap = {};
   state.geoAsn = 64123;
   state.geoOrg = "Example Org";
+  state.dohFail = false;
+  state.dohTxt = {};
 });
 
 afterEach(() => {
@@ -339,6 +354,41 @@ describe("infrastructure fingerprint", () => {
     const out2 = await body(res2);
     expect(out2.verdict).toBe("domain_not_identified");
     expect(out2.available).toBe(false);
+  });
+});
+
+describe("fingerprint TXT — the DoH read replaces the truncating system read", () => {
+  it("parses a DoH TXT answer: quoted character-strings join, escapes resolve", async () => {
+    const dnsRoute = await import("@/app/api/miner/dns/route");
+    expect(dnsRoute.parseDohTxtAnswer('"asv=8b19c88adaf9b9d9"')).toBe("asv=8b19c88adaf9b9d9");
+    expect(dnsRoute.parseDohTxtAnswer('"part1 " "part2"')).toBe("part1 part2");
+    expect(dnsRoute.parseDohTxtAnswer('"say \\"hi\\""')).toBe('say "hi"');
+    expect(dnsRoute.parseDohTxtAnswer("")).toBe("");
+  });
+
+  it("a 91-record TXT zone comes back in full — no slice, DoH named as the source", async () => {
+    const big = Array.from({ length: 91 }, (_, i) => `vendor-${i}-verification=token${i}`);
+    state.dohTxt = { "example.com": big, "www.example.com": ["www-verification=token"] };
+    stubGeo();
+    const out = await __fingerprintForTests("example.com");
+    const dns = out.dns as { data: { txt: string[]; txt_source: string; record_types: string[] }; source: string | null };
+    expect(dns.data.txt).toHaveLength(91);
+    expect(dns.data.txt_source).toBe("cloudflare-doh-1.1.1.1");
+    expect(dns.data.record_types).toContain("TXT");
+    expect(String(dns.source)).toContain("1.1.1.1 DoH");
+    const results = out.results as { hostname: string; dns: { data: { txt: string[]; txt_source: string } } }[];
+    expect(results[1].dns.data.txt).toEqual(["www-verification=token"]);
+    expect(results[1].dns.data.txt_source).toBe("cloudflare-doh-1.1.1.1");
+  });
+
+  it("a failing DoH read falls back to the system TXT set, source labeled system-resolvers", async () => {
+    state.dohFail = true;
+    stubGeo();
+    const out = await __fingerprintForTests("example.com");
+    const dns = out.dns as { data: { txt: string[]; txt_source: string }; source: string | null };
+    expect(dns.data.txt).toEqual(["v=spf1 -all"]);
+    expect(dns.data.txt_source).toBe("system-resolvers");
+    expect(String(dns.source)).not.toContain("1.1.1.1 DoH");
   });
 });
 

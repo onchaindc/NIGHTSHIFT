@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractHost, jsonHeaders, param } from "@/lib/minerx";
-import { readDnsRecords, resolveCnameChain, resolveFirstA } from "@/app/api/miner/dns/route";
+import { readDnsRecords, readTxtOverDoh, resolveCnameChain, resolveFirstA } from "@/app/api/miner/dns/route";
 import { readCert, connectErrorClass } from "@/app/api/miner/ssl/route";
 import { readGeoRecord } from "@/app/api/miner/ipgeo/route";
 import { assertPublicTarget } from "@/lib/watch/ssrf";
@@ -12,7 +12,9 @@ import { classifyEdge, type EdgeClassification } from "@/lib/cdn-classify";
  * reads that already exist as miners, run concurrently under one deadline:
  *
  *  - DNS  — readDnsRecords (node:dns, the dns miner's exact resolver work),
- *           with the CNAME chain followed (≤3 hops) as edge evidence;
+ *           with TXT read over Cloudflare 1.1.1.1 DoH when it returns the
+ *           fuller set (system resolvers truncate long TXT sets), and the
+ *           CNAME chain followed (≤3 hops) as edge evidence;
  *  - TLS  — readCert (node:tls, the ssl miner's handshake, SSRF-pinned via
  *           the shared assertPublicTarget discipline, port fixed at 443);
  *  - GEO  — readGeoRecord (ipwho.is → geojs.io → ip-api.com ladder, the
@@ -79,6 +81,9 @@ interface DnsData {
   mx: { priority: number; exchange: string }[];
   ns: string[];
   txt: string[];
+  /** Where the returned TXT set came from: Cloudflare DoH answers with the
+   *  full set — system resolvers drop records from long TXT sets. */
+  txt_source: "cloudflare-doh-1.1.1.1" | "system-resolvers";
   cname: string | null;
   cname_chain: string[];
   record_types: string[];
@@ -116,26 +121,47 @@ export function selectVariants(host: string): string[] {
 
 async function dnsComponent(host: string): Promise<ComponentView<DnsData>> {
   try {
-    const [recs, cname_chain] = await Promise.all([readDnsRecords(host), resolveCnameChain(host)]);
+    // TXT rides Cloudflare DoH when it returns the fuller set: system
+    // recursive resolvers drop records from long TXT sets (the UDP answer
+    // budget ends without a TC flag) — woolworths.com.au read 7-8 records
+    // via node:dns where the zone carries 91. Live 2026-12-23.
+    const [recs, cname_chain, doh] = await Promise.all([
+      readDnsRecords(host),
+      resolveCnameChain(host),
+      readTxtOverDoh(host)
+        .then((txt) => ({ ok: true as const, txt }))
+        .catch(() => ({ ok: false as const, txt: [] as string[] })),
+    ]);
     const absenceIsFactual =
       recs.record_types.length > 0 || recs.resolve4_error === null || /ENOTFOUND|NXDOMAIN/i.test(recs.resolve4_error);
     if (recs.record_types.length === 0 && !absenceIsFactual) {
       // Resolver outage, not a factual absence — unknown, not "does not resolve".
       return component<DnsData>(null, null, `resolver failure: ${recs.resolve4_error}`);
     }
+    // Fuller set wins; on a tie DoH's is preferred (cross-checked against a
+    // second resolver class). A failed DoH read falls back to the system set.
+    const txt = doh.ok && doh.txt.length >= recs.txt.length ? doh.txt : recs.txt;
+    const txtSource: DnsData["txt_source"] = txt === doh.txt && doh.ok ? "cloudflare-doh-1.1.1.1" : "system-resolvers";
+    // DoH can confirm TXT the system resolvers dropped — the type list must
+    // name what the returned set actually carries.
+    const record_types =
+      txt.length && !recs.record_types.includes("TXT") ? [...recs.record_types, "TXT"] : recs.record_types;
     return component(
       {
         a: recs.a,
         aaaa: recs.aaaa,
         mx: recs.mx.slice(0, 8),
         ns: recs.ns.slice(0, 8),
-        txt: recs.txt.slice(0, 8),
+        txt,
+        txt_source: txtSource,
         cname: recs.cname,
         cname_chain,
-        record_types: recs.record_types,
+        record_types,
         ttl_seconds: recs.ttl_seconds,
       },
-      "system recursive resolvers via node:dns (read live)",
+      txtSource === "cloudflare-doh-1.1.1.1"
+        ? "system recursive resolvers via node:dns; TXT over Cloudflare 1.1.1.1 DoH (system resolvers truncate long TXT sets) (read live)"
+        : "system recursive resolvers via node:dns (read live)",
       null,
     );
   } catch (err) {
