@@ -200,6 +200,36 @@ function explicitPair(text: string): [string, string] | null {
   return a === b ? null : [a, b];
 }
 
+/** Native-asset tickers have no searchable ERC-20 (and free-text pair search
+ *  drowns them: "AVAX/USDC" returns a Solana memecoin named AVAX). Their
+ *  wrapped form is the tradable representation, so when a pair question names
+ *  one on a known chain, DexScreener's token-pools endpoint is searched by
+ *  that address instead. `chainId` is DexScreener's own chain id. */
+const WRAPPED_NATIVE: Record<string, Record<string, { symbol: string; address: string; chainId: string }>> = {
+  avalanche: { AVAX: { symbol: "WAVAX", address: "0xB31f66AA3C1e785363F0875A1B74E27b85FD12c7", chainId: "avax" } },
+  ethereum: { ETH: { symbol: "WETH", address: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", chainId: "ethereum" } },
+  base: { ETH: { symbol: "WETH", address: "0x4200000000000000000000000000000000000006", chainId: "base" } },
+  arbitrum: { ETH: { symbol: "WETH", address: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", chainId: "arbitrum" } },
+  optimism: { ETH: { symbol: "WETH", address: "0x4200000000000000000000000000000000000006", chainId: "optimism" } },
+  polygon: {
+    POL: { symbol: "WPOL", address: "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", chainId: "polygon_pos" },
+    MATIC: { symbol: "WPOL", address: "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270", chainId: "polygon_pos" },
+  },
+  bsc: { BNB: { symbol: "WBNB", address: "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", chainId: "bsc" } },
+  solana: { SOL: { symbol: "WSOL", address: "So11111111111111111111111111111111111111112", chainId: "solana" } },
+};
+
+/** The pool carries the wrapped native token — by address (strongest) or by
+ *  either spelling of its symbol (AVAX/WAVAX). */
+function carriesWrappedNative(p: DexPair, alias: { symbol: string; address: string }): boolean {
+  const sym = (s?: string) => (s ?? "").toUpperCase();
+  return [p.baseToken, p.quoteToken].some((t) =>
+    (t?.address ?? "").toLowerCase() === alias.address.toLowerCase() ||
+    sym(t?.symbol) === alias.symbol.toUpperCase() ||
+    sym(t?.symbol) === alias.symbol.toUpperCase().replace(/^W/, ""),
+  );
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -258,6 +288,33 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         pool = (dexScoped.length ? dexScoped : scoped)
           .filter((p) => hasTok(p, pair[0]) && hasTok(p, pair[1]))
           .sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0] ?? null;
+        if (!pool && chainHint) {
+          // Native-asset pair (AVAX/USDC, ETH/USDC…): the free-text search
+          // names no tradable token for the native side — search the wrapped
+          // form's pools on the named chain instead.
+          const wrapped0 = chainHint ? WRAPPED_NATIVE[chainHint]?.[pair[0]] : undefined;
+          const wrapped1 = chainHint ? WRAPPED_NATIVE[chainHint]?.[pair[1]] : undefined;
+          const alias = wrapped0 ?? wrapped1;
+          if (alias) {
+            const nativeTicker = wrapped0 ? pair[0] : pair[1];
+            const otherTicker = wrapped0 ? pair[1] : pair[0];
+            try {
+              const tokenPools = await getJson<DexPair[]>(
+                `https://api.dexscreener.com/tokens/v1/${alias.chainId}/${alias.address}`,
+                15_000,
+              );
+              const cands = (Array.isArray(tokenPools) ? tokenPools : [])
+                .filter((p) => typeof p.liquidity?.usd === "number" && (p.liquidity?.usd ?? 0) > 0)
+                .filter((p) => chainOf(p) === alias.chainId)
+                .filter((p) => carriesWrappedNative(p, alias) && hasTok(p, otherTicker));
+              const dexMatched = dexHint ? cands.filter((p) => matchesDex(p, dexHint)) : cands;
+              pool = (dexMatched.length ? dexMatched : cands).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0] ?? null;
+              if (pool) chainNote = ` (the native ${nativeTicker} side searched as ${alias.symbol})`;
+            } catch {
+              // token-pools read failed — the refusal below stands
+            }
+          }
+        }
         if (!pool) {
           return NextResponse.json(
             answer({
