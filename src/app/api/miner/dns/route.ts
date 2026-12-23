@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { extractHost, jsonHeaders, param } from "@/lib/minerx";
+import { cached, extractHost, getJson, jsonHeaders, param } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -144,6 +144,43 @@ export async function resolveFirstA(domain: string): Promise<string | null> {
   const dns = (await import("node:dns")).promises;
   const a = await dns.resolve4(domain);
   return a[0] ?? null;
+}
+
+export interface DohJsonResponse {
+  Status?: number;
+  Answer?: { type?: number; data?: string }[];
+}
+
+/** One DoH TXT Answer entry — '"tok"' or '"tok1" "tok2"' (the record's
+ *  character-strings, each quoted) — joined into the record's text, quotes
+ *  and escapes resolved. */
+export function parseDohTxtAnswer(data: string): string {
+  const chunks = data.match(/"(?:[^"\\]|\\.)*"/g) ?? [];
+  return chunks
+    .map((c) => c.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\"))
+    .join("");
+}
+
+/** Composite-miner seam (infrastructure fingerprint): TXT over Cloudflare's
+ *  1.1.1.1 DoH JSON API (keyless, same read the Footing miner performs).
+ *  System recursive resolvers silently drop records from long TXT sets — the
+ *  UDP answer budget ends without a TC flag, so c-ares never falls back to
+ *  TCP and woolworths.com.au read 7-8 records via node:dns where the zone
+ *  carries 91. DoH answers over HTTPS with the full set. Throws on transport
+ *  failure so the caller can fall back to the system set. */
+export async function readTxtOverDoh(domain: string): Promise<string[]> {
+  return cached(`doh-txt:${domain.toLowerCase()}`, 10 * 60_000, async () => {
+    const body = await getJson<DohJsonResponse>(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=TXT`,
+      4_000,
+      { Accept: "application/dns-json" },
+    );
+    if (body.Status !== 0) return [];
+    return (body.Answer ?? [])
+      .filter((a) => a.type === 16 && typeof a.data === "string")
+      .map((a) => parseDohTxtAnswer(a.data as string))
+      .filter((t) => t.length > 0);
+  });
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
