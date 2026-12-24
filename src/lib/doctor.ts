@@ -254,7 +254,7 @@ const PROBES: Record<string, Probe> = {
       "Grammar check — 'The team are playing good today.'",
     ],
     unknown: "Check this sentence for grammar mistakes: The sky is blue.",
-    unknownOk: ["*"],
+    unknownOk: ["*", "ok"], // generative domain — a valid sentence is honestly "ok"
   },
   "nightshift-academic": {
     sample: "Find recent peer-reviewed papers on transformers for protein folding.",
@@ -267,7 +267,7 @@ const PROBES: Record<string, Probe> = {
       "List papers on transformers for protein structure prediction.",
     ],
     unknown: "Find peer-reviewed papers on the topic zzqxvnotarealfield.",
-    unknownOk: ["*", "no_results"],
+    unknownOk: ["*", "no_results", "ok"], // generative domain — zero hits is honestly "ok"
   },
   "nightshift-tvl": {
     sample: "What is the total value locked in Uniswap?",
@@ -319,7 +319,7 @@ const PROBES: Record<string, Probe> = {
       "Give the CRISPR Cas9 landmark study and cite it.",
     ],
     unknown: "Research the topic zzqxvnotarealconcept and cite sources.",
-    unknownOk: ["*"],
+    unknownOk: ["*", "ok"], // generative domain — honest empty synthesis is "ok"
   },
   "nightshift-netmonitor": {
     sample: "Check the uptime of example.com.",
@@ -532,14 +532,14 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
   // 5 — latency + CORS
   {
     const acao = sampleHeaders["access-control-allow-origin"] ?? null;
-    const latencyStatus: DoctorCheck["status"] = sampleBody === null ? "skip" : sampleMs < 8_000 ? "pass" : sampleMs < 15_000 ? "warn" : "fail";
+    const latencyStatus: DoctorCheck["status"] = sampleBody === null ? "skip" : sampleMs < 8_000 ? "pass" : sampleMs < 25_000 ? "warn" : "fail";
     const overall: DoctorCheck["status"] = latencyStatus === "fail" ? "fail" : latencyStatus === "warn" || acao === null ? "warn" : latencyStatus === "skip" ? "skip" : "pass";
     checks.push({
       id: "latency_cors",
       label: "Latency + CORS",
       status: overall,
       ms: sampleMs,
-      detail: `Sample read ${sampleMs}ms (budget: <8s pass, <15s warn). CORS: ${acao ? `Access-Control-Allow-Origin: ${acao}` : "no Access-Control-Allow-Origin on GET — browsers cannot read it cross-origin"}.`,
+      detail: `Sample read ${sampleMs}ms (budget: <8s pass, <25s warn). CORS: ${acao ? `Access-Control-Allow-Origin: ${acao}` : "no Access-Control-Allow-Origin on GET — browsers cannot read it cross-origin"}.`,
     });
   }
 
