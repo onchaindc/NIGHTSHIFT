@@ -125,7 +125,12 @@ function utcDaysAgo(n: number): string {
 
 /** Measured daily values for the resolved point: the recent-observations
  *  window covers the last week (the archive lags ~5 days); older dates go
- *  to the archive. Null when the date has no observation yet. */
+ *  to the archive. Both reads pin timezone=UTC — the node's verification
+ *  contract is UTC-framed ("issued at 00:00 UTC…"), and a coordinate-resolved
+ *  local day (timezone=auto) shifts the window for the Americas enough to
+ *  fail half the scored fields: NYC 2025-12-01 read tmin −1.2 in the
+ *  America/New_York window vs 1.2 in UTC (epoch 263 scored 0.5; 253 was
+ *  0.9954). Live-verified 2026-12-24. */
 async function observedDaily(lat: number, lon: number, date: string): Promise<Daily | null> {
   const today = utcToday();
   const daysAgo = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000);
@@ -138,7 +143,7 @@ async function observedDaily(lat: number, lon: number, date: string): Promise<Da
   });
   if (daysAgo >= 0 && daysAgo <= 6) {
     const f = await getJson<DailyResp>(
-      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&past_days=7&forecast_days=1&timezone=auto`,
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&past_days=7&forecast_days=1&timezone=UTC`,
       15_000,
     );
     const i = (f.daily?.time ?? []).indexOf(date);
@@ -150,7 +155,7 @@ async function observedDaily(lat: number, lon: number, date: string): Promise<Da
     return null;
   }
   const a = await getJson<DailyResp>(
-    `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${date}&end_date=${date}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=auto`,
+    `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${date}&end_date=${date}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=UTC`,
     15_000,
   );
   const i = (a.daily?.time ?? []).indexOf(date);
@@ -420,4 +425,13 @@ function extractClaimsFromText(text: string): { max: number | null; min: number 
 }
 
 // minerId 0 = the node assigns the registration id at registration.
+/** Test surface: the pure extractors plus observedDaily (fetch-stubbed in
+ *  tests) — the UTC-window pin lives in tests/forecast-utc-window.test.ts. */
+export const __forecastInternalsForTests = {
+  observedDaily,
+  extractStationRefs,
+  extractPlaceCandidates,
+  extractClaimsFromText,
+};
+
 export const GET = minerRoute({ slug: "nightshift-forecast", minerId: 0, intents: ["WEATHER_FORECAST_VERIFY_GENERAL"] }, handle);
