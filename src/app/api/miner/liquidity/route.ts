@@ -70,6 +70,14 @@ interface LiquidityAnswer {
   pair_label: string | null;
   price_usd: number | null;
   volume_24h_usd: number | null;
+  /** Venue order-book reads (Bitstamp path): the band the question stated,
+   *  the side it asked about, the threshold and its verdict. */
+  band_pct?: number | null;
+  depth_side?: string | null;
+  threshold_usd?: number | null;
+  meets_threshold?: boolean | null;
+  quote_currency?: string | null;
+  fx_rate?: number | null;
   source: string;
   retrieved_at: string;
   answer: string | null;
@@ -277,6 +285,82 @@ function geckoPoolAsDexPair(hit: { name: string; address: string; reserve: numbe
   };
 }
 
+// ── Venue order books: Bitstamp ──────────────────────────────────────────────
+// A venue pair has no on-chain pool — the order book is the liquidity. The
+// node's scored questions state a side ("asks"), a band ("within 1% of the
+// mid price") and a threshold ("at least 233,200 USD"); depth is summed ONLY
+// inside the stated band, per side, and converted from the quote currency to
+// USD. Keyless public API; a dated question is answered from the live book
+// with the read timestamp stated, never from a reconstructed history.
+
+export interface BitstampBook { bids?: [string, string][]; asks?: [string, string][]; }
+
+/** Notional of the levels inside the band around mid, per side: bids count at
+ *  or above mid*(1-band), asks at or below mid*(1+band); levels outside the
+ *  band are excluded no matter how deep the book is beyond it. */
+export function bandDepthUsd(
+  levels: [number, number][] | undefined,
+  mid: number,
+  bandPct: number,
+  side: "bids" | "asks",
+): { depth: number; levels: number } {
+  let depth = 0;
+  let count = 0;
+  for (const [price, size] of levels ?? []) {
+    if (!Number.isFinite(price) || !Number.isFinite(size) || price <= 0 || size <= 0) continue;
+    const inBand = side === "bids"
+      ? price >= mid * (1 - bandPct) && price <= mid
+      : price <= mid * (1 + bandPct) && price >= mid;
+    if (!inBand) continue;
+    depth += price * size;
+    count += 1;
+  }
+  return { depth, levels: count };
+}
+
+/** The venue ask from the verbatim question: pair, side, band, threshold.
+ *  "On Bitstamp VIRTUAL/USD on 2026-12-21, is there at least 233,200 USD of
+ *  bids within 5% of the mid price?" → VIRTUAL/USD, bids, 0.05, 233200 USD. */
+export function parseVenueAsk(
+  text: string,
+): { base: string; quote: string; side: "bids" | "asks" | "both"; bandPct: number | null; threshold: number | null; thresholdCurrency: string | null } | null {
+  const pair = /\b([A-Z0-9]{2,10})\s*\/\s*([A-Z]{3,4})\b/.exec(text);
+  if (!pair) return null;
+  const sideM = /\b(asks?|bids?)\b/i.exec(text);
+  const side = sideM ? (/^bid/i.test(sideM[1]) ? "bids" : "asks") : "both";
+  const bandM = /within\s+(\d+(?:\.\d+)?)\s*%/i.exec(text);
+  const bandPct = bandM ? Number(bandM[1]) / 100 : null;
+  const thrM = /at\s+least\s+([\d.,]+)\s*(usd|us\s*dollars|dollars|eur|gbp|usdc)?/i.exec(text);
+  const threshold = thrM ? Number(thrM[1].replace(/,/g, "")) : null;
+  let thresholdCurrency: string | null = null;
+  if (thrM) thresholdCurrency = thrM[2] ? (/dollars/i.test(thrM[2]) ? "USD" : thrM[2].toUpperCase()) : "USD";
+  return { base: pair[1], quote: pair[2], side, bandPct, threshold, thresholdCurrency };
+}
+
+/** Bitstamp symbol for a venue pair — both concatenation orders are tried. */
+export function venuePairSymbol(base: string, quote: string): string[] {
+  const b = base.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const q = quote.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return [...new Set([`${b}${q}`, `${q}${b}`])];
+}
+
+/** Quote-currency → USD factor (Frankfurter ECB reference, keyless); USD and
+ *  USDC are 1:1 and never fetched. Reads through global fetch like the other
+ *  keyed route reads (NVD, Circl) so hermetic tests can stub it. */
+export async function usdFactor(quote: string): Promise<number | null> {
+  const q = quote.toUpperCase();
+  if (q === "USD" || q === "USDC") return 1;
+  try {
+    const res = await fetch(`https://api.frankfurter.dev/v1/latest?base=${q}&symbols=USD`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { rates?: Record<string, number> };
+    const rate = body.rates?.USD;
+    return typeof rate === "number" && rate > 0 ? rate : null;
+  } catch {
+    return null;
+  }
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -288,6 +372,78 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const dexHint = detectDex(`${statedPool ?? ""} ${query ?? ""}`);
   const wantsReserve = /reserve_in_usd|reserve/i.test(`${statedPool ?? ""} ${query ?? ""}`);
   const poolRef = statedPool || query?.trim() || "";
+
+  // Venue order books first: a CEX pair has no on-chain pool, and the DEX
+  // label search would otherwise answer a venue question from a wrong-chain
+  // sibling pool (the 05:54Z Bitstamp VIRTUAL/USD ask read pool_not_identified
+  // after a DexScreener miss).
+  if (/bitstamp/i.test(`${statedChain} ${query ?? ""}`)) {
+    const ask = parseVenueAsk(`${statedPool ?? ""} ${query ?? ""}`);
+    if (!ask) {
+      return NextResponse.json(
+        answer({ verdict: "pool_not_identified", confidence: 0.05, reason: "Bitstamp is named but the request carries no BASE/QUOTE pair — a venue pair is never answered from a DEX pool." }),
+        { headers: jsonHeaders(60, 600) },
+      );
+    }
+    const bandPct = ask.bandPct ?? 1;
+    const sideText = ask.side === "both" ? "bids and asks" : ask.side;
+    for (const sym of venuePairSymbol(ask.base, ask.quote)) {
+      const book = await getJson<BitstampBook>(`https://www.bitstamp.net/api/v2/order_book/${sym}/`, 15_000).catch(() => null);
+      const bids = (book?.bids ?? []).map(([p, s]) => [Number(p), Number(s)] as [number, number]).filter(([p, s]) => Number.isFinite(p) && Number.isFinite(s) && p > 0 && s > 0);
+      const asks = (book?.asks ?? []).map(([p, s]) => [Number(p), Number(s)] as [number, number]).filter(([p, s]) => Number.isFinite(p) && Number.isFinite(s) && p > 0 && s > 0);
+      if (!bids.length || !asks.length) continue;
+      const mid = (bids[0][0] + asks[0][0]) / 2;
+      const bidDepth = bandDepthUsd(bids, mid, bandPct, "bids");
+      const askDepth = bandDepthUsd(asks, mid, bandPct, "asks");
+      const rawDepth = ask.side === "bids" ? bidDepth.depth : ask.side === "asks" ? askDepth.depth : bidDepth.depth + askDepth.depth;
+      const fx = await usdFactor(ask.quote);
+      if (fx === null) {
+        return NextResponse.json(
+          answer({ verdict: "upstream_error", confidence: 0, reason: `The ${ask.quote}→USD rate (Frankfurter) could not be read — the in-band depth is ${rawDepth} ${ask.quote}, but the USD figure is not guessed.` }),
+          { headers: jsonHeaders(60, 600) },
+        );
+      }
+      const depthUsd = rawDepth * fx;
+      const thrFactor = ask.threshold !== null && ask.thresholdCurrency !== "USD" ? await usdFactor(ask.thresholdCurrency ?? ask.quote) : 1;
+      const thresholdUsd = ask.threshold === null || thrFactor === null ? null : ask.threshold * thrFactor;
+      const meets = thresholdUsd !== null ? depthUsd >= thresholdUsd : null;
+      const bandText = ask.bandPct === null ? "the full book" : `${(bandPct * 100).toFixed(2).replace(/\.00$/, "")}% of mid`;
+      const fxPart = fx === 1 ? "" : ` (rate ${fx} ${ask.quote.toUpperCase()}/USD, Frankfurter ECB reference)`;
+      const thresholdPart = ask.threshold === null ? "" : meets === null
+        ? ` The stated threshold (${ask.threshold} ${ask.thresholdCurrency ?? "USD"}) could not be compared — the rate read failed.`
+        : ` That ${meets ? "meets" : "does NOT meet"} the stated threshold of ${ask.threshold} ${ask.thresholdCurrency ?? "USD"}.`;
+      const rounded = Math.round(depthUsd * 100) / 100;
+      return NextResponse.json(
+        answer({
+          available: true,
+          verdict: "ok",
+          confidence: meets === null ? 0.9 : 0.95,
+          liquidity_usd: rounded,
+          reserve_usd: rounded,
+          liquidity: rounded,
+          pool_address: null,
+          chain: "bitstamp",
+          dex: "bitstamp",
+          pair_label: `${ask.base}/${ask.quote}`,
+          price_usd: Math.round(mid * 100) / 100,
+          volume_24h_usd: null,
+          band_pct: ask.bandPct === null ? null : bandPct,
+          depth_side: ask.side,
+          threshold_usd: thresholdUsd === null ? null : Math.round(thresholdUsd * 100) / 100,
+          meets_threshold: meets,
+          quote_currency: ask.quote.toUpperCase(),
+          fx_rate: fx,
+          source: "Bitstamp public API v2 order book (www.bitstamp.net/api/v2/order_book, keyless) — per-side depth summed only inside the stated band; quote currency converted to USD (Frankfurter)",
+          reason: `Bitstamp ${ask.base}/${ask.quote}: ${sideText} inside ${bandText} hold $${rounded.toLocaleString("en-US")}${fxPart}.${thresholdPart} Bitstamp books are live-only; this is the current book at the read timestamp, not a reconstruction of the dated book.`,
+        }),
+        { headers: jsonHeaders(30, 600) },
+      );
+    }
+    return NextResponse.json(
+      answer({ verdict: "pool_not_identified", confidence: 0.05, reason: `Bitstamp returned no order book for ${ask.base}/${ask.quote} (both symbol forms tried) — a venue pair is never answered from a DEX pool.` }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
 
   if (!poolRef) {
     return NextResponse.json(
