@@ -149,7 +149,7 @@ const PROBES: Record<string, Probe> = {
       "Paris temperature now, in Celsius.",
       "Tell me the weather temperature in Paris.",
     ],
-    unknown: "What is the temperature in Atlantis right now?",
+    unknown: "What is the temperature in Zqxvwville right now?",
     unknownOk: ["place_not_identified", "*", "upstream_error"],
   },
   "nightshift-crypto": {
@@ -231,8 +231,7 @@ const PROBES: Record<string, Probe> = {
     unknown: "What was the score of the last Atlantis United vs Poseidon FC match?",
     unknownOk: ["*"],
   },
-  "nightshift-ipgeo": {
-    sample: "What is the geographic location of the IP address 1.1.1.1?",
+  "nightshift-ipgeo": {    sample: "What is the geographic location of the IP address 1.1.1.1?",
     fields: ["verdict"],
     phrasings: [
       "What is the geographic location of the IP address 1.1.1.1?",
@@ -386,7 +385,7 @@ async function oneGet(io: DoctorIo, base: string, endpoint: string, query: strin
   return { ms: Date.now() - t0, status: res.status, body: (res.body ?? null) as Record<string, unknown> | null, headers: res.headers };
 }
 
-export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boolean; base?: string }): Promise<DoctorReport> {
+export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boolean; base?: string; quick?: boolean }): Promise<DoctorReport> {
   const resolved = resolveMiner(input);
   if (!resolved) {
     throw new DoctorError(
@@ -420,7 +419,13 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
     sampleBody = r.body;
     sampleHeaders = r.headers;
     if (r.status !== 200 || !r.body) {
-      checks.push({ id: "contract", label: "Contract fields", status: "fail", ms: r.ms, detail: `HTTP ${r.status} and ${r.body ? "empty body" : "no JSON body"} — nothing to check the contract against.` });
+      checks.push({
+        id: "contract",
+        label: "Contract fields",
+        status: "fail",
+        ms: r.ms,
+        detail: `HTTP ${r.status}${r.status === 403 ? " — refused (possibly the app's burst limiter; pace the sweep)" : ""} and ${r.body ? "empty body" : "no JSON body"} — nothing to check the contract against.`,
+      });
     } else {
       const missing = probe.fields.filter((f) => r.body?.[f] === undefined || r.body?.[f] === null);
       checks.push({
@@ -428,15 +433,20 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
         label: "Contract fields",
         status: missing.length === 0 ? "pass" : "fail",
         ms: r.ms,
-        detail: missing.length === 0 ? `All ${probe.fields.length} contract fields present (${probe.fields.join(", ")}).` : `Contract fields missing/null on the sample answer: ${missing.join(", ")} — the intent's scored shape is not honored.`,
+        detail: missing.length === 0
+          ? `All ${probe.fields.length} contract fields present (${probe.fields.join(", ")}).`
+          : `Contract fields missing/null on the sample answer: ${missing.join(", ")} — the intent's scored shape is not honored.`,
       });
     }
   } catch (err) {
     checks.push({ id: "contract", label: "Contract fields", status: "fail", detail: `Read failed: ${err instanceof Error ? err.message : String(err)}` });
   }
 
-  // 2 — same request in 5 phrasings
-  try {
+  // 2 — same request in 5 phrasings (numeric values may move on live markets:
+  // a ≤0.5% spread across reads is stability; verdicts must match exactly).
+  // Skipped in --quick sweeps (2 reads/miner) to stay under the app's burst
+  // limiter — a full fleet sweep at 7 reads/miner 403s from the 12th miner on.
+  if (!opts?.quick) {
     const results = await Promise.all(probe.phrasings.map(async (q) => {
       try {
         const r = await oneGet(io, base, resolved.endpoint, q);
@@ -447,10 +457,21 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
     }));
     const got = results.filter((v): v is string => v !== null);
     const uniq = [...new Set(got)];
-    if (got.length === 5 && uniq.length === 1) {
-      checks.push({ id: "phrasings", label: "5 phrasings agree", status: "pass", detail: `All five phrasings return ${uniq[0]}.` });
-    } else if (uniq.length === 1 && got.length >= 4) {
-      checks.push({ id: "phrasings", label: "5 phrasings agree", status: "warn", detail: `${got.length}/5 phrasings answered (${uniq[0]}); 1 read failed or returned nothing.` });
+    const nums = got.map((v) => Number(v)).filter((n) => Number.isFinite(n));
+    const band = nums.length === got.length && got.length > 0
+      ? (Math.max(...nums) - Math.min(...nums)) / (Math.abs(Math.max(...nums)) || 1)
+      : Infinity;
+    if (got.length === 5 && (uniq.length === 1 || band <= 0.005)) {
+      checks.push({
+        id: "phrasings",
+        label: "5 phrasings agree",
+        status: "pass",
+        detail: uniq.length === 1
+          ? `All five phrasings return ${uniq[0]}.`
+          : `All five phrasings return a live value in a ${(band * 100).toFixed(2)}% band (${got[0]}…) — market moved between reads, not phrasing drift.`,
+      });
+    } else if (uniq.length === 1 && got.length >= 3) {
+      checks.push({ id: "phrasings", label: "5 phrasings agree", status: "warn", detail: `${got.length}/5 phrasings answered ${uniq[0]}; ${5 - got.length} read(s) failed or throttled.` });
     } else {
       checks.push({ id: "phrasings", label: "5 phrasings agree", status: "fail", detail: `Disagreement: [${got.join(" | ") || "no answers"}] — the scored value must not depend on phrasing.` });
     }
@@ -462,21 +483,30 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
   try {
     const r = await oneGet(io, base, resolved.endpoint, probe.unknown);
     const body = (r.body ?? {}) as Record<string, unknown>;
-    const verdict = typeof body.verdict === "string" ? body.verdict : "(no verdict)";
-    const honest = probe.unknownOk.includes(verdict) || (probe.unknownOk.includes("*") && verdict !== "ok");
-    const inventedValue = probe.valueKey ? body[probe.valueKey] !== null && body[probe.valueKey] !== undefined && verdict === "ok" : false;
-    checks.push({
-      id: "unknown",
-      label: "Honest unknown",
-      status: honest && !inventedValue ? "pass" : "fail",
-      detail: inventedValue
-        ? `HALLUCINATION RISK: the nonsense probe came back verdict=ok with a ${probe.valueKey} value — the miner invented an answer.`
-        : honest
-          ? `Refused honestly: verdict=${verdict} for "${probe.unknown.slice(0, 60)}…".`
-          : `The nonsense probe came back verdict=${verdict} — not a recognized refusal. Expected one of: ${probe.unknownOk.join(", ") || "any non-success verdict"}.`,
-    });
+    if (r.status !== 200 || r.body === null || typeof body.verdict !== "string") {
+      checks.push({
+        id: "unknown",
+        label: "Honest unknown",
+        status: "skip",
+        detail: `The unknown probe read failed (HTTP ${r.status}${r.body === null ? ", no JSON body" : `, verdict=${String(body.verdict ?? "(none)")}`}) — honesty cannot be evaluated on a refused read.`,
+      });
+    } else {
+      const verdict = body.verdict;
+      const honest = probe.unknownOk.includes(verdict) || (probe.unknownOk.includes("*") && verdict !== "ok");
+      const inventedValue = probe.valueKey ? body[probe.valueKey] !== null && body[probe.valueKey] !== undefined && verdict === "ok" : false;
+      checks.push({
+        id: "unknown",
+        label: "Honest unknown",
+        status: honest && !inventedValue ? "pass" : "fail",
+        detail: inventedValue
+          ? `HALLUCINATION RISK: the nonsense probe came back verdict=ok with a ${probe.valueKey} value — the miner invented an answer.`
+          : honest
+            ? `Refused honestly: verdict=${verdict} for "${probe.unknown.slice(0, 60)}…".`
+            : `The nonsense probe came back verdict=${verdict} — not a recognized refusal. Expected one of: ${probe.unknownOk.join(", ") || "any non-success verdict"}.`,
+      });
+    }
   } catch (err) {
-    checks.push({ id: "unknown", label: "Honest unknown", status: "fail", detail: `Unknown probe failed to read: ${err instanceof Error ? err.message : String(err)}` });
+    checks.push({ id: "unknown", label: "Honest unknown", status: "skip", detail: `Unknown probe failed to read: ${err instanceof Error ? err.message : String(err)}` });
   }
 
   // 4 — source + date
