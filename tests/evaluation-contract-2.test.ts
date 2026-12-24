@@ -161,7 +161,7 @@ describe("forecast — the node's epoch-256 questions against the scorer contrac
     // the named station is the only thing geocoded once a station id is present
     state.geocode["seattle-tacoma international airport"] = [{ name: "Seattle-Tacoma International Airport", admin1: "Washington", country: "United States", latitude: 47.44899, longitude: -122.30929 }];
     state.geocode["seattle"] = [{ name: "Seattle", admin1: "Washington", country: "United States", latitude: 47.6062, longitude: -122.3321 }];
-    state.openMeteo["https://archive-api.open-meteo.com/v1/archive?latitude=47.44899&longitude=-122.30929&start_date=2026-10-28&end_date=2026-10-28&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=auto"] = {
+    state.openMeteo["https://archive-api.open-meteo.com/v1/archive?latitude=47.44899&longitude=-122.30929&start_date=2026-10-28&end_date=2026-10-28&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=UTC"] = {
       daily: {
         time: ["2026-10-28"],
         temperature_2m_max: [12.4],
@@ -209,7 +209,7 @@ describe("forecast — the node's epoch-256 questions against the scorer contrac
     const q = "Parametric weather cover for a farm near Nashville references the forecast issued at 00:00 UTC on 1 October 2026: a rainfall of 5.0 mm on 2 October 2026. Did that forecast verify? Our contract allows 25% of the forecast or 1 mm, whichever is larger.";
     state.geocode["a farm"] = [];
     state.geocode["nashville"] = [{ name: "Nashville", admin1: "Tennessee", country: "United States", latitude: 36.1627, longitude: -86.7816 }];
-    state.openMeteo["https://archive-api.open-meteo.com/v1/archive?latitude=36.1627&longitude=-86.7816&start_date=2026-10-02&end_date=2026-10-02&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=auto"] = {
+    state.openMeteo["https://archive-api.open-meteo.com/v1/archive?latitude=36.1627&longitude=-86.7816&start_date=2026-10-02&end_date=2026-10-02&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=UTC"] = {
       daily: {
         time: ["2026-10-02"],
         temperature_2m_max: [23.1],
@@ -229,7 +229,7 @@ describe("forecast — the node's epoch-256 questions against the scorer contrac
   it("replays the London busted-check claim: ISO date still works, prose claim parsed", async () => {
     const q = "Score busted-check claim: London on 2026-12-18 supposedly hit 19.2°C with 21.0 mm rain. Verify?";
     state.geocode["london"] = [{ name: "London", admin1: "England", country: "United Kingdom", latitude: 51.5074, longitude: -0.1278 }];
-    state.openMeteo["https://api.open-meteo.com/v1/forecast?latitude=51.5074&longitude=-0.1278&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&past_days=7&forecast_days=1&timezone=auto"] = {
+    state.openMeteo["https://api.open-meteo.com/v1/forecast?latitude=51.5074&longitude=-0.1278&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&past_days=7&forecast_days=1&timezone=UTC"] = {
       daily: {
         time: ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-23"],
         temperature_2m_max: [9.1, 8.4, 7.9, 10.2, 11.0, 9.8, 10.4, 8.2],
