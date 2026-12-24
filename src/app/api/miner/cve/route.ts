@@ -56,6 +56,41 @@ interface NvdResponse {
   }>;
 }
 
+/** Pick NVD's best CVSS metric (Primary first, then the first listed) and
+ *  name it precisely, plus every other v3.1 metric NVD carries — the CNA and
+ *  the NVD analyst can disagree (CVE-2026-4800: CNA/CISA-ADP secondary 8.1 on
+ *  an AC:H vector, NVD primary 9.8 on AC:L) and both readings must stay
+ *  visible without the scored value being touched. */
+export function pickNvdMetrics(metrics: { cvssMetricV31?: NvdCvssMetric[]; cvssMetricV30?: NvdCvssMetric[]; cvssMetricV2?: NvdCvssMetric[] }): {
+  v31: NvdCvssMetric | null;
+  v30: NvdCvssMetric | null;
+  v2: NvdCvssMetric | null;
+  best: NvdCvssMetric | null;
+  labelSource: string;
+  alternativeMetrics: { score: number; type: string; source: string; vector_string: string }[];
+} {
+  const v31 = (metrics.cvssMetricV31 ?? []).find((m) => m.type === "Primary") ?? metrics.cvssMetricV31?.[0] ?? null;
+  const v30 = (metrics.cvssMetricV30 ?? []).find((m) => m.type === "Primary") ?? metrics.cvssMetricV30?.[0] ?? null;
+  const v2 = (metrics.cvssMetricV2 ?? []).find((m) => m.type === "Primary") ?? metrics.cvssMetricV2?.[0] ?? null;
+  const best = v31 ?? v30 ?? v2;
+  const labelSource = v31
+    ? `CVSS v3.1 ${v31.type ?? "metric"} from ${v31.source ?? "NVD"}`
+    : v30
+      ? `CVSS v3.0 ${v30.type ?? "metric"} from ${v30.source ?? "NVD"}`
+      : v2
+        ? `CVSS v2 ${v2.type ?? "metric"} from ${v2.source ?? "NVD"}`
+        : "NVD";
+  const alternativeMetrics = (metrics.cvssMetricV31 ?? [])
+    .filter((m) => m !== v31 && typeof m.cvssData?.baseScore === "number")
+    .map((m) => ({
+      score: m.cvssData?.baseScore as number,
+      type: m.type ?? "Secondary",
+      source: m.source ?? "NVD",
+      vector_string: m.cvssData?.vectorString ?? "",
+    }));
+  return { v31, v30, v2, best, labelSource, alternativeMetrics };
+}
+
 /** "cpe:2.3:part:vendor:product:version:…" → "vendor product", deduped.
  *  The spot-check questions ask "Also supply the affected products" — the
  *  applicability data arrives in the same NVD record, so it is parsed here
@@ -106,6 +141,9 @@ export interface CveMinerAnswer {
   severity: string | null;
   vector_string: string | null;
   metric_source: string | null;
+  /** Every other CVSS v3.1 metric NVD carries when they disagree with the
+   *  returned one (CNA/CISA-ADP vs the NVD analyst). */
+  alternative_metrics?: { score: number; type: string; source: string; vector_string: string }[];
   score_v2: number | null;
   published: string | null;
   last_modified: string | null;
@@ -551,7 +589,7 @@ export async function buildPackageScan(pkg: PkgRequest, opts?: PackageScanOption
       cvss_score: topScore,
       severity: topLabel,
       vector_string: top?.vector_string ?? null,
-      metric_source: top?.vector_string ? "CVSS v3.1 computed from the OSV advisory vector" : null,
+      metric_source: top?.vector_string ? `CVSS v3.1 computed from the OSV advisory vector${top?.osv_id ? ` (${top.osv_id})` : ""}` : null,
       description: top?.summary ?? null,
       package: pkg.name,
       version: pkg.version,
@@ -767,11 +805,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const metrics = record.metrics ?? {};
-  const v31 = (metrics.cvssMetricV31 ?? []).find((m) => m.type === "Primary") ?? metrics.cvssMetricV31?.[0] ?? null;
-  const v30 = (metrics.cvssMetricV30 ?? []).find((m) => m.type === "Primary") ?? metrics.cvssMetricV30?.[0] ?? null;
-  const v2 = (metrics.cvssMetricV2 ?? []).find((m) => m.type === "Primary") ?? metrics.cvssMetricV2?.[0] ?? null;
-  const best = v31 ?? v30 ?? v2;
+  const { v31, v30, v2, best, labelSource, alternativeMetrics } = pickNvdMetrics(record.metrics ?? {});
   const descriptionEn = record.descriptions?.find((d) => d.lang === "en")?.value ?? null;
 
   if (!best?.cvssData || typeof best.cvssData.baseScore !== "number") {
@@ -788,14 +822,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const labelSource = v31 ? "CVSS v3.1 (NVD)" : v30 ? "CVSS v3.0 (NVD)" : "CVSS v2 (NVD)";
   const score = best.cvssData.baseScore as number;
   const affectedProducts = productsFromConfigurations(record);
   const cweIds = [...new Set((record.weaknesses ?? []).flatMap((w) => (w.description ?? []).map((d) => d.value)).filter((v): v is string => Boolean(v)))].slice(0, 5);
   const referenceUrls = (record.references ?? []).map((r) => r.url).filter((u): u is string => Boolean(u)).slice(0, 5);
   const cleanDescription = (descriptionEn ?? "").replace(/\s+/g, " ").trim();
   const productPart = affectedProducts.length ? ` It affects ${affectedProducts.slice(0, 6).join(", ")}.` : "";
-  const answerText = `The CVSS v3 base score of ${id} is ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}).${productPart} ${cleanDescription ? `Summary: ${cleanDescription.slice(0, 220)}` : ""}`.trim();
+  const altNote = alternativeMetrics.length
+    ? ` NVD also carries: ${alternativeMetrics.map((m) => `${m.score} (${m.type}, ${m.source})`).join("; ")}.`
+    : "";
+  const answerText = `The CVSS v3 base score of ${id} is ${score} (${best.cvssData.baseSeverity ?? "severity n/a"}).${altNote}${productPart} ${cleanDescription ? `Summary: ${cleanDescription.slice(0, 220)}` : ""}`.trim();
   return NextResponse.json(
     answer({
       available: true,
@@ -807,6 +843,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       severity: best.cvssData.baseSeverity ?? null,
       vector_string: best.cvssData.vectorString ?? null,
       metric_source: labelSource,
+      alternative_metrics: alternativeMetrics,
       score_v2: v2?.cvssData?.baseScore ?? null,
       published: record.published ?? null,
       last_modified: record.lastModified ?? null,
