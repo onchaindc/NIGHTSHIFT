@@ -447,7 +447,8 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
   // Skipped in --quick sweeps (2 reads/miner) to stay under the app's burst
   // limiter — a full fleet sweep at 7 reads/miner 403s from the 12th miner on.
   if (!opts?.quick) {
-    const results = await Promise.all(probe.phrasings.map(async (q) => {
+    try {
+      const results = await Promise.all(probe.phrasings.map(async (q) => {
       try {
         const r = await oneGet(io, base, resolved.endpoint, q);
         return comparableValue((r.body ?? {}) as Record<string, unknown>, probe);
@@ -475,8 +476,9 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
     } else {
       checks.push({ id: "phrasings", label: "5 phrasings agree", status: "fail", detail: `Disagreement: [${got.join(" | ") || "no answers"}] — the scored value must not depend on phrasing.` });
     }
-  } catch (err) {
-    checks.push({ id: "phrasings", label: "5 phrasings agree", status: "fail", detail: `Phrasing replay failed: ${err instanceof Error ? err.message : String(err)}` });
+    } catch (err) {
+      checks.push({ id: "phrasings", label: "5 phrasings agree", status: "fail", detail: `Phrasing replay failed: ${err instanceof Error ? err.message : String(err)}` });
+    }
   }
 
   // 3 — honest unknown
