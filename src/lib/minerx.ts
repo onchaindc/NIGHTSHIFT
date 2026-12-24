@@ -17,11 +17,30 @@ import http from "node:http";
 import https from "node:https";
 import zlib from "node:zlib";
 
+/** Test transport override — installed by hermetic route tests (see
+ *  tests/forecast-utc-window.test.ts). A match takes over the request and
+ *  returns the canned {status,text}; null falls through to the real socket.
+ *  Never set outside vitest. */
+export let __transportForTests: ((url: string) => { status: number; text: string } | null) | null = null;
+export function __setTransportForTests(fn: ((url: string) => { status: number; text: string } | null) | null): void {
+  __transportForTests = fn;
+}
+
 function coreRequest(
   urlStr: string,
   opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number },
 ): Promise<{ status: number; text: string; headers: Record<string, string | string[] | undefined> }> {
   return new Promise((resolve, reject) => {
+    if (__transportForTests) {
+      const hit = __transportForTests(urlStr);
+      if (hit) {
+        resolve({ status: hit.status, text: hit.text, headers: {} });
+        return;
+      }
+      // No match under test: fail fast instead of leaking to the network.
+      reject(new Error(`no test transport match for ${urlStr}`));
+      return;
+    }
     let url: URL;
     try {
       url = new URL(urlStr);
