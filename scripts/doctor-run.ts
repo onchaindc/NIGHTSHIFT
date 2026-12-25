@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 
 import { askAuto, paidCredentialsConfigured } from "../src/lib/telegraph/client";
 import { NIGHTSHIFT_MINERS } from "../src/lib/miner-activity";
-import { runDoctor, type DoctorIo, type DoctorReport } from "../src/lib/doctor";
+import { guardedFetchJson, runDoctor, type DoctorIo, type DoctorReport } from "../src/lib/doctor";
 
 const argv = process.argv.slice(2);
 const arg = (name: string): string | undefined => {
@@ -22,24 +22,17 @@ const onlyMiner = arg("--miner");
 const paid = argv.includes("--paid");
 const jsonOut = arg("--json");
 /** Milliseconds between miners — a sweep of 18 miners × 7 reads will trip the
- *  app's burst limiter without pacing (the 2026-12-24 sweep 403'd from miner
- *  12 on). Default 750ms; use --pace 4000 for a full gentle sweep. */
+ *  PLATFORM edge burst protection without pacing (the 2026-12-24 sweep 403'd
+ *  from miner 12 on; it is Vercel edge protection, not a limiter in this
+ *  repo). Default 750ms; use --pace 4000 for a full gentle sweep. */
 const pace = Number(arg("--pace") ?? 750);
 /** --quick: sample + unknown probe only (2 reads/miner) — a full 7-read sweep
- *  of 18 miners trips the app's burst limiter (~80 reads/penalty window). */
+ *  of 18 miners trips the platform edge burst protection (~80 reads). */
 const quick = argv.includes("--quick");
 
 const io: DoctorIo = {
-  fetchJson: async (url, timeoutMs = 20_000, headers) => {
-    const res = await fetch(url, { headers: { Accept: "application/json", ...(headers ?? {}) }, signal: AbortSignal.timeout(timeoutMs) });
-    let body: unknown = null;
-    try {
-      body = await res.json();
-    } catch {
-      body = null;
-    }
-    return { status: res.status, body, headers: Object.fromEntries(res.headers.entries()) };
-  },
+  // Same door as the route: HTTPS-only, SSRF-refusing, Doctor User-Agent.
+  fetchJson: (url, timeoutMs = 20_000, headers) => guardedFetchJson(url, timeoutMs, headers),
   paidAsk: paidCredentialsConfigured() && paid
     ? async (query, budgetUsdCents) => {
         const a = await askAuto({ query, remainingBudgetUsdCents: budgetUsdCents });

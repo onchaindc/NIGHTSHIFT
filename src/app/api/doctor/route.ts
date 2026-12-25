@@ -2,7 +2,12 @@
  * /api/doctor — run the six-check doctor on one miner (id or slug).
  * POST { miner: string, paid?: boolean } or GET ?miner=…&paid=1.
  * Free checks only by default; the paid ask ($0.01 budget, receipt recorded)
- * is opt-in, per-miner daily-capped, and the caller is rate-limited.
+ * is opt-in, per-miner daily-capped, fleet-wide daily-capped and kill-switched
+ * (DOCTOR_PAID_KILL_SWITCH). All outbound reads go through guardedFetchJson
+ * (HTTPS-only, SSRF-refusing, Doctor User-Agent).
+ *
+ * Limiter scope: NOTHING here touches /api/miner/* — the node's evaluator
+ * traffic and Rita's Cascade card reads are unaffected by this route's caps.
  */
 import { NextRequest, NextResponse } from "next/server";
 
@@ -10,7 +15,8 @@ import { jsonHeaders } from "@/lib/minerx";
 import {
   DoctorError,
   checkRunRate,
-  paidCapPerDay,
+  guardedFetchJson,
+  paidKillSwitchOn,
   runDoctor,
   runRateLimitPerHour,
   type DoctorIo,
@@ -21,17 +27,8 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const io: DoctorIo = {
-  fetchJson: async (url, timeoutMs = 20_000, headers) => {
-    const res = await fetch(url, { headers: { Accept: "application/json", ...(headers ?? {}) }, signal: AbortSignal.timeout(timeoutMs) });
-    let body: unknown = null;
-    try {
-      body = await res.json();
-    } catch {
-      body = null;
-    }
-    return { status: res.status, body, headers: Object.fromEntries(res.headers.entries()) };
-  },
-  paidAsk: paidCredentialsConfigured()
+  fetchJson: (url, timeoutMs = 20_000, headers) => guardedFetchJson(url, timeoutMs, headers),
+  paidAsk: paidCredentialsConfigured() && !paidKillSwitchOn()
     ? async (query, budgetUsdCents) => {
         const a = await askAuto({ query, remainingBudgetUsdCents: budgetUsdCents });
         return {
@@ -60,7 +57,7 @@ async function handle(miner: string | null, paid: boolean, ip: string): Promise<
     );
   }
   try {
-    const report = await runDoctor(miner, io, { paid: paid && paidCapPerDay() > 0 });
+    const report = await runDoctor(miner, io, { paid });
     return NextResponse.json(report, { headers: jsonHeaders(0, 60) });
   } catch (err) {
     if (err instanceof DoctorError) {
