@@ -139,6 +139,8 @@ export async function assertPublicTarget(
 
 export interface HopResponse {
   status: number;
+  /** Response headers (lowercase keys; repeated headers joined with ", ").
+   *  Callers read CORS or content-type off these. */
   headers: Record<string, string | undefined>;
   body: string;
 }
@@ -147,10 +149,13 @@ export interface SafeHttpGetOptions {
   resolve?: ResolveFn;
   maxRedirects?: number;
   timeoutMs?: number;
+  /** Refuse http:// targets — including inside redirects. The Doctor uses
+   *  this (its targets are always https); watch sources keep the looser rule. */
+  httpsOnly?: boolean;
   /** Extra request headers (e.g. a GitHub token), added to the defaults on every hop. */
   headers?: Record<string, string>;
   /** Test hook: performs ONE validated hop so redirect logic needs no network. */
-  hop?: (opts: { url: URL; ip: string }) => Promise<HopResponse>;
+  hop?: (opts: { url: URL; ip: string; headers: Record<string, string> }) => Promise<HopResponse>;
 }
 
 /** Performs one real GET against a PINNED IP, hostname only for SNI + Host. */
@@ -184,13 +189,20 @@ function defaultHop({ url, ip }: { url: URL; ip: string }, timeoutMs: number, ex
           }
           chunks.push(c);
         });
-        res.on("end", () =>
+        res.on("end", () => {
+          // Hand back EVERY header (lowercased, repeated ones joined) — the
+          // Doctor reads Access-Control-Allow-Origin, watch reads content-type.
+          const flat: Record<string, string> = {};
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (value === undefined) continue;
+            flat[key.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
+          }
           resolve({
             status: res.statusCode ?? 0,
             body: Buffer.concat(chunks).toString("utf8"),
-            headers: { "content-type": typeof res.headers["content-type"] === "string" ? res.headers["content-type"] : undefined, location: res.headers["location"] },
-          }),
-        );
+            headers: flat,
+          });
+        });
         res.on("error", reject);
       },
     );
@@ -204,6 +216,9 @@ export interface SafeHttpGetResult {
   status: number;
   body: string;
   contentType?: string;
+  /** Every response header of the FINAL hop (lowercase keys). The Doctor
+   *  reads Access-Control-Allow-Origin from here. */
+  headers: Record<string, string | undefined>;
 }
 
 /**
@@ -215,20 +230,29 @@ export async function safeHttpGet(raw: string, opts: SafeHttpGetOptions = {}): P
   const resolve = opts.resolve ?? testResolver ?? defaultResolve;
   const maxRedirects = opts.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const httpsOnly = opts.httpsOnly === true;
   const hop = opts.hop ?? ((h) => defaultHop(h, timeoutMs, opts.headers ?? {}));
+  const requireHttps = (url: URL): void => {
+    if (httpsOnly && url.protocol !== "https:") {
+      throw new SsrfBlockedError(`https-only: "${url.protocol}//${url.host}" is refused (the caller fetches credentials-bearing JSON; plaintext targets are out of scope)`);
+    }
+  };
 
+  // Scheme first: a plaintext URL is refused before any DNS resolution.
+  requireHttps(assertHttpUrl(raw));
   let { url, ip } = await assertPublicTarget(raw, resolve);
   for (let redirects = 0; ; redirects++) {
-    const res = await hop({ url, ip });
+    const res = await hop({ url, ip, headers: { Host: url.hostname, "User-Agent": opts.headers?.["User-Agent"] ?? "NIGHTSHIFT-ProtocolWatch/1.0 (+public monitoring)", Accept: "application/json, text/html;q=0.9, text/plain;q=0.8, application/xml;q=0.7", ...(opts.headers ?? {}) } });
     if (res.status >= 300 && res.status < 400 && res.headers.location) {
       if (redirects >= maxRedirects) throw new SsrfBlockedError(`too many redirects (limit ${maxRedirects})`);
       const next = new URL(res.headers.location, url); // relative redirects resolve on the same host
+      requireHttps(next);
       // EVERY hop is revalidated: a redirect to an internal address is refused.
       const pinned = await assertPublicTarget(next.toString(), resolve);
       url = pinned.url;
       ip = pinned.ip;
       continue;
     }
-    return { status: res.status, body: res.body, contentType: res.headers["content-type"] };
+    return { status: res.status, body: res.body, contentType: res.headers["content-type"], headers: res.headers };
   }
 }
