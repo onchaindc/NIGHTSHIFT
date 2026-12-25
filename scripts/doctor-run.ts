@@ -8,7 +8,7 @@
 
 import { writeFileSync } from "node:fs";
 
-import { askAuto, paidCredentialsConfigured } from "../src/lib/telegraph/client";
+import { askMiner, paidCredentialsConfigured } from "../src/lib/telegraph/client";
 import { NIGHTSHIFT_MINERS } from "../src/lib/miner-activity";
 import { guardedFetchJson, runDoctor, type DoctorIo, type DoctorReport } from "../src/lib/doctor";
 
@@ -34,8 +34,9 @@ const io: DoctorIo = {
   // Same door as the route: HTTPS-only, SSRF-refusing, Doctor User-Agent.
   fetchJson: (url, timeoutMs = 20_000, headers) => guardedFetchJson(url, timeoutMs, headers),
   paidAsk: paidCredentialsConfigured() && paid
-    ? async (query, budgetUsdCents) => {
-        const a = await askAuto({ query, remainingBudgetUsdCents: budgetUsdCents });
+    ? async (query, budgetUsdCents, target) => {
+        // Pinned to the miner under test: POST /engine/v1/ask/{miner}.
+        const a = await askMiner({ query, remainingBudgetUsdCents: budgetUsdCents, minerId: target.minerId });
         return {
           costUsd: a.costUsd,
           receiptHash: a.receipt?.receipt_hash ?? null,

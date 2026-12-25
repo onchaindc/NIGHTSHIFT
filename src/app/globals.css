@@ -30,6 +30,10 @@
   --color-amber: #b45309;
   --color-amber-deep: #92400e;
   --color-amber-soft: #fdf3e3;
+  /* Warn-state ink: the text color for WARN cards/labels. Both themes ≥6:1 on
+   * both the amber-soft card surface and the page (WCAG AA, normal text).
+   * amber-deep alone is only 4.19:1 in dark mode; amber alone 4.57:1 in light. */
+  --color-warn-ink: #92400e;
 
   /* Status colors (state only) */
   --color-teal: #0f766e;
@@ -73,6 +77,7 @@ html.dark {
   --color-amber: #e08a2c;
   --color-amber-deep: #c46b1a;
   --color-amber-soft: #2a1f12;
+  --color-warn-ink: #e08a2c;
   --color-teal: #2dd4bf;
   --color-blue: #7dd3fc;
   --color-risk: #fca5a5;

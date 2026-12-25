@@ -73,6 +73,9 @@ export function SiteFooter() {
             <p className="x-label">Network</p>
             <ul className="mt-3 space-y-2.5 text-[12.5px]">
               <li>
+                <Ref href="/doctor">Doctor</Ref>
+              </li>
+              <li>
                 <Ref href="/intents">Intents</Ref>
               </li>
               <li>
