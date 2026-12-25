@@ -227,25 +227,34 @@ describe("forecast — the node's epoch-256 questions against the scorer contrac
   });
 
   it("replays the London busted-check claim: ISO date still works, prose claim parsed", async () => {
-    const q = "Score busted-check claim: London on 2026-12-18 supposedly hit 19.2°C with 21.0 mm rain. Verify?";
-    state.geocode["london"] = [{ name: "London", admin1: "England", country: "United Kingdom", latitude: 51.5074, longitude: -0.1278 }];
-    state.openMeteo["https://api.open-meteo.com/v1/forecast?latitude=51.5074&longitude=-0.1278&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&past_days=7&forecast_days=1&timezone=UTC"] = {
-      daily: {
-        time: ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-23"],
-        temperature_2m_max: [9.1, 8.4, 7.9, 10.2, 11.0, 9.8, 10.4, 8.2],
-        temperature_2m_min: [3.2, 2.8, 3.0, 4.1, 5.0, 4.4, 3.9, 3.1],
-        precipitation_sum: [0.0, 1.2, 3.3, 0.5, 0.0, 8.1, 21.4, 0.2],
-        weather_code: [0, 61, 61, 3, 2, 65, 65, 1],
-      },
-    };
-    const res = await forecastGET(get("/api/miner/forecast?query=" + encodeURIComponent(q)));
-    const out = await jsonOf(res);
-    expect(out.verdict).toBe("ok");
-    expect(out.date).toBe("2026-12-18");
-    expect(out.temp_max_c).toBe(10.4);
-    expect(out.claimed_temp_max_c).toBe(19.2);
-    expect(out.claimed_precipitation_mm).toBe(21.0);
-    expect(out.temp_max_verified).toBe(false);
+    // The route picks the recent-observations window (last 7 days) vs the
+    // archive from TODAY'S clock — the stub below is a 2026-12-23 board.
+    // Freeze the clock to the day this replay was authored so the window
+    // choice (and the test) never drifts with the calendar.
+    vi.useFakeTimers({ now: new Date("2026-12-23T12:00:00Z") });
+    try {
+      const q = "Score busted-check claim: London on 2026-12-18 supposedly hit 19.2°C with 21.0 mm rain. Verify?";
+      state.geocode["london"] = [{ name: "London", admin1: "England", country: "United Kingdom", latitude: 51.5074, longitude: -0.1278 }];
+      state.openMeteo["https://api.open-meteo.com/v1/forecast?latitude=51.5074&longitude=-0.1278&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&past_days=7&forecast_days=1&timezone=UTC"] = {
+        daily: {
+          time: ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-23"],
+          temperature_2m_max: [9.1, 8.4, 7.9, 10.2, 11.0, 9.8, 10.4, 8.2],
+          temperature_2m_min: [3.2, 2.8, 3.0, 4.1, 5.0, 4.4, 3.9, 3.1],
+          precipitation_sum: [0.0, 1.2, 3.3, 0.5, 0.0, 8.1, 21.4, 0.2],
+          weather_code: [0, 61, 61, 3, 2, 65, 65, 1],
+        },
+      };
+      const res = await forecastGET(get("/api/miner/forecast?query=" + encodeURIComponent(q)));
+      const out = await jsonOf(res);
+      expect(out.verdict).toBe("ok");
+      expect(out.date).toBe("2026-12-18");
+      expect(out.temp_max_c).toBe(10.4);
+      expect(out.claimed_temp_max_c).toBe(19.2);
+      expect(out.claimed_precipitation_mm).toBe(21.0);
+      expect(out.temp_max_verified).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
