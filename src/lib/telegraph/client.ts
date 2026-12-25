@@ -13,6 +13,9 @@
  *      never be the basis of a payment. Network eip155:11155111 (Ethereum
  *      Sepolia); the asset is the Telegraph test token, which is NOT one of
  *      the x402 library's built-in default assets.
+ *      The engine also exposes the per-miner route POST /engine/v1/ask/{miner}
+ *      (askMiner): identical x402 flow, but the ask is pinned to ONE miner —
+ *      what a caller needs when it must be answered BY that miner (the Doctor).
  *   3. Pay & retry: sign the challenge with the x402 client library
  *      (@x402/fetch + @x402/evm, EIP-712 exact scheme) and retry the identical
  *      request with PAYMENT-SIGNATURE. The node verifies via its facilitator
@@ -340,6 +343,12 @@ export interface AskOptions {
   }) => void;
 }
 
+/** Options for the per-miner ask: the engine is pinned to THIS miner. */
+export interface AskMinerOptions extends AskOptions {
+  /** The miner under test — the ask goes to POST /engine/v1/ask/{miner}. */
+  minerId: string | number;
+}
+
 /**
  * Explicit payment-requirement selector. Telegraph's challenge is the
  * authority for network/asset/payTo, but never for our budget: even after
@@ -467,13 +476,38 @@ export function telegraphPayerAddress(): string | null {
   }
 }
 
+/** The engine route that routes one ask to a SPECIFIC miner. */
+export function askMinerEndpoint(minerId: string | number): string {
+  return `/engine/v1/ask/${encodeURIComponent(String(minerId))}`;
+}
+
+/**
+ * Ask ONE named miner through the engine's per-miner route
+ * (POST /engine/v1/ask/{miner}). Use this whenever the caller must be
+ * answered BY that miner — the Doctor's paid check, a task pinned to a
+ * miner — instead of by whatever the node's auto router picks. The receipt
+ * still names the miner that actually served, so a node-side reroute is
+ * detectable and must be reported, never counted as a pass for the target.
+ */
+export async function askMiner(opts: AskMinerOptions): Promise<TelegraphAnswer> {
+  return paidAskFlow(askMinerEndpoint(opts.minerId), opts);
+}
+
 /**
  * Ask the network through the Engine's auto route. Never charges without going
  * through the `remainingBudgetUsdCents` guard, which checks the amount in the
  * 402 challenge BEFORE signing anything.
  */
 export async function askAuto(opts: AskOptions): Promise<TelegraphAnswer> {
+  return paidAskFlow("/engine/v1/ask", opts);
+}
+
+/** The one paid-ask flow (probe → 402 challenge → sign → retry → verify
+ *  response integrity) behind both askAuto and askMiner; only the endpoint
+ *  path differs. The challenge remains the sole authority for what is signed. */
+async function paidAskFlow(path: string, opts: AskOptions): Promise<TelegraphAnswer> {
   const node = telegraphNodeUrl();
+  const url = `${node}${path}`;
   const body = JSON.stringify({ query: opts.query });
   // The offer we priced ourselves anchors the paying client: its spend
   // allowlist is exactly this asset, and every live requirement must still
@@ -481,7 +515,7 @@ export async function askAuto(opts: AskOptions): Promise<TelegraphAnswer> {
   let probedOffer: { network: string; asset?: string; payTo?: string; amountCents: number } | null = null;
 
   // Step 1: free attempt. Receipt shows the challenge; nothing is charged.
-  const probe = await telegraphFetch(`${node}/engine/v1/ask`, {
+  const probe = await telegraphFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body,
@@ -536,7 +570,7 @@ export async function askAuto(opts: AskOptions): Promise<TelegraphAnswer> {
 
   let res: Response;
   try {
-    res = await fetchWithPayment(`${node}/engine/v1/ask`, {
+    res = await fetchWithPayment(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body,

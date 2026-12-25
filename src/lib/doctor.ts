@@ -1,8 +1,12 @@
 /**
  * Doctor MVP — one input (a miner id or slug), six checks, a report card and
  * JSON. Free checks 1–5 read the miner's own /api/miner/* endpoint; check 6 is
- * ONE paid Telegraph ask with the settlement receipt recorded, budget-capped
+ * ONE paid Telegraph ask PINNED TO THE MINER UNDER TEST — POST
+ * /engine/v1/ask/{miner} through the per-miner Telegraph client (askMiner),
+ * never the auto router — with the settlement receipt recorded, budget-capped
  * at $0.01 and additionally capped per miner per day AND per day fleet-wide.
+ * A receipt that names a different miner is reported as WARN ("node served a
+ * different miner") and is never counted as a pass for the target.
  * The check logic is pure over an injected IO surface so the whole thing is
  * hermetically testable; the route wires the real transport.
  *
@@ -12,7 +16,8 @@
  *   3 honest unknown   — a nonsense probe is refused, never hallucinated
  *   4 source + date    — the answer names its source and carries a date
  *   5 latency + CORS   — measured latency and a readable cross-origin header
- *   6 paid ask $0.01   — one Telegraph ask with a receipt (gated, capped)
+ *   6 paid ask $0.01   — one Telegraph ask pinned to POST /engine/v1/ask/{miner}
+ *                        with a receipt from THAT miner (gated, capped)
  *
  * ── Limiter scope (what can and cannot be throttled) ─────────────────────
  * Every limit below lives ONLY at the /api/doctor boundary:
@@ -85,8 +90,14 @@ export interface DoctorIo {
     headers: Record<string, string>;
   }>;
   /** The paid path — only wired when the runtime holds TELEGRAPH_EVM_PRIVATE_KEY
-   *  and DOCTOR_PAID_KILL_SWITCH is unset. */
-  paidAsk?: (query: string, budgetUsdCents: number) => Promise<PaidAskResult>;
+   *  and DOCTOR_PAID_KILL_SWITCH is unset. The doctor passes the miner under
+   *  test so the transport can pin the ask to POST /engine/v1/ask/{miner}
+   *  (per-miner route) instead of the node's auto router. */
+  paidAsk?: (
+    query: string,
+    budgetUsdCents: number,
+    target: { minerId: number; slug: string },
+  ) => Promise<PaidAskResult>;
 }
 
 /** Who is calling, visible to every Miner owner whose endpoint we probe and to
@@ -632,13 +643,24 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
       paidAsk = { status: "skip", detail: `Paid-ask cap reached — no charge was attempted.`, cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
     } else {
       try {
-        const a = await io.paidAsk(probe.sample, 100);
-        const same = a.servingMiner === null || String(a.servingMiner) === String(resolved.minerId) || a.servingMiner === resolved.slug;
+        // The ask is pinned to the miner under test: the transport must target
+        // POST /engine/v1/ask/{miner}, and the receipt is only a pass when it
+        // names THAT miner. A receipt from any other miner is a WARN ("node
+        // served a different miner"), never a pass.
+        const a = await io.paidAsk(probe.sample, 100, { minerId: resolved.minerId, slug: resolved.slug });
+        const target = String(resolved.minerId);
+        const named = a.servingMiner === null || a.servingMiner === undefined ? null : String(a.servingMiner).trim();
+        const servedByTarget = named !== null && (named === target || named === resolved.slug);
+        const receiptFacts = `Receipt ${a.receiptHash} on rail ${a.rail ?? "?"}, amount ${a.amountUusdc ?? "?"} uUSDC ($${a.costUsd ?? "?"}), served by miner ${a.servingMiner ?? "(unnamed)"} (signal ${a.signalHash ?? "?"}); ask budget-capped at $0.01.`;
         paidAsk = {
-          status: a.receiptHash && same ? "pass" : a.receiptHash ? "warn" : "fail",
-          detail: a.receiptHash
-            ? `Receipt ${a.receiptHash} on rail ${a.rail ?? "?"}, amount ${a.amountUusdc ?? "?"} uUSDC ($${a.costUsd ?? "?"}), served by miner ${a.servingMiner ?? "?"} (signal ${a.signalHash ?? "?"}); ask budget-capped at $0.01.`
-            : `The paid ask settled without a receipt hash — nothing to audit.`,
+          status: !a.receiptHash ? "fail" : servedByTarget ? "pass" : "warn",
+          detail: !a.receiptHash
+            ? `The paid ask settled without a receipt hash — nothing to audit.`
+            : servedByTarget
+              ? `${receiptFacts} The ask was pinned to POST /engine/v1/ask/${target} and the receipt names the miner under test.`
+              : named !== null
+                ? `MISMATCH: node served a different miner — the ask was pinned to POST /engine/v1/ask/${target} (${resolved.slug}) but the receipt names miner ${named}. A different miner's receipt is never counted as a pass. ${receiptFacts}`
+                : `The receipt names no serving miner, so it cannot be confirmed that the ask pinned to POST /engine/v1/ask/${target} (${resolved.slug}) was served by that miner — not counted as a pass. ${receiptFacts}`,
           cost_usd: a.costUsd,
           receipt_hash: a.receiptHash,
           rail: a.rail,
