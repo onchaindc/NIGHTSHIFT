@@ -127,6 +127,35 @@ function normalizeDate(d: string): string | null {
   return m ? `${m[1]}${m[2]}${m[3]}` : null;
 }
 
+/** Team aliases ESPN's display names and the keyword table never match
+ *  verbatim. "Man Utd" is Manchester United for every reader, but the
+ *  keyword table only carries "manchester united"/"man united" — a question
+ *  spelled "Man Utd" lost the second half of a head-to-head pair (needles
+ *  collapsed to just "liverpool"), so the doctor's five-phrasing check saw
+ *  different fixtures depending on spelling. Expansion happens BEFORE any
+ *  matching (league detection, needles, the vs-pair regex all read the
+ *  normalized text); dates never contain these tokens, so the date parser
+ *  is unaffected. */
+const TEAM_ALIASES: [RegExp, string][] = [
+  [/\bman(?:chester)?\s+utd\b/g, "manchester united"],
+];
+
+function normalizeTeamAliases(q: string): string {
+  let out = q;
+  for (const [re, to] of TEAM_ALIASES) out = out.replace(re, to);
+  return out;
+}
+
+/** Canonical team token for MATCHING. Substring needles must match what ESPN
+ *  puts in team.displayName — "man united" (and "man utd") never occurs
+ *  inside "manchester united", so a question spelled that way could not bind
+ *  its own head-to-head pair. Collapsing every spelling to one token on BOTH
+ *  sides (question needles and display names) makes the match spelling-proof.
+ *  "man city" / "newcastle united" / "west ham united" are untouched. */
+function canonicalTeam(s: string): string {
+  return s.toLowerCase().replace(/\bman(?:chester)?\s+(?:utd|united)\b/g, "manutd").trim();
+}
+
 function yesterdaysYmd(): string {
   const y = new Date(Date.now() - 86_400_000);
   return `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, "0")}${String(y.getUTCDate()).padStart(2, "0")}`;
@@ -206,8 +235,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const statedLeague = param(url, ["league"]);
   const statedDate = param(url, ["date", "game_date"]);
   const statedTeam = param(url, ["team"]);
-  const lower = query.toLowerCase();
-  const wantsResult = /\b(who won|final score|result of|outcome of|did .* win|what was the score|score in)\b/.test(lower) || !!statedDate;
+  const lower = normalizeTeamAliases(query.toLowerCase());
+  // "latest result?", "fixture score?" and "most recent result" are result
+  // questions just like "who won" — the doctor asks the same fixture five
+  // ways and every spelling must land on the same finished-game semantics,
+  // otherwise some phrasings answer a scheduled game (verdict ok) where
+  // others refuse (no_finished_games).
+  const wantsResult = /\b(who won|final score|result of|outcome of|did .* win|what was the score|score in|latest result|last result|most recent result|fixture score)\b/.test(lower) || !!statedDate;
   let date = statedDate ? normalizeDate(statedDate) : null;
   if (!date) date = dateFromQuery(query);
   // "Who won the NBA game last night?" must read YESTERDAY's board: today's
@@ -218,7 +252,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     date = yesterdaysYmd();
   }
 
-  const league = detectLeague(query, statedLeague);
+  // League detection reads the NORMALIZED text too — "Man Utd" must count as
+  // naming Manchester United, not fall to a single-token league guess.
+  const league = detectLeague(normalizeTeamAliases(query), statedLeague);
   if (!league) {
     return NextResponse.json(
       answer({ verdict: "league_not_identified", confidence: 0.01, reason: "No recognizable sport/league (NFL, NBA, MLB, NHL, NCAAF, NCAAB, Premier League, MLS) in the question — no score is guessed." }),
@@ -251,13 +287,18 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // both, and when nothing is live or upcoming the most recent finished
   // meeting within 7 days is the answer — never a wrong pair's game.
   const parsed = events.map(readGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
-  const needles = (
-    statedTeam
-      ? [statedTeam.toLowerCase()]
-      : league
-        ? LEAGUES[league.key].keywords.slice(1).filter((kw) => lower.includes(kw)).slice(0, 3)
-        : []
-  ).slice(0, 3);
+  // Needles are canonical tokens (see canonicalTeam): the keyword table
+  // carries several spellings of the same club ("manchester united",
+  // "man united") which dedupe to ONE team instead of a phantom pair.
+  const needles = [...new Set(
+    (
+      statedTeam
+        ? [statedTeam.toLowerCase()]
+        : league
+          ? LEAGUES[league.key].keywords.slice(1).filter((kw) => lower.includes(kw)).slice(0, 3)
+          : []
+    ).map(canonicalTeam),
+  )];
   // "Bruins vs Kings" — the keyword list carries "kings hockey", not the bare
   // team token, so a pair named outside the static keywords must still bind
   // both sides: any vs-pair token that appears in a competitor display name
@@ -265,18 +306,25 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (!statedTeam) {
     const vs = /\b([a-z][a-z.'()-]{2,})\s+(?:vs\.?|against|@)\s+([a-z][a-z.'()-]{2,})\b/.exec(lower);
     if (vs) {
-      const allNames = parsed.map((g) => `${g.home} ${g.away}`.toLowerCase());
+      const allNames = parsed.map((g) => `${canonicalTeam(g.home)} ${canonicalTeam(g.away)}`);
       for (const t of [vs[1], vs[2]]) {
         if (needles.length >= 3) break;
-        if (!needles.includes(t) && allNames.some((n) => n.includes(t))) needles.push(t);
+        const token = canonicalTeam(t);
+        if (!needles.includes(token) && allNames.some((n) => n.includes(token))) needles.push(token);
       }
     }
   }
   const teamNeedle = needles[0] ?? null;
-  const coversAll = (g: NonNullable<ReturnType<typeof readGame>>) =>
-    needles.every((n) => g.home.toLowerCase().includes(n) || g.away.toLowerCase().includes(n));
-  const coversAny = (g: NonNullable<ReturnType<typeof readGame>>) =>
-    needles.some((n) => g.home.toLowerCase().includes(n) || g.away.toLowerCase().includes(n));
+  const coversAll = (g: NonNullable<ReturnType<typeof readGame>>) => {
+    const h = canonicalTeam(g.home);
+    const a = canonicalTeam(g.away);
+    return needles.every((n) => h.includes(n) || a.includes(n));
+  };
+  const coversAny = (g: NonNullable<ReturnType<typeof readGame>>) => {
+    const h = canonicalTeam(g.home);
+    const a = canonicalTeam(g.away);
+    return needles.some((n) => h.includes(n) || a.includes(n));
+  };
   const pairWanted = needles.length >= 2;
   const selectFrom = (list: NonNullable<ReturnType<typeof readGame>>[]) =>
     needles.length
