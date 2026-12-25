@@ -2,10 +2,9 @@
  * Doctor MVP — one input (a miner id or slug), six checks, a report card and
  * JSON. Free checks 1–5 read the miner's own /api/miner/* endpoint; check 6 is
  * ONE paid Telegraph ask with the settlement receipt recorded, budget-capped
- * at $0.01 and additionally capped per miner per day. The caller is
- * rate-limited (sliding window). The check logic is pure over an injected IO
- * surface so the whole thing is hermetically testable; the route wires the
- * real transport.
+ * at $0.01 and additionally capped per miner per day AND per day fleet-wide.
+ * The check logic is pure over an injected IO surface so the whole thing is
+ * hermetically testable; the route wires the real transport.
  *
  * Checks:
  *   1 contract fields  — the intent's scored fields are present and non-null
@@ -14,8 +13,21 @@
  *   4 source + date    — the answer names its source and carries a date
  *   5 latency + CORS   — measured latency and a readable cross-origin header
  *   6 paid ask $0.01   — one Telegraph ask with a receipt (gated, capped)
+ *
+ * ── Limiter scope (what can and cannot be throttled) ─────────────────────
+ * Every limit below lives ONLY at the /api/doctor boundary:
+ *   • 10 doctor runs / hour / caller          (DOCTOR_MAX_RUNS_PER_HOUR)
+ *   • 3 paid asks / day / miner               (DOCTOR_MAX_PAID_PER_DAY)
+ *   • 20 paid asks / day fleet-wide           (DOCTOR_MAX_PAID_PER_DAY_GLOBAL)
+ *   • DOCTOR_PAID_KILL_SWITCH=1 stops ALL paid asks instantly.
+ * Nothing else is limited in code: the node's evaluator traffic and Rita's
+ * Cascade card reads go to /api/miner/*, which is served by minerRoute (no
+ * limiter) behind src/proxy.ts (CORS headers only — it cannot 403/429). The
+ * fleet runner (scripts/doctor-run.ts) additionally paces itself (750ms) to
+ * stay under the PLATFORM edge protection that 403'd the 2026-12-24 sweep.
  */
 
+import { safeHttpGet, SsrfBlockedError, type HopResponse, type ResolveFn } from "@/lib/watch/ssrf";
 import { NIGHTSHIFT_MINERS } from "@/lib/miner-activity";
 
 export class DoctorError extends Error {
@@ -72,8 +84,63 @@ export interface DoctorIo {
     body: unknown;
     headers: Record<string, string>;
   }>;
-  /** The paid path — only wired when the runtime holds TELEGRAPH_EVM_PRIVATE_KEY. */
+  /** The paid path — only wired when the runtime holds TELEGRAPH_EVM_PRIVATE_KEY
+   *  and DOCTOR_PAID_KILL_SWITCH is unset. */
   paidAsk?: (query: string, budgetUsdCents: number) => Promise<PaidAskResult>;
+}
+
+/** Who is calling, visible to every Miner owner whose endpoint we probe and to
+ *  the Telegraph node on the paid ask. Never spoofed as a browser. */
+export const DOCTOR_USER_AGENT =
+  "NIGHTSHIFT-Doctor/1.0 (+https://nightshift-telegraph.vercel.app/api/doctor; miner conformance checks)";
+
+export interface GuardedFetchTestHooks {
+  resolve?: ResolveFn;
+  hop?: (opts: { url: URL; ip: string; headers: Record<string, string> }) => Promise<HopResponse>;
+}
+
+/**
+ * The Doctor's one outbound door. Every doctor read goes through here —
+ * never a bare fetch:
+ *   • HTTPS only, on the first hop AND inside every redirect;
+ *   • private / loopback / link-local / cloud-metadata targets are refused
+ *     (DNS is resolved, every resolved address checked, the connection pinned
+ *     to the validated IP — DNS rebinding cannot re-point it);
+ *   • redirects are followed manually (≤3) and revalidated the same way;
+ *   • hard per-hop timeout, 2 MiB response cap;
+ *   • the User-Agent names the Doctor.
+ * `testHooks` exists for hermetic tests only; production callers never pass it.
+ */
+export async function guardedFetchJson(
+  url: string,
+  timeoutMs = 20_000,
+  headers: Record<string, string> = {},
+  testHooks?: GuardedFetchTestHooks,
+): Promise<{ status: number; body: unknown; headers: Record<string, string> }> {
+  const res = await safeHttpGet(url, {
+    httpsOnly: true,
+    maxRedirects: 3,
+    timeoutMs,
+    headers: { Accept: "application/json", "User-Agent": DOCTOR_USER_AGENT, ...headers },
+    ...(testHooks ?? {}),
+  });
+  let body: unknown = null;
+  try {
+    body = JSON.parse(res.body);
+  } catch {
+    body = null;
+  }
+  // Normalize to Record<string, string> (drop absent headers) so callers can
+  // read e.g. access-control-allow-origin without undefined-noise.
+  const flat: Record<string, string> = {};
+  for (const [key, value] of Object.entries(res.headers)) {
+    if (value !== undefined) flat[key] = value;
+  }
+  return { status: res.status, body, headers: flat };
+}
+
+export function isSsrfBlocked(err: unknown): err is SsrfBlockedError {
+  return err instanceof SsrfBlockedError;
 }
 
 interface Probe {
@@ -95,8 +162,9 @@ interface Probe {
 
 /** Probe table for the fleet — one entry per miner with an app endpoint.
  *  nightshift-fx (6226) is a pure Frankfurter proxy with no app endpoint and
- *  is reported as skipped rather than silently absent. */
-const PROBES: Record<string, Probe> = {
+ *  is reported as skipped rather than silently absent. Exported so the
+ *  sports-phrasing hermetic test runs the EXACT questions the doctor asks. */
+export const PROBES: Record<string, Probe> = {
   "nightshift-cve": {
     sample: "What is the CVSS v3 base score of CVE-2021-44228?",
     fields: ["verdict", "score", "metric_source"],
@@ -424,7 +492,7 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
         label: "Contract fields",
         status: "fail",
         ms: r.ms,
-        detail: `HTTP ${r.status}${r.status === 403 ? " — refused (possibly the app's burst limiter; pace the sweep)" : ""} and ${r.body ? "empty body" : "no JSON body"} — nothing to check the contract against.`,
+        detail: `HTTP ${r.status}${r.status === 403 ? " — refused (the platform edge protects bursts; pace the sweep)" : ""} and ${r.body ? "empty body" : "no JSON body"} — nothing to check the contract against.`,
       });
     } else {
       const missing = probe.fields.filter((f) => r.body?.[f] === undefined || r.body?.[f] === null);
@@ -444,8 +512,10 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
 
   // 2 — same request in 5 phrasings (numeric values may move on live markets:
   // a ≤0.5% spread across reads is stability; verdicts must match exactly).
-  // Skipped in --quick sweeps (2 reads/miner) to stay under the app's burst
-  // limiter — a full fleet sweep at 7 reads/miner 403s from the 12th miner on.
+  // Skipped in --quick sweeps (2 reads/miner) to stay under the platform's
+  // edge burst protection — a full fleet sweep at 7 reads/miner 403s from the
+  // 12th miner on. This is NOT a code limiter in this repo (see the header:
+  // /api/miner/* is un-limited in code); it is Vercel edge protection.
   if (!opts?.quick) {
     try {
       const results = await Promise.all(probe.phrasings.map(async (q) => {
@@ -522,7 +592,7 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
       label: "Source + date",
       status: hasSource && dateField ? "pass" : hasSource || dateField ? "warn" : "fail",
       detail: hasSource && dateField
-        ? `Source: "${String(sourceText).slice(0, 80)}…" · date via \`${dateField}\`.`
+        ? `Source: "${String(sourceText).slice(0, 80)}…” · date via \`${dateField}\`.`
         : hasSource || dateField
           ? `Only ${hasSource ? "the source (no date field on the answer)" : `the date (\`${dateField}\`, no source name)`} is present — both are required so a buyer can audit the answer.`
           : "No source name and no date field on the sample answer.",
@@ -547,29 +617,38 @@ export async function runDoctor(input: string, io: DoctorIo, opts?: { paid?: boo
   const paid = opts?.paid === true;
   let paidAsk: DoctorPaidAsk | null = null;
   if (!paid) {
-    paidAsk = { status: "skip", detail: "Paid ask not requested for this run (pass paid:true to include it — it is budget-capped at $0.01 and rate-capped per miner).", cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
+    paidAsk = { status: "skip", detail: "Paid ask not requested for this run (pass paid:true to include it — it is budget-capped at $0.01, capped per miner and fleet-wide per day).", cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
   } else if (!io.paidAsk) {
-    paidAsk = { status: "skip", detail: "Paid path not configured on this runtime (TELEGRAPH_EVM_PRIVATE_KEY missing) — the free checks still ran.", cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
-  } else if (!chargePaidCap(`${resolved.minerId}`)) {
-    paidAsk = { status: "skip", detail: `Paid-ask cap reached for miner ${resolved.minerId} (max ${paidCapPerDay()}/day) — no further paid asks today.`, cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
+    paidAsk = { status: "skip", detail: paidKillSwitchOn()
+      ? "Paid path not wired: DOCTOR_PAID_KILL_SWITCH is set — no paid ask can be constructed on this runtime."
+      : "Paid path not configured on this runtime (TELEGRAPH_EVM_PRIVATE_KEY missing) — the free checks still ran.", cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
+  } else if (paidKillSwitchOn()) {
+    paidAsk = { status: "skip", detail: "KILL SWITCH: DOCTOR_PAID_KILL_SWITCH is set — every paid ask is disabled fleet-wide until it is removed. No charge was attempted.", cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
   } else {
-    try {
-      const a = await io.paidAsk(probe.sample, 100);
-      const same = a.servingMiner === null || String(a.servingMiner) === String(resolved.minerId) || a.servingMiner === resolved.slug;
-      paidAsk = {
-        status: a.receiptHash && same ? "pass" : a.receiptHash ? "warn" : "fail",
-        detail: a.receiptHash
-          ? `Receipt ${a.receiptHash} on rail ${a.rail ?? "?"}, amount ${a.amountUusdc ?? "?"} uUSDC ($${a.costUsd ?? "?"}), served by miner ${a.servingMiner ?? "?"} (signal ${a.signalHash ?? "?"}); ask budget-capped at $0.01.`
-          : `The paid ask settled without a receipt hash — nothing to audit.`,
-        cost_usd: a.costUsd,
-        receipt_hash: a.receiptHash,
-        rail: a.rail,
-        amount_uusdc: a.amountUusdc,
-        serving_miner: a.servingMiner,
-        signal_hash: a.signalHash,
-      };
-    } catch (err) {
-      paidAsk = { status: "fail", detail: `Paid ask failed: ${err instanceof Error ? err.message : String(err)}`, cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
+    const capBlock = paidCapBlockReason(`${resolved.minerId}`);
+    if (capBlock) {
+      paidAsk = { status: "skip", detail: `${capBlock} — no charge was attempted.`, cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
+    } else if (!chargePaidCap(`${resolved.minerId}`)) {
+      paidAsk = { status: "skip", detail: `Paid-ask cap reached — no charge was attempted.`, cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
+    } else {
+      try {
+        const a = await io.paidAsk(probe.sample, 100);
+        const same = a.servingMiner === null || String(a.servingMiner) === String(resolved.minerId) || a.servingMiner === resolved.slug;
+        paidAsk = {
+          status: a.receiptHash && same ? "pass" : a.receiptHash ? "warn" : "fail",
+          detail: a.receiptHash
+            ? `Receipt ${a.receiptHash} on rail ${a.rail ?? "?"}, amount ${a.amountUusdc ?? "?"} uUSDC ($${a.costUsd ?? "?"}), served by miner ${a.servingMiner ?? "?"} (signal ${a.signalHash ?? "?"}); ask budget-capped at $0.01.`
+            : `The paid ask settled without a receipt hash — nothing to audit.`,
+          cost_usd: a.costUsd,
+          receipt_hash: a.receiptHash,
+          rail: a.rail,
+          amount_uusdc: a.amountUusdc,
+          serving_miner: a.servingMiner,
+          signal_hash: a.signalHash,
+        };
+      } catch (err) {
+        paidAsk = { status: "fail", detail: `Paid ask failed: ${err instanceof Error ? err.message : String(err)}`, cost_usd: null, receipt_hash: null, rail: null, amount_uusdc: null, serving_miner: null, signal_hash: null };
+      }
     }
   }
 
@@ -600,18 +679,47 @@ function finishReport(
   };
 }
 
-/* ── Rate limiting and caps ────────────────────────────────────────────────
+/* ── Rate limiting and caps ──────────────────────────────────────────────
  * In-memory sliding window — per serverless instance, which is the honest
- * MVP story: the cap exists to stop accidents, not adversaries. */
+ * MVP story: the cap exists to stop accidents, not adversaries.
+ *
+ * Scope: these are consulted ONLY by the /api/doctor route (checkRunRate) and
+ * by runDoctor's paid section (chargePaidCap). No miner route, evaluator path
+ * or card read passes through here. */
 
 const runWindows = new Map<string, number[]>();
 const paidToday = new Map<string, { day: string; count: number }>();
+/** Fleet-wide paid counter — one bucket for every miner, every caller. */
+const paidGlobalToday = new Map<string, { day: string; count: number }>();
 
 export function runRateLimitPerHour(): number {
   return Number(process.env.DOCTOR_MAX_RUNS_PER_HOUR ?? 10);
 }
 export function paidCapPerDay(): number {
   return Number(process.env.DOCTOR_MAX_PAID_PER_DAY ?? 3);
+}
+/** Global daily ceiling on paid asks across the whole fleet (default 20). */
+export function paidCapGlobalPerDay(): number {
+  return Number(process.env.DOCTOR_MAX_PAID_PER_DAY_GLOBAL ?? 20);
+}
+/** Truthy values: 1, true, yes, on (case-insensitive). */
+export function paidKillSwitchOn(): boolean {
+  return /^(1|true|yes|on)$/i.test((process.env.DOCTOR_PAID_KILL_SWITCH ?? "").trim());
+}
+
+/** null when a paid ask may proceed, else the precise reason it is blocked.
+ *  Read BEFORE charging so the report card names the exact cap that stopped. */
+export function paidCapBlockReason(minerKey: string): string | null {
+  const day = new Date().toISOString().slice(0, 10);
+  const perMiner = paidToday.get(minerKey);
+  if (perMiner && perMiner.day === day && perMiner.count >= paidCapPerDay()) {
+    return `Paid-ask cap reached for miner ${minerKey} (max ${paidCapPerDay()}/day)`;
+  }
+  const global = paidGlobalToday.get("*");
+  if (global && global.day === day && global.count >= paidCapGlobalPerDay()) {
+    return `Global daily cap reached (${global.count} paid asks today, max ${paidCapGlobalPerDay()}/day fleet-wide)`;
+  }
+  return null;
 }
 
 export function checkRunRate(key: string): boolean {
@@ -626,15 +734,21 @@ export function checkRunRate(key: string): boolean {
   return true;
 }
 
+/** Charge ONE paid ask against BOTH ceilings (per-miner and fleet-wide).
+ *  Returns false without charging when either is exhausted. */
 export function chargePaidCap(minerKey: string): boolean {
   const day = new Date().toISOString().slice(0, 10);
-  const cur = paidToday.get(minerKey);
-  if (cur && cur.day === day && cur.count >= paidCapPerDay()) return false;
-  paidToday.set(minerKey, { day, count: (cur && cur.day === day ? cur.count : 0) + 1 });
+  const perMiner = paidToday.get(minerKey);
+  if (perMiner && perMiner.day === day && perMiner.count >= paidCapPerDay()) return false;
+  const global = paidGlobalToday.get("*");
+  if (global && global.day === day && global.count >= paidCapGlobalPerDay()) return false;
+  paidToday.set(minerKey, { day, count: (perMiner && perMiner.day === day ? perMiner.count : 0) + 1 });
+  paidGlobalToday.set("*", { day, count: (global && global.day === day ? global.count : 0) + 1 });
   return true;
 }
 
 export function __resetDoctorLimitsForTests(): void {
   runWindows.clear();
   paidToday.clear();
+  paidGlobalToday.clear();
 }
