@@ -729,19 +729,44 @@ export function paidKillSwitchOn(): boolean {
   return /^(1|true|yes|on)$/i.test((process.env.DOCTOR_PAID_KILL_SWITCH ?? "").trim());
 }
 
+/**
+ * Test hook (and failure injection point): when true, every cap-counter read
+ * throws, simulating an unavailable counter store. Production counters are
+ * in-memory per instance, so a "read" can only fail through a future
+ * persistent counter — the fail-closed contract below already covers that
+ * case: a paid ask NEVER proceeds on an unreadable counter, because the cap
+ * is the only thing standing between a bug and a $-drain loop.
+ */
+let failCapCounterReadsForTests = false;
+export function __failCapCounterReadsForTests(enable: boolean): void {
+  failCapCounterReadsForTests = enable;
+}
+
+function readPaidCounter(map: Map<string, { day: string; count: number }>, key: string): { day: string; count: number } | undefined {
+  if (failCapCounterReadsForTests) throw new Error("cap counter unavailable");
+  return map.get(key);
+}
+
 /** null when a paid ask may proceed, else the precise reason it is blocked.
- *  Read BEFORE charging so the report card names the exact cap that stopped. */
+ *  Read BEFORE charging so the report card names the exact cap that stopped.
+ *  FAILS CLOSED: if the counter cannot be read at all, the ask is blocked —
+ *  "counter unavailable" must never degrade into "no cap" on a paid path. */
 export function paidCapBlockReason(minerKey: string): string | null {
-  const day = new Date().toISOString().slice(0, 10);
-  const perMiner = paidToday.get(minerKey);
-  if (perMiner && perMiner.day === day && perMiner.count >= paidCapPerDay()) {
-    return `Paid-ask cap reached for miner ${minerKey} (max ${paidCapPerDay()}/day)`;
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    const perMiner = readPaidCounter(paidToday, minerKey);
+    if (perMiner && perMiner.day === day && perMiner.count >= paidCapPerDay()) {
+      return `Paid-ask cap reached for miner ${minerKey} (max ${paidCapPerDay()}/day)`;
+    }
+    const global = readPaidCounter(paidGlobalToday, "*");
+    if (global && global.day === day && global.count >= paidCapGlobalPerDay()) {
+      return `Global daily cap reached (${global.count} paid asks today, max ${paidCapGlobalPerDay()}/day fleet-wide)`;
+    }
+    return null;
+  } catch (err) {
+    console.error("doctor paid cap: counter read failed — refusing the paid ask (fail closed)", err instanceof Error ? err.message : err);
+    return "Cap counter could not be read — the paid ask was refused (fail closed), no charge was attempted.";
   }
-  const global = paidGlobalToday.get("*");
-  if (global && global.day === day && global.count >= paidCapGlobalPerDay()) {
-    return `Global daily cap reached (${global.count} paid asks today, max ${paidCapGlobalPerDay()}/day fleet-wide)`;
-  }
-  return null;
 }
 
 export function checkRunRate(key: string): boolean {
@@ -757,20 +782,28 @@ export function checkRunRate(key: string): boolean {
 }
 
 /** Charge ONE paid ask against BOTH ceilings (per-miner and fleet-wide).
- *  Returns false without charging when either is exhausted. */
+ *  Returns false without charging when either is exhausted — or when the
+ *  counter cannot be read/updated at all (fail closed: an uncountable paid
+ *  ask is an uncapable paid ask). */
 export function chargePaidCap(minerKey: string): boolean {
-  const day = new Date().toISOString().slice(0, 10);
-  const perMiner = paidToday.get(minerKey);
-  if (perMiner && perMiner.day === day && perMiner.count >= paidCapPerDay()) return false;
-  const global = paidGlobalToday.get("*");
-  if (global && global.day === day && global.count >= paidCapGlobalPerDay()) return false;
-  paidToday.set(minerKey, { day, count: (perMiner && perMiner.day === day ? perMiner.count : 0) + 1 });
-  paidGlobalToday.set("*", { day, count: (global && global.day === day ? global.count : 0) + 1 });
-  return true;
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    const perMiner = readPaidCounter(paidToday, minerKey);
+    if (perMiner && perMiner.day === day && perMiner.count >= paidCapPerDay()) return false;
+    const global = readPaidCounter(paidGlobalToday, "*");
+    if (global && global.day === day && global.count >= paidCapGlobalPerDay()) return false;
+    paidToday.set(minerKey, { day, count: (perMiner && perMiner.day === day ? perMiner.count : 0) + 1 });
+    paidGlobalToday.set("*", { day, count: (global && global.day === day ? global.count : 0) + 1 });
+    return true;
+  } catch (err) {
+    console.error("doctor paid cap: counter update failed — refusing the paid ask (fail closed)", err instanceof Error ? err.message : err);
+    return false;
+  }
 }
 
 export function __resetDoctorLimitsForTests(): void {
   runWindows.clear();
   paidToday.clear();
   paidGlobalToday.clear();
+  failCapCounterReadsForTests = false;
 }
