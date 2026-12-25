@@ -9,12 +9,17 @@ import { NIGHTSHIFT_MINERS, minerRoute, type MinerRunRecord } from "@/lib/miner-
 
 /* The file backend with a fresh data dir per test — the same process-restart
    simulation the persistence tests use. */
-const ORIGINAL = { dataDir: process.env.NIGHTSHIFT_DATA_DIR };
+const ORIGINAL = { dataDir: process.env.NIGHTSHIFT_DATA_DIR, sample: process.env.NIGHTSHIFT_MINER_LOG_SAMPLE };
 let dir: string;
 
 beforeEach(async () => {
   dir = mkdtempSync(path.join(tmpdir(), "ns-miner-runs-"));
   process.env.NIGHTSHIFT_DATA_DIR = dir;
+  // These tests exercise the recording MECHANISM (every execution lands as a
+  // row), so pin full recording: the sampling policy has its own suite in
+  // neon-compute-cuts.test.ts. Without this, success rows are sampled and
+  // these assertions would flap on the ids generated per run.
+  process.env.NIGHTSHIFT_MINER_LOG_SAMPLE = "1";
   // persistence() is a process singleton: drop its in-memory caches so the
   // next read re-loads THIS test's fresh directory instead of the previous
   // test's rows.
@@ -23,6 +28,8 @@ beforeEach(async () => {
 afterEach(() => {
   if (ORIGINAL.dataDir === undefined) delete process.env.NIGHTSHIFT_DATA_DIR;
   else process.env.NIGHTSHIFT_DATA_DIR = ORIGINAL.dataDir;
+  if (ORIGINAL.sample === undefined) delete process.env.NIGHTSHIFT_MINER_LOG_SAMPLE;
+  else process.env.NIGHTSHIFT_MINER_LOG_SAMPLE = ORIGINAL.sample;
 });
 
 function run(partial: Partial<MinerRunRecord>): MinerRunRecord {
