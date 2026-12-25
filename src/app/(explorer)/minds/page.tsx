@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Stethoscope } from "lucide-react";
 
 import { MINDS, mindIndex, mindsByStatus } from "@/lib/minds/registry";
 import { CAPABILITIES } from "@/lib/minds/capabilities";
@@ -52,6 +52,16 @@ export default function MindsPage() {
             {planned.length} planned
           </span>
         )}
+        <span className="inline-flex items-center gap-1.5">
+          ·
+          <Link
+            href="/doctor"
+            className="inline-flex items-center gap-1 font-medium text-ink-soft underline decoration-edge-strong underline-offset-4 transition-colors hover:text-teal"
+          >
+            <Stethoscope size={12} aria-hidden />
+            Doctor — check a miner
+          </Link>
+        </span>
       </div>
 
       {/* Available */}

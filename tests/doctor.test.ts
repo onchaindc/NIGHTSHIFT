@@ -139,6 +139,53 @@ describe("runDoctor — the failure paths", () => {
     expect(r.paid_ask?.receipt_hash).toBe("rcpt_test_1");
   });
 
+  it("the paid ask targets the miner under test: the transport is handed 6227, not the auto router", async () => {
+    const targets: Array<{ minerId: number; slug: string }> = [];
+    const io = ioFor(answer(10.0));
+    io.paidAsk = async (_query, _budgetCents, target) => {
+      targets.push({ ...target });
+      return { costUsd: 0.01, receiptHash: "rcpt_ok", rail: "x402", amountUusdc: "10000", servingMiner: "6227", signalHash: "sig" };
+    };
+    const r = await runDoctor("6227", io, { base: "https://x", paid: true });
+    expect(targets).toEqual([{ minerId: 6227, slug: "nightshift-cve" }]);
+    expect(r.paid_ask?.status).toBe("pass");
+  });
+
+  it("the 6331-vs-6227 case: a receipt naming a different miner is a WARN, never a pass", async () => {
+    // The ask was pinned to miner 6227 (nightshift-cve); the node's answer
+    // came back with a receipt that names miner 6331 instead. Whatever the
+    // receipt settled, it is NOT evidence that 6227 works: WARN, verdict warn.
+    const io = ioFor(answer(10.0));
+    io.paidAsk = async (_query, _budgetCents, target) => {
+      expect(target.minerId).toBe(6227); // the ask was aimed at 6227
+      return { costUsd: 0.01, receiptHash: "rcpt_6331", rail: "x402", amountUusdc: "10000", servingMiner: "6331", signalHash: "sig_6331" };
+    };
+    const r = await runDoctor("6227", io, { base: "https://x", paid: true });
+    expect(r.paid_ask?.status).toBe("warn");
+    expect(r.paid_ask?.detail).toContain("node served a different miner");
+    expect(r.paid_ask?.detail).toContain("6331");
+    expect(r.paid_ask?.serving_miner).toBe("6331");
+    expect(r.paid_ask?.receipt_hash).toBe("rcpt_6331");
+    expect(r.verdict).toBe("warn");
+    expect(r.grade).toBe("B");
+  });
+
+  it("a receipt that names no serving miner is a WARN, not a pass", async () => {
+    const io = ioFor(answer(10.0));
+    io.paidAsk = async () => ({ costUsd: 0.01, receiptHash: "rcpt_anon", rail: "x402", amountUusdc: "10000", servingMiner: null, signalHash: "sig" });
+    const r = await runDoctor("6227", io, { base: "https://x", paid: true });
+    expect(r.paid_ask?.status).toBe("warn");
+    expect(r.paid_ask?.detail).toContain("names no serving miner");
+    expect(r.verdict).toBe("warn");
+  });
+
+  it("a receipt naming the miner under test by slug also counts as served-by-target", async () => {
+    const io = ioFor(answer(10.0));
+    io.paidAsk = async () => ({ costUsd: 0.01, receiptHash: "rcpt_slug", rail: "x402", amountUusdc: "10000", servingMiner: "nightshift-cve", signalHash: "sig" });
+    const r = await runDoctor("6227", io, { base: "https://x", paid: true });
+    expect(r.paid_ask?.status).toBe("pass");
+  });
+
   it("skips the paid ask without charging when the path is not wired", async () => {
     const r = await runDoctor(SLUG, ioFor(answer(10.0)), { base: "https://x", paid: true });
     expect(r.paid_ask?.status).toBe("skip");

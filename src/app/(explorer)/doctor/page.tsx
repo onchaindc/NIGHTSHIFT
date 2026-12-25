@@ -10,19 +10,30 @@ import { useState } from "react";
 
 import type { DoctorReport } from "@/lib/doctor";
 
+/* Status cards use the design system's theme-aware tokens, not raw Tailwind
+ * palette shades: the amber-300/red-300-on-amber-900/30 pairs measured 1.19:1
+ * (warn) and 1.06:1 (fail) in LIGHT mode — light text on a light tint, well
+ * under WCAG AA's 4.5:1 for normal text. Measured replacements (scripts run
+ * against the real token values):
+ *   warn  light: warn-ink #92400e on amber-soft #fdf3e3 → 6.45:1
+ *   warn  dark : warn-ink #e08a2c on amber-soft #2a1f12 → 6.02:1
+ *   fail  light: risk #b91c1c on risk/5 tint → 5.97:1
+ *   fail  dark : risk #fca5a5 on risk/5 tint → 8.37:1
+ * (amber-deep alone would be 4.19:1 in dark and amber alone 4.57:1 in light,
+ * hence the dedicated warn-ink token pair.) */
 const STATUS_STYLE: Record<string, string> = {
-  pass: "bg-teal-900/40 text-teal border-teal-700",
-  warn: "bg-amber-900/30 text-amber-300 border-amber-700",
-  fail: "bg-red-900/30 text-red-300 border-red-700",
-  skip: "bg-slate-800/60 text-slate-400 border-slate-700",
+  pass: "border-teal/30 bg-teal/10 text-teal",
+  warn: "border-amber/40 bg-amber-soft text-warn-ink",
+  fail: "border-risk/40 bg-risk/5 text-risk",
+  skip: "border-edge bg-panel-2 text-ink-faint",
 };
 
 const GRADE_STYLE: Record<string, string> = {
   A: "text-teal",
-  B: "text-amber-300",
-  C: "text-amber-400",
-  D: "text-red-300",
-  F: "text-red-400",
+  B: "text-warn-ink",
+  C: "text-warn-ink",
+  D: "text-risk",
+  F: "text-risk",
 };
 
 export default function DoctorPage() {
@@ -84,7 +95,7 @@ export default function DoctorPage() {
         </button>
       </div>
 
-      {error && <p className="mb-4 rounded border border-red-700 bg-red-900/30 px-3 py-2 text-sm text-red-300">{error}</p>}
+      {error && <p className="mb-4 rounded border border-risk/40 bg-risk/5 px-3 py-2 text-sm text-risk">{error}</p>}
 
       {report && (
         <div>
@@ -106,7 +117,7 @@ export default function DoctorPage() {
                   <span className="text-sm font-medium">{c.label}</span>
                   <span className="text-xs uppercase tracking-wide">{c.status}</span>
                 </div>
-                <p className="mt-1 text-xs leading-relaxed opacity-90">{c.detail}</p>
+                <p className="mt-1 text-xs leading-relaxed">{c.detail}</p>
               </div>
             ))}
             {report.paid_ask && (
@@ -115,7 +126,7 @@ export default function DoctorPage() {
                   <span className="text-sm font-medium">$0.01 Telegraph ask</span>
                   <span className="text-xs uppercase tracking-wide">{report.paid_ask.status}</span>
                 </div>
-                <p className="mt-1 text-xs leading-relaxed opacity-90">{report.paid_ask.detail}</p>
+                <p className="mt-1 text-xs leading-relaxed">{report.paid_ask.detail}</p>
               </div>
             )}
           </div>

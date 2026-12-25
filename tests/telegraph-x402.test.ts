@@ -3,6 +3,8 @@ import { Address, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   askAuto,
+  askMiner,
+  askMinerEndpoint,
   exactEvmOffer,
   setTelegraphBalanceProbeForTests,
   TelegraphBudgetExceededError,
@@ -347,5 +349,28 @@ describe("x402: successful paid ask and verified result delivery", () => {
     expect(answer.receipt?.chain).toBe(SEPOLIA);
     expect(answer.receipt?.receipt_hash).toBe("0xcece");
     expect(signedRequests(calls)).toHaveLength(1);
+  });
+});
+
+describe("x402: per-miner ask — POST /engine/v1/ask/{miner}", () => {
+  it("pins BOTH the free probe and the signed retry to the named miner's route (6227, never the auto route)", async () => {
+    const calls = stubNode();
+    const answer = await askMiner({ query: "q", remainingBudgetUsdCents: 10, minerId: 6227 });
+    const bare = calls.filter((c) => !c.paymentHeader);
+    const signed = signedRequests(calls);
+    expect(bare).toHaveLength(2); // our probe + the SDK's own 402-handling attempt
+    expect(signed).toHaveLength(1);
+    expect(bare[0].url).toBe(`${NODE}/engine/v1/ask/6227`);
+    expect(signed[0].url).toBe(`${NODE}/engine/v1/ask/6227`);
+    expect(signed[0].body).toBe(bare[0].body); // identical request, new header only
+    for (const c of calls) expect(c.url.endsWith("/engine/v1/ask")).toBe(false); // never the auto route
+    expect(answer.signalHash).toBe("0x43b4");
+    expect(answer.receipt?.receipt_hash).toBe("0xcece");
+    expect(answer.receipt?.miner).toBe("4664"); // the receipt still names who ACTUALLY served — surfaced for the doctor's mismatch check
+  });
+
+  it("askMinerEndpoint builds the per-miner path from a numeric or string id", () => {
+    expect(askMinerEndpoint(6227)).toBe("/engine/v1/ask/6227");
+    expect(askMinerEndpoint("6227")).toBe("/engine/v1/ask/6227");
   });
 });
