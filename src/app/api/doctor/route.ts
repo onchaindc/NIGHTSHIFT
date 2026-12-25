@@ -2,7 +2,9 @@
  * /api/doctor — run the six-check doctor on one miner (id or slug).
  * POST { miner: string, paid?: boolean } or GET ?miner=…&paid=1.
  * Free checks only by default; the paid ask ($0.01 budget, receipt recorded)
- * is opt-in, per-miner daily-capped, fleet-wide daily-capped and kill-switched
+ * is opt-in, pinned to the miner under test (POST /engine/v1/ask/{miner} — a
+ * receipt naming a different miner is a WARN, never a pass), per-miner
+ * daily-capped, fleet-wide daily-capped and kill-switched
  * (DOCTOR_PAID_KILL_SWITCH). All outbound reads go through guardedFetchJson
  * (HTTPS-only, SSRF-refusing, Doctor User-Agent).
  *
@@ -21,7 +23,7 @@ import {
   runRateLimitPerHour,
   type DoctorIo,
 } from "@/lib/doctor";
-import { askAuto, paidCredentialsConfigured } from "@/lib/telegraph/client";
+import { askMiner, paidCredentialsConfigured } from "@/lib/telegraph/client";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -29,8 +31,10 @@ export const maxDuration = 60;
 const io: DoctorIo = {
   fetchJson: (url, timeoutMs = 20_000, headers) => guardedFetchJson(url, timeoutMs, headers),
   paidAsk: paidCredentialsConfigured() && !paidKillSwitchOn()
-    ? async (query, budgetUsdCents) => {
-        const a = await askAuto({ query, remainingBudgetUsdCents: budgetUsdCents });
+    ? async (query, budgetUsdCents, target) => {
+        // Pinned to the miner under test: POST /engine/v1/ask/{miner} — never
+        // the auto router, which may serve the query with any miner.
+        const a = await askMiner({ query, remainingBudgetUsdCents: budgetUsdCents, minerId: target.minerId });
         return {
           costUsd: a.costUsd,
           receiptHash: a.receipt?.receipt_hash ?? null,
