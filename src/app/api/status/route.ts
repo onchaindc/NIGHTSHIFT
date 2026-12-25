@@ -7,7 +7,7 @@ import {
   dataDir,
   persistenceMode,
 } from "@/lib/storage";
-import { isDatabaseConfigured, resolveDatabase } from "@/lib/db/client";
+import { bestEffort, isDatabaseConfigured, resolveDatabase } from "@/lib/db/client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,15 +37,20 @@ async function probeStore(): Promise<{ store: "ok" | "unavailable"; connection: 
   if (probed && Date.now() - probed.at < PROBE_TTL_MS) {
     return { store: probed.store, connection: probed.connection };
   }
-  let store: "ok" | "unavailable" = "unavailable";
-  try {
-    const { listTasks } = await import("@/lib/engine/store");
-    await listTasks();
-    store = "ok";
-  } catch {
-    store = "unavailable";
-  }
-  let connection: "ok" | "unreachable" = store === "ok" ? "ok" : "unreachable";
+  // The probe must be a REAL round-trip (never a fabricated verdict) but the
+  // cheapest one that proves the CHOSEN store serves: health() is `select 1`
+  // on the postgres backend (through the bounded facade) and a directory
+  // writability check on the file backend. The probe used to be listTasks() —
+  // a full-table scan whose JSONB rows lengthen the compute's active window
+  // on every status hit; the verdict this answers is connectivity, not
+  // content, so the backend's own cheapest check is honest and costs the
+  // minimum. bestEffort caps a hanging compute at ~1.5s per probe, and an
+  // open breaker (recent failures) rejects in-process with no connection
+  // attempt at all.
+  const backend = choosePersistence().persistence;
+  const verdict = await bestEffort(backend.health(), "unreachable" as const);
+  const store: "ok" | "unavailable" = verdict === "ok" ? "ok" : "unavailable";
+  const connection: "ok" | "unreachable" = store === "ok" ? "ok" : "unreachable";
   probed = { at: Date.now(), store, connection };
   return { store, connection };
 }

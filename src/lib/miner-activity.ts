@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 
 import { persistence } from "@/lib/storage";
+import { BEST_EFFORT_TIMEOUT_MS, boundedQuery, dbBreakerOpen } from "@/lib/db/client";
 
 /**
  * The miner execution log — the deployment's record of what its miner
@@ -141,10 +142,57 @@ function questionOf(url: URL): string | null {
   return null;
 }
 
+/**
+ * Deterministic [0,1) sample for a run id: stable across restarts and
+ * workers, so any given execution is always either kept or skipped — the
+ * activity page stays a consistent sample instead of an arbitrary one.
+ */
+function sampleOf(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 100_000) / 100_000;
+}
+
+/**
+ * Fraction of successful runs recorded (0–1). Failures are ALWAYS recorded:
+ * the log exists so "what did our miners do today?" stays answerable, and
+ * what did not work is the part that cannot be reconstructed later. Every
+ * recorded row is a DB write, and on metered compute (Neon free plan) each
+ * write against a suspended compute can cost a multi-minute wake-up —
+ * successes are sampled, default 1 in 2. Set NIGHTSHIFT_MINER_LOG_SAMPLE=1
+ * to record everything again; 0 records failures only.
+ */
+export function minerLogSampleRate(): number {
+  const text = (process.env.NIGHTSHIFT_MINER_LOG_SAMPLE ?? "").trim();
+  if (!text) return 0.5; // unset/blank: the documented default
+  const raw = Number(text);
+  if (!Number.isFinite(raw) || raw < 0) return 0.5;
+  return Math.min(1, raw);
+}
+
+/** Whether this run should be recorded under the current sampling policy. */
+export function minerLogShouldRecord(run: Pick<MinerRunRecord, "id" | "available" | "verdict">): boolean {
+  const rate = minerLogSampleRate();
+  if (rate >= 1) return true;
+  if (run.available === false || run.verdict === "handler_error") return true;
+  return sampleOf(run.id) < rate;
+}
+
 /** Persist one execution; every failure is swallowed (logged to stderr). */
 async function recordMinerRun(run: MinerRunRecord): Promise<void> {
+  if (!minerLogShouldRecord(run)) return;
+  // An open breaker means the store is already known to be failing: another
+  // connection attempt per miner call is pure latency spent on a row that
+  // will probably not land anyway. Skip entirely until the cooldown passes.
+  if (dbBreakerOpen()) return;
   try {
-    await appendMinerRun(run);
+    // Best-effort at the QUERY level, not only at the await: the write itself
+    // is bounded to BEST_EFFORT_TIMEOUT_MS (~1.5s) so a hanging store neither
+    // delays the answer nor holds the shared chain slot for the full bound.
+    await boundedQuery(appendMinerRun(run), BEST_EFFORT_TIMEOUT_MS, "miner run log write timeout");
   } catch (err) {
     console.error("miner activity: recording failed (answer unaffected)", err instanceof Error ? err.message : err);
   }

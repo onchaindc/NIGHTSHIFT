@@ -10,6 +10,21 @@
  * executed as the server, so no check can run while merely building.
  */
 import { dbMigrate, dbSql, isDatabaseConfigured, resolveDatabase } from "@/lib/db/client";
+import { isVercelRuntime } from "@/lib/storage";
+
+/**
+ * Whether the boot-time database warmup should run in this runtime. Explicit
+ * env wins (NIGHTSHIFT_DB_BOOT_WARMUP=1 or =0); the default is ON for
+ * long-lived runtimes (a dev server, a container) and OFF on Vercel, where
+ * instances spawn per burst and each unconditional boot warmup is a metered
+ * wake-up of a compute that the instance's requests may never even use.
+ */
+export function bootWarmupEnabled(): boolean {
+  const raw = (process.env.NIGHTSHIFT_DB_BOOT_WARMUP ?? "").trim();
+  if (raw === "1") return true;
+  if (raw === "0") return false;
+  return !isVercelRuntime();
+}
 
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
@@ -68,7 +83,17 @@ export async function register(): Promise<void> {
   // cost HERE is correct: the first user request gets a connected, migrated
   // client. The cap keeps a genuinely dead database from blocking the
   // instance — reads then fail fast and honestly, as designed.
-  if (process.env.NEXT_RUNTIME === "nodejs" && isDatabaseConfigured()) {
+  //
+  // COMPUTE GATE (Neon free, project "dc"): on Vercel every cold instance
+  // used to run this warmup unconditionally — probe + migrate + select 1 at
+  // boot — which wakes the metered compute even when the instance's requests
+  // never touch the database. On the free plan each wake costs minutes of
+  // compute (autosuspend ~5 min after the last query), and the deployment
+  // burned its monthly quota by day ~25. Default OFF on Vercel: per-read
+  // lazy resolution (bounded facade + per-request probes) pays the same cost
+  // only when a request actually needs the database. NIGHTSHIFT_DB_BOOT_WARMUP=1
+  // restores the unconditional warmup; =0 forces it off everywhere.
+  if (process.env.NEXT_RUNTIME === "nodejs" && isDatabaseConfigured() && bootWarmupEnabled()) {
     try {
       const warmup = (async () => {
         const resolved = await resolveDatabase();
