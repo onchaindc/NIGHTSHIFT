@@ -67,6 +67,7 @@ interface PostgresGlobal {
   __nightshiftActiveUrl?: string;
   __nightshiftResolving?: Promise<DbResolution>;
   __nightshiftMigrated?: Promise<Array<{ version: number; name: string }>>;
+  __nightshiftBreaker?: BreakerState;
 }
 
 const g = globalThis as typeof globalThis & PostgresGlobal;
@@ -107,6 +108,109 @@ function hostOf(url: string): string {
   } catch {
     return "(unparseable url)";
   }
+}
+
+/**
+ * Hard cap for best-effort writes (miner run log, status probes): the answer
+ * must never wait on bookkeeping longer than this. ~1.5s so a compute that is
+ * out of free capacity — which accepts connections and answers nothing —
+ * costs a miner response at most a second and a half of extra latency.
+ */
+export const BEST_EFFORT_TIMEOUT_MS = 1_500;
+
+/** Best-effort wrapper: resolves with the work's value, or `fallback` when
+ *  the work fails or exceeds `ms`. Never throws, never outlives `ms`. */
+export async function bestEffort<T>(work: Promise<T>, fallback: T, ms = BEST_EFFORT_TIMEOUT_MS): Promise<T> {
+  try {
+    return await boundedQuery(work, ms, "best-effort database timeout");
+  } catch {
+    return fallback;
+  }
+}
+
+/* ── Circuit breaker: a down database must cost (almost) nothing ────────── */
+
+/**
+ * Metered-compute reality (Neon free, project "dc" at 100%): every query
+ * attempt against a compute that cannot serve either fails fast or hangs
+ * until a client-side bound fires — and each attempt can keep the compute or
+ * the request busy. When queries fail repeatedly, STOP SENDING THEM: an open
+ * breaker rejects immediately with code DB_BREAKER_OPEN until the cooldown
+ * elapses, then lets the next query through (half-open) to re-probe.
+ * Best-effort callers (miner run log, status probes) treat the open breaker
+ * as "skip entirely"; mandatory callers surface the honest error their
+ * partial-store handling already renders.
+ */
+export const DB_BREAKER_OPEN = "DB_BREAKER_OPEN";
+
+function breakerThreshold(): number {
+  const n = Number(process.env.NIGHTSHIFT_DB_BREAKER_THRESHOLD ?? "");
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 3;
+}
+
+function breakerCooldownMs(): number {
+  const n = Number(process.env.NIGHTSHIFT_DB_BREAKER_COOLDOWN_MS ?? "");
+  return Number.isFinite(n) && n >= 1_000 ? Math.floor(n) : 60_000;
+}
+
+interface BreakerState {
+  failures: number;
+  openUntil: number;
+}
+
+function breaker(): BreakerState {
+  return (g.__nightshiftBreaker ??= { failures: 0, openUntil: 0 });
+}
+
+/** True while the breaker is open: callers should not attempt queries. */
+export function dbBreakerOpen(): boolean {
+  return breaker().openUntil > Date.now();
+}
+
+/** Operator and test visibility: is the breaker open, and why. */
+export function dbBreakerSnapshot(): {
+  open: boolean;
+  failures: number;
+  openUntil: number;
+  threshold: number;
+  cooldownMs: number;
+} {
+  const s = breaker();
+  return {
+    open: dbBreakerOpen(),
+    failures: s.failures,
+    openUntil: s.openUntil,
+    threshold: breakerThreshold(),
+    cooldownMs: breakerCooldownMs(),
+  };
+}
+
+/** Records one connectivity-class failure; opens the breaker at threshold. */
+export function noteDbFailure(): void {
+  const s = breaker();
+  s.failures += 1;
+  if (s.failures >= breakerThreshold()) s.openUntil = Date.now() + breakerCooldownMs();
+}
+
+/** Records a success: clears the failure count and closes the breaker. */
+export function noteDbSuccess(): void {
+  const s = breaker();
+  s.failures = 0;
+  s.openUntil = 0;
+}
+
+/**
+ * True when a query failure should count toward the breaker. Server-side
+ * SQLSTATE codes (5 digits, e.g. 23505 unique violation) mean the database
+ * RAN the query — the server is up; counting those would open the breaker on
+ * ordinary application errors. Everything else (client-side timeouts, socket
+ * failures, auth rejects) means the database could not serve.
+ */
+function countsTowardBreaker(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { code?: unknown }).code;
+  if (typeof code === "string" && /^\d{5}$/.test(code)) return false;
+  return true;
 }
 
 /** Hard client-side cap for one shared-client query. */
@@ -191,10 +295,37 @@ function makeBoundedFacade(real: postgres.Sql): postgres.Sql {
   const tagged = real as unknown as (query: TemplateStringsArray, ...args: unknown[]) => Promise<unknown>;
   const unsafeFn = real.unsafe as unknown as (query: string, ...args: unknown[]) => Promise<unknown>;
   const chain = createQueryChain();
+  /**
+   * Breaker-aware run: while the breaker is open NOTHING is sent upstream —
+   * a compute at 100% is paid for with every connection attempt, so attempts
+   * stop entirely until the cooldown elapses. Connectivity-class failures
+   * count toward the breaker; server SQLSTATEs (the query ran fine) do not.
+   */
+  const runBounded = <T>(work: () => Promise<T>): Promise<T> => {
+    if (dbBreakerOpen()) {
+      const err = new Error("database breaker open: recent queries failed; skipping this query") as Error & {
+        code?: string;
+      };
+      err.code = DB_BREAKER_OPEN;
+      return Promise.reject(err);
+    }
+    return chain
+      .run(work)
+      .then(
+        (value) => {
+          noteDbSuccess();
+          return value;
+        },
+        (err) => {
+          if (countsTowardBreaker(err)) noteDbFailure();
+          throw err;
+        },
+      );
+  };
   const bound = ((query: TemplateStringsArray, ...args: unknown[]) =>
-    chain.run(() => boundedQuery(tagged(query, ...args)))) as postgres.Sql;
+    runBounded(() => boundedQuery(tagged(query, ...args)))) as postgres.Sql;
   bound.unsafe = ((query: string, ...args: unknown[]) =>
-    chain.run(() => boundedQuery(unsafeFn(query, ...args)))) as typeof real.unsafe;
+    runBounded(() => boundedQuery(unsafeFn(query, ...args)))) as typeof real.unsafe;
   bound.end = (...args: Parameters<typeof real.end>) => real.end(...args);
   return new Proxy(bound, {
     get(target, prop, receiver) {
@@ -325,6 +456,9 @@ export async function dbClose(): Promise<void> {
   // Let the next caller re-probe candidates (CLI and tests run repeatedly).
   g.__nightshiftResolving = undefined;
   g.__nightshiftActiveUrl = undefined;
+  // A fresh client starts with a closed breaker: tests and CLI runs must not
+  // inherit an open state from a previous run in the same process.
+  g.__nightshiftBreaker = { failures: 0, openUntil: 0 };
 }
 
 /* ------------------------------------------------------------------ */
