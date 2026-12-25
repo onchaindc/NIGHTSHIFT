@@ -170,6 +170,10 @@ const DEX_WORDS: [RegExp, string][] = [
   [/\bcamelot\b/i, "camelot"],
 ];
 
+/** Placeholder/hypothetical token names seen in the evaluator's conceptual
+ *  questions ("Token-X", "Token A", "token 1") — never a real asset. */
+const PLACEHOLDER_TOKEN_RE = /\btoken[-_ ]?(?:[xyzabc]|1|2|3)\b|\btoken[a-z]?\s*(?:x|y|z)\b/i;
+
 function detectDex(text: string): string | null {
   for (const [re, key] of DEX_WORDS) if (re.test(text)) return key;
   return null;
@@ -231,6 +235,26 @@ const WRAPPED_NATIVE: Record<string, Record<string, { symbol: string; address: s
   solana: { SOL: { symbol: "WSOL", address: "So11111111111111111111111111111111111111112", chainId: "solana" } },
 };
 
+/** Canonical home-chain order for pair questions that name no chain: the
+ *  venue's deepest pool is looked for on the native asset's primary chain
+ *  first ("the ETH/USDC pool on Uniswap" is the ethereum pool, not whichever
+ *  sibling chain's pool a fuzzy search surfaced). */
+const CANONICAL_CHAIN_ORDER = ["ethereum", "base", "arbitrum", "optimism", "polygon", "avalanche", "bsc", "solana"];
+
+/** The wrapped-native map for a pair's native side: the named chain's, or —
+ *  when the question names none — the canonical home chain's. */
+function wrappedNativeFor(pair: [string, string], chainHint: string | null): { chain: string; map: (typeof WRAPPED_NATIVE)[string] } | null {
+  if (chainHint) {
+    const map = WRAPPED_NATIVE[chainHint];
+    return map ? { chain: chainHint, map } : null;
+  }
+  for (const c of CANONICAL_CHAIN_ORDER) {
+    const map = WRAPPED_NATIVE[c];
+    if (map && (pair[0] in map || pair[1] in map)) return { chain: c, map };
+  }
+  return null;
+}
+
 /** The pool carries the wrapped native token — by address (strongest) or by
  *  either spelling of its symbol (AVAX/WAVAX). */
 function carriesWrappedNative(p: DexPair, alias: { symbol: string; address: string }): boolean {
@@ -243,9 +267,10 @@ function carriesWrappedNative(p: DexPair, alias: { symbol: string; address: stri
 }
 
 /** Pair-name matching against GeckoTerminal pool names — the wrapped spelling
- *  counts ("WAVAX / USDC" answers an AVAX/USDC question). */
+ *  counts ("WAVAX / USDC" answers an AVAX/USDC question) and fee-tier suffixes
+ *  are stripped ("USDC / WETH (0.05%)"). */
 function poolNameMatchesPair(name: string, pair: [string, string]): boolean {
-  const tokens = name.split("/").map((s) => s.trim().toUpperCase().replace(/\(.*\)/, ""));
+  const tokens = name.split("/").map((s) => s.trim().toUpperCase().replace(/\(.*\)/, "").trim());
   const accepts = (ticker: string) => tokens.some((t) => t === ticker || t === `W${ticker}` || t.replace(/^W/, "") === ticker);
   return accepts(pair[0]) && accepts(pair[1]);
 }
@@ -272,6 +297,22 @@ async function geckoDexPool(net: string, dex: string, pair: [string, string]): P
     return null;
   }
 }
+
+/** GeckoTerminal's dex pool list is keyed by ITS dex slug, which versions the
+ *  name DexScreener's dexId erases ("uniswap" serves v2/v3/v4 pools). Slugs
+ *  are tried in order until one lists a matching pool. */
+const GECKO_DEX_SLUGS: Record<string, string[]> = {
+  uniswap: ["uniswap-v3", "uniswap-v2", "uniswap-v4"],
+  pancakeswap: ["pancakeswap-v3", "pancakeswap-v2"],
+  sushiswap: ["sushiswap"],
+  curve: ["curve"],
+  balancer: ["balancer-v2", "balancer"],
+  meteora: ["meteora-dlmm", "meteora-pools", "meteora"],
+  aerodrome: ["aerodrome-slipstream", "aerodrome"],
+  velodrome: ["velodrome-v2", "velodrome"],
+};
+
+const geckoDexSlugs = (dex: string): string[] => GECKO_DEX_SLUGS[dex] ?? [dex];
 
 function geckoPoolAsDexPair(hit: { name: string; address: string; reserve: number }, chainId: string, dex: string): DexPair {
   const [base, quote] = hit.name.split("/").map((s) => s.trim());
@@ -452,6 +493,22 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Placeholder tokens ("Token-X", "Token A", "Token1") name no real asset —
+  // they mark a hypothetical. The epoch-275 Curve-depeg question carries
+  // Token-X, and a fuzzy text search must never stand in a real pool (an
+  // Orca WBTC/cbBTC pool answered that question in replay). No search is
+  // even attempted: the abstention is deterministic.
+  if (!addr && PLACEHOLDER_TOKEN_RE.test(`${statedPool ?? ""} ${query ?? ""}`)) {
+    return NextResponse.json(
+      answer({
+        verdict: "pool_not_identified",
+        confidence: 0.05,
+        reason: `The question names a hypothetical/placeholder token (e.g. Token-X), not a resolvable pool — a real pool is never substituted for a named-but-imaginary one, so no liquidity figure is returned.`,
+      }),
+      { headers: jsonHeaders(300, 3600) },
+    );
+  }
+
   try {
     let pool: DexPair | null = null;
     let chainNote = "";
@@ -483,55 +540,70 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       );
       const pairs = liquidityPairs(search);
       if (pair) {
-        // Pair-pinned: only a live pool holding BOTH named tokens answers;
-        // the named dex scopes first, then the deepest matching pool wins.
+        // Pair-pinned: only a live pool holding BOTH named tokens answers, and
+        // a NAMED VENUE scopes the choice — another dex's deeper pool is never
+        // a substitute. The free-text index is also not trusted to surface the
+        // canonical pool (for "the ETH/USDC pool on Uniswap" it returns only a
+        // $0.9M Uniswap-v4 pool while the canonical v3 pool holds tens of
+        // millions), so the wrapped-native token read and GeckoTerminal's dex
+        // pool list run too, and the deepest venue-consistent pool wins.
         const hasTok = (p: DexPair, t: string) =>
           p.baseToken?.symbol?.toUpperCase() === t || p.quoteToken?.symbol?.toUpperCase() === t;
         const scoped = chainHint ? pairs.filter((p) => chainOf(p) === chainHint) : pairs;
         const dexScoped = dexHint ? scoped.filter((p) => matchesDex(p, dexHint)) : scoped;
-        pool = (dexScoped.length ? dexScoped : scoped)
-          .filter((p) => hasTok(p, pair[0]) && hasTok(p, pair[1]))
-          .sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0] ?? null;
-        if (!pool && chainHint) {
-          // Native-asset pair (AVAX/USDC, ETH/USDC…): the free-text search
-          // names no tradable token for the native side — search the wrapped
-          // form's pools on the named chain instead.
-          const wrapped0 = chainHint ? WRAPPED_NATIVE[chainHint]?.[pair[0]] : undefined;
-          const wrapped1 = chainHint ? WRAPPED_NATIVE[chainHint]?.[pair[1]] : undefined;
-          const alias = wrapped0 ?? wrapped1;
-          if (alias) {
-            const nativeTicker = wrapped0 ? pair[0] : pair[1];
-            const otherTicker = wrapped0 ? pair[1] : pair[0];
-            try {
-              const tokenPools = await getJson<DexPair[]>(
-                `https://api.dexscreener.com/tokens/v1/${alias.chainId}/${alias.address}`,
-                15_000,
-              );
-              const cands = (Array.isArray(tokenPools) ? tokenPools : [])
-                .filter((p) => typeof p.liquidity?.usd === "number" && (p.liquidity?.usd ?? 0) > 0)
-                .filter((p) => chainOf(p) === alias.chainId)
-                .filter((p) => carriesWrappedNative(p, alias) && hasTok(p, otherTicker));
-              const dexMatched = dexHint ? cands.filter((p) => matchesDex(p, dexHint)) : cands;
-              pool = (dexMatched.length ? dexMatched : cands).sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0] ?? null;
-              if (pool) chainNote = ` (the native ${nativeTicker} side searched as ${alias.symbol})`;
-            } catch {
-              // token-pools read failed — the fallbacks below stand
+        const candidates: DexPair[] = (dexHint ? dexScoped : scoped).filter(
+          (p) => hasTok(p, pair[0]) && hasTok(p, pair[1]),
+        );
+
+        // Native-asset pair (AVAX/USDC, ETH/USDC…): the native side has no
+        // searchable ERC-20, so the wrapped form's pools are read on the named
+        // chain — or, when the question names none, on the venue's canonical
+        // home chain (ethereum first).
+        const nat = wrappedNativeFor(pair, chainHint);
+        const nativeTicker = nat?.map ? pair.find((t) => nat.map[t]) : undefined;
+        const alias = nat?.map && nativeTicker ? nat.map[nativeTicker] : undefined;
+        const canonicalChain = nat?.chain ?? null;
+        if (alias) {
+          const otherTicker = pair[0] === nativeTicker ? pair[1] : pair[0];
+          try {
+            const tokenPools = await getJson<DexPair[]>(
+              `https://api.dexscreener.com/tokens/v1/${alias.chainId}/${alias.address}`,
+              15_000,
+            );
+            const cands = (Array.isArray(tokenPools) ? tokenPools : [])
+              .filter((p) => typeof p.liquidity?.usd === "number" && (p.liquidity?.usd ?? 0) > 0)
+              .filter((p) => chainOf(p) === alias.chainId)
+              .filter((p) => carriesWrappedNative(p, alias) && hasTok(p, otherTicker))
+              .filter((p) => !dexHint || matchesDex(p, dexHint));
+            if (cands.length) {
+              candidates.push(...cands);
+              chainNote = chainHint
+                ? ` (the native ${nativeTicker} side searched as ${alias.symbol})`
+                : ` (no chain named — the canonical home chain ${alias.chainId} was searched; the native ${nativeTicker} side searched as ${alias.symbol})`;
             }
+          } catch {
+            // token-pools read failed — GeckoTerminal's dex list stands
           }
         }
-        if (!pool && chainHint && dexHint) {
-          // DexScreener's indexes miss whole native-asset dexes; GeckoTerminal
-          // names every pool a dex serves on the chain.
-          const net = geckoNetworkFor(chainHint);
+        if (dexHint && canonicalChain) {
+          // DexScreener's indexes miss whole pools and even whole dexes;
+          // GeckoTerminal names every pool the dex serves on the chain, so the
+          // canonical (deepest) pool on the NAMED venue is recoverable even
+          // when the text search surfaced only a minor one.
+          const net = geckoNetworkFor(canonicalChain);
           if (net) {
             geckoListTried = `GeckoTerminal's ${dexHint} pool list on ${net}`;
-            const hit = await geckoDexPool(net, dexHint, pair);
-            if (hit) {
-              pool = geckoPoolAsDexPair(hit, net, dexHint);
-              chainNote = ` (resolved via GeckoTerminal's ${dexHint} pool list)`;
+            for (const slug of geckoDexSlugs(dexHint)) {
+              const hit = await geckoDexPool(net, slug, pair);
+              if (hit) {
+                candidates.push(geckoPoolAsDexPair(hit, net, dexHint));
+                if (!chainNote) chainNote = ` (resolved via GeckoTerminal's ${dexHint} pool list)`;
+                break;
+              }
             }
           }
         }
+        pool = candidates.sort((x, y) => (y.liquidity?.usd ?? 0) - (x.liquidity?.usd ?? 0))[0] ?? null;
         if (!pool) {
           return NextResponse.json(
             answer({
@@ -543,12 +615,38 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           );
         }
       } else if (pairs.length) {
-        pool = (chainHint ? pairs.find((p) => chainOf(p) === chainHint) : null) ?? null;
+        // No explicit pair — the search text itself is the pool reference. A
+        // named venue still scopes the answer: a pool from a different dex is
+        // never a substitute for the venue the question addresses (the
+        // epoch-275 Curve depeg question must not answer from the deepest
+        // Orca pool just because the fuzzy text search surfaced it).
+        const venuePairs = dexHint ? pairs.filter((p) => matchesDex(p, dexHint)) : pairs;
+        if (dexHint && !venuePairs.length) {
+          return NextResponse.json(
+            answer({
+              verdict: "pool_not_identified",
+              confidence: 0.05,
+              reason: `The question names dex ${dexHint}, but the DexScreener search surfaced only ${[...new Set(pairs.map(dexOf))].join(", ") || "unrelated"} pools — a pool from another venue is never the answer.`,
+            }),
+            { headers: jsonHeaders(60, 600) },
+          );
+        }
+        pool = (chainHint ? venuePairs.find((p) => chainOf(p) === chainHint) : null) ?? null;
         if (!pool) {
-          pool = (dexHint ? pairs.find((p) => matchesDex(p, dexHint)) : null) ?? pairs.reduce(deepest);
+          pool = venuePairs.reduce(deepest);
           if (chainHint) chainNote = ` (no ${chainHint} pair matched; deepest pool across chains reported)`;
         } else if (dexHint) {
-          pool = scopedDeepest(pairs.filter((p) => chainOf(p) === chainHint), dexHint);
+          pool = scopedDeepest(venuePairs.filter((p) => chainOf(p) === chainHint), dexHint);
+          if (!pool) {
+            return NextResponse.json(
+              answer({
+                verdict: "pool_not_identified",
+                confidence: 0.05,
+                reason: `The question names dex ${dexHint} on ${chainHint}, but no ${dexHint} pool was found there — another venue's pool is never the answer.`,
+              }),
+              { headers: jsonHeaders(60, 600) },
+            );
+          }
         }
       }
     }
@@ -668,11 +766,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-/** Deepest pool among candidates that match the dex hint, falling back to the
- *  deepest candidate overall. */
-function scopedDeepest(candidates: DexPair[], dexHint: string | null): DexPair {
+/** Deepest pool among candidates that match the dex hint; null when the named
+ *  venue has no pool among them — another venue's pool is never a substitute. */
+function scopedDeepest(candidates: DexPair[], dexHint: string | null): DexPair | null {
   const dexMatched = dexHint ? candidates.filter((p) => matchesDex(p, dexHint)) : candidates;
-  return (dexMatched.length ? dexMatched : candidates).reduce(deepest);
+  return dexMatched.length ? dexMatched.reduce(deepest) : null;
 }
 
 // minerId 0 = the node assigns the registration id at registration.
