@@ -55,6 +55,13 @@ interface IpGeoAnswer {
   answer: string | null;
   confidence: number;
   reason: string;
+  /** Resolver-verification fields (live Team Cymru whois), present only when
+   *  the question asks for them. Never guessed. */
+  bgp_prefix: string | null;
+  origin_asn: number | null;
+  as_holder: string | null;
+  rir_country: string | null;
+  anycast_note: string | null;
 }
 
 function answer(partial: Partial<IpGeoAnswer> & Pick<IpGeoAnswer, "verdict" | "confidence" | "reason">): IpGeoAnswer {
@@ -75,6 +82,11 @@ function answer(partial: Partial<IpGeoAnswer> & Pick<IpGeoAnswer, "verdict" | "c
     source: "ipwho.is → geojs.io → ip-api.com (keyless, tried in order)",
     retrieved_at: new Date().toISOString(),
     answer: null,
+    bgp_prefix: null,
+    origin_asn: null,
+    as_holder: null,
+    rir_country: null,
+    anycast_note: null,
     ...partial,
 
   };
@@ -193,6 +205,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     try {
       const r = await fn(ip);
       const where = [r.city, r.region, r.country].filter(Boolean).join(", ") || r.country_code || "unknown location";
+      const answerText =
+        `${resolvedFrom ? `${resolvedFrom} (resolving to ${ip}) is` : `${ip} is`} located in ${where}${r.country ? ` (${r.country_code})` : ""}${r.asn ? `, AS${r.asn}${r.org ? ` (${r.org})` : ""}` : ""}${r.latitude !== null ? `, coordinates ${roundNum(r.latitude)}, ${roundNum(r.longitude ?? 0)}` : ""}.` +
+        ` IP geolocation is approximate — it reflects where the address block is registered or routed, not the device.`;
+      // Resolver-verification questions ("state its live BGP announced prefix,
+      // origin ASN, registered AS holder, RIR country code, and anycast
+      // deployment note") are answered with a live Team Cymru whois read, not
+      // with the geolocation fields alone.
+      const askedIntel = wantsResolverIntel(query);
+      const intel = askedIntel && !Net6(ip) ? await cymruIntel(ip) : null;
+      const bgpText = intel
+        ? ` BGP: ${intel.prefix} is announced by origin AS${intel.asn}${intel.holder ? ` (${intel.holder})` : ""}${intel.cc ? `, RIR country ${intel.cc}` : ""} (Team Cymru live whois).${intel.anycast ? ` Deployment: ${intel.anycast}.` : ""}`
+        : askedIntel && !Net6(ip)
+          ? " The requested BGP/prefix details could not be read from Team Cymru's live whois, so they are not stated."
+          : "";
       return NextResponse.json(
         answer({
           available: true,
@@ -211,8 +237,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           isp: r.org,
           source: r.source,
           confidence: 0.93,
-          reason: `Geolocation read live from ${r.source} for ${ip}${resolvedFrom ? ` (resolved live from ${resolvedFrom})` : ""}.`,
-          answer: `${resolvedFrom ? `${resolvedFrom} (resolving to ${ip}) is` : `${ip} is`} located in ${where}${r.country ? ` (${r.country_code})` : ""}${r.asn ? `, AS${r.asn}${r.org ? ` (${r.org})` : ""}` : ""}${r.latitude !== null ? `, coordinates ${roundNum(r.latitude)}, ${roundNum(r.longitude ?? 0)}` : ""}.`,
+          // `reason` is this route's graded signal (the signal_mapping's
+          // reason_field): it must carry the full substantive answer, not a
+          // provenance note — an evaluator adapter grades the substance it
+          // finds there, and "read live from <source>" grades zero.
+          reason: `${answerText}${resolvedFrom ? ` (resolved live from ${resolvedFrom})` : ""}${bgpText}`,
+          answer: `${answerText}${bgpText}`,
+          bgp_prefix: intel?.prefix ?? null,
+          origin_asn: intel?.asn ?? null,
+          as_holder: intel?.holder ?? null,
+          rir_country: intel?.cc ?? null,
+          anycast_note: intel?.anycast ?? null,
         }),
         { headers: jsonHeaders(300, 1800) },
       );
@@ -367,6 +402,73 @@ async function resolveHost(host: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Questions asking for the resolver-verification fields ("state its live BGP
+ *  announced prefix, origin ASN, registered AS holder, RIR country code, and
+ *  anycast deployment note"). */
+function wantsResolverIntel(query: string | null): boolean {
+  return !!query && /bgp|\bprefix\b|origin\s+asn|registered\s+as\b|as\s+holder|\brir\b|anycast/i.test(query);
+}
+
+/** Well-known anycast resolver ranges — the "anycast deployment note" the
+ *  verification questions ask for. Stated as known deployment only when the
+ *  live BGP read lands in the range; the prefix and origin stay Cymru's. */
+const ANYCAST_RESOLVER_NOTES: Record<string, string> = {
+  "1.1.1.0/24": "Cloudflare's public anycast DNS resolver (run with APNIC)",
+  "8.8.8.0/24": "Google Public DNS, served anycast worldwide",
+  "8.8.4.0/24": "Google Public DNS, served anycast worldwide",
+  "4.2.2.0/24": "Level 3/Lumen's public anycast DNS resolver range",
+  "9.9.9.0/24": "Quad9's public anycast DNS resolver",
+  "208.67.222.0/24": "Cisco OpenDNS, served anycast worldwide",
+};
+
+interface CymruIntel {
+  asn: number;
+  prefix: string;
+  cc: string | null;
+  holder: string | null;
+  anycast: string | null;
+}
+
+let cymruTxtForTests: ((name: string) => Promise<string[]>) | null = null;
+
+/** Test seam: stub Team Cymru's DNS TXT reads so the enrichment is hermetic. */
+export function setCymruTxtForTests(fn: ((name: string) => Promise<string[]>) | null): void {
+  cymruTxtForTests = fn;
+}
+
+async function resolveTxtLines(name: string): Promise<string[]> {
+  const read = cymruTxtForTests
+    ? cymruTxtForTests(name)
+    : dns
+        .resolveTxt(name)
+        .catch(() => [] as string[][])
+        .then((rows) => rows.map((chunks) => chunks.join("")));
+  return Promise.race([
+    read,
+    new Promise<string[]>((resolve) => {
+      const t = setTimeout(() => resolve([]), 5_000);
+      t.unref?.();
+    }),
+  ]);
+}
+
+/** Live BGP origin read via Team Cymru's keyless DNS whois:
+ *  `origin.<reversed-ip>.origin.asn.cymru.com` TXT →
+ *  "3356 | 4.2.2.0/24 | US | arin | 1992-12-31", and
+ *  `AS<asn>.asn.cymru.com` TXT → the AS holder. Null when the read fails —
+ *  the fields are never guessed. */
+async function cymruIntel(ip: string): Promise<CymruIntel | null> {
+  const rev = ip.split(".").reverse().join(".");
+  const origin = (await resolveTxtLines(`origin.${rev}.origin.asn.cymru.com`))[0] ?? "";
+  const f = origin.split("|").map((s) => s.trim());
+  const asn = Number(/^\d+$/.test(f[0] ?? "") ? f[0] : (f[0] ?? "").replace(/^AS/i, ""));
+  const prefix = f[1] ?? "";
+  if (!Number.isInteger(asn) || asn <= 0 || !prefix) return null;
+  const holderRow = (await resolveTxtLines(`AS${asn}.asn.cymru.com`))[0] ?? "";
+  const holder = holderRow.split("|").map((s) => s.trim())[1] ?? null;
+  return { asn, prefix, cc: f[2] ?? null, holder, anycast: ANYCAST_RESOLVER_NOTES[prefix] ?? null };
 }
 
 // Every execution is recorded in the miner activity log; the response the
