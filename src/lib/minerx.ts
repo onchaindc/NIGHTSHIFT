@@ -217,6 +217,13 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   return value;
 }
 
+/** Test hook: clears the TTL cache so a hermetic test can install a fresh
+ *  canned upstream without a previous test's cached value leaking. Never set
+ *  outside vitest. */
+export function __resetMinerxCacheForTests(): void {
+  cache.clear();
+}
+
 /** Read the first present search param among aliases. */
 export function param(url: URL, names: string[]): string {
   for (const n of names) {

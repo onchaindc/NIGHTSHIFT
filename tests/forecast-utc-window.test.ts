@@ -44,16 +44,24 @@ describe("observedDaily reads UTC windows", () => {
   });
 
   it("pins timezone=UTC on the recent-observations read (last week)", async () => {
-    const calls: string[] = [];
-    __setTransportForTests((url) => {
-      calls.push(url);
-      return { status: 200, text: json(recentBody) };
-    });
-    const d = await f.observedDaily(52.52, 13.41, "2026-12-22");
-    expect(calls[0]).toContain("api.open-meteo.com/v1/forecast");
-    expect(calls[0]).toContain("timezone=UTC");
-    expect(d?.precip).toBe(3.2);
-    expect(d?.tempMin).toBe(2.1);
+    // The recent-window pick (daysAgo <= 6) reads TODAY'S clock; 2026-12-22
+    // only lands in that window while the wall clock is near 2026-12-24.
+    // Freeze the clock to the verified day so the test never drifts stale.
+    vi.useFakeTimers({ now: new Date("2026-12-24T12:00:00Z") });
+    try {
+      const calls: string[] = [];
+      __setTransportForTests((url) => {
+        calls.push(url);
+        return { status: 200, text: json(recentBody) };
+      });
+      const d = await f.observedDaily(52.52, 13.41, "2026-12-22");
+      expect(calls[0]).toContain("api.open-meteo.com/v1/forecast");
+      expect(calls[0]).toContain("timezone=UTC");
+      expect(d?.precip).toBe(3.2);
+      expect(d?.tempMin).toBe(2.1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns null when the date has no observation row", async () => {
