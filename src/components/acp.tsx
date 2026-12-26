@@ -115,7 +115,7 @@ export default function Acp() {
       <section aria-label="Provider connection" className="rounded-2xl border border-edge bg-panel p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="x-label">Provider connection</h2>
-          {provider && <span className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${MODE_CHIP[provider.mode] ?? MODE_CHIP.disabled}`}>{provider.mode} transport</span>}
+          {provider && <span className={`rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${MODE_CHIP[provider.mode] ?? MODE_CHIP.disabled}`}>{provider.mode} transport</span>}
         </div>
         {provider ? (
           <div className="mt-3">
@@ -204,7 +204,7 @@ export default function Acp() {
                         </td>
                         <td className="px-3.5 py-2 text-ink-soft">{j.offering}</td>
                         <td className="px-3.5 py-2">
-                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${chip.chip}`}>{chip.word}</span>
+                          <span className={`rounded-[6px] border px-2 py-0.5 text-[10px] font-semibold ${chip.chip}`}>{chip.word}</span>
                         </td>
                         <td className="tabular px-3.5 py-2 text-ink">{money(j.priceUsdCents)}</td>
                         <td className="tabular px-3.5 py-2 text-ink-soft">{money(j.executionCostUsdCents)}</td>

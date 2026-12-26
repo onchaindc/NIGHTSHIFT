@@ -13,13 +13,13 @@
   --font-display: var(--font-instrument), Georgia, "Times New Roman", serif;
 
   /* Surfaces: warm paper + white cards */
-  --color-night: #f7f6f2;
-  --color-panel: #ffffff;
-  --color-panel-2: #ffffff;
-  --color-panel-3: #faf9f6;
-  --color-edge: #e3e0d8;
-  --color-edge-strong: #c9c5ba;
-  --color-hairline: #e3e0d8;
+  --color-night: #f5f3ee;
+  --color-panel: #fffefa;
+  --color-panel-2: #faf8f3;
+  --color-panel-3: #f6f3ec;
+  --color-edge: #e5e1d7;
+  --color-edge-strong: #c6c1b4;
+  --color-hairline: #e5e1d7;
 
   /* Ink: dark hierarchy on paper */
   --color-ink: #16181d;
@@ -56,7 +56,9 @@
   --color-background: #f7f6f2;
   --color-background2: #f7f6f2;
 
-  --radius-card: 8px;
+  --radius-card: 12px;
+  --shadow-card: 0 1px 2px rgba(22, 24, 29, 0.04), 0 10px 28px -20px rgba(22, 24, 29, 0.22);
+  --shadow-card-hover: 0 2px 4px rgba(22, 24, 29, 0.05), 0 18px 40px -22px rgba(22, 24, 29, 0.3);
 }
 
 
@@ -86,6 +88,8 @@ html.dark {
   --color-background2: #14120f;
   --color-surface: #1c1a16;
   --color-surface-2: #221f1a;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -20px rgba(0, 0, 0, 0.6);
+  --shadow-card-hover: 0 2px 6px rgba(0, 0, 0, 0.4), 0 20px 44px -22px rgba(0, 0, 0, 0.7);
 }
 
 html {
@@ -271,6 +275,151 @@ p {
   background: var(--color-edge);
 }
 
+.x-serif {
+  font-family: var(--font-display);
+}
+
+/* ---- Shared surface + control vocabulary --------------------------
+   One card, one tag, one input. New sections compose these instead of
+   hand-rolling capsules, pills and one-off card borders. */
+
+/* Flat card: warm surface, hairline, quiet ambient lift. */
+.x-card {
+  border: 1px solid var(--color-edge);
+  border-radius: 0.875rem;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+/* Interactive card: the same surface that responds to the pointer. */
+.x-card-link {
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+@media (hover: hover) {
+  .x-card-link:hover {
+    border-color: var(--color-edge-strong);
+    box-shadow: var(--shadow-card-hover);
+    transform: translateY(-1px);
+  }
+}
+
+/* Status tag: a small squared label, never a capsule. */
+.x-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--color-edge);
+  border-radius: 0.3125rem;
+  background: var(--color-panel-2);
+  color: var(--color-ink-soft);
+  padding: 0.125rem 0.5rem;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.x-tag-teal {
+  border-color: color-mix(in srgb, var(--color-teal) 28%, transparent);
+  background: color-mix(in srgb, var(--color-teal) 8%, transparent);
+  color: var(--color-teal);
+}
+.x-tag-amber {
+  border-color: color-mix(in srgb, var(--color-amber) 36%, transparent);
+  background: var(--color-amber-soft);
+  color: var(--color-warn-ink);
+}
+.x-tag-risk {
+  border-color: color-mix(in srgb, var(--color-risk) 34%, transparent);
+  background: color-mix(in srgb, var(--color-risk) 7%, transparent);
+  color: var(--color-risk);
+}
+.x-tag-muted {
+  color: var(--color-ink-faint);
+}
+
+/* Ledger dot: the small square-ish status pip that precedes a tag word. */
+.x-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: currentColor;
+  flex: none;
+}
+
+/* Field: same geometry everywhere, visible hover and focus. */
+.x-input {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid var(--color-edge);
+  border-radius: 0.5625rem;
+  background: var(--color-panel-2);
+  color: var(--color-ink);
+  padding: 0 0.75rem;
+  font-size: 13px;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.x-input::placeholder {
+  color: var(--color-ink-faint);
+}
+@media (hover: hover) {
+  .x-input:hover {
+    border-color: var(--color-edge-strong);
+  }
+}
+.x-input:focus {
+  border-color: var(--color-teal);
+  background: var(--color-panel);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-teal) 14%, transparent);
+}
+
+/* Segmented control: two or more exclusive choices in one rail. */
+.x-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--color-edge);
+  border-radius: 0.6875rem;
+  background: var(--color-panel-2);
+}
+.x-seg-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  border-radius: 0.5rem;
+  padding: 0 0.85rem;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+@media (hover: hover) {
+  .x-seg-item:hover {
+    color: var(--color-ink);
+  }
+}
+.x-seg-item[aria-pressed="true"],
+.x-seg-item[aria-selected="true"],
+.x-seg-item[data-active="true"] {
+  background: var(--color-panel);
+  color: var(--color-ink);
+  box-shadow: 0 1px 2px rgba(22, 24, 29, 0.1), 0 0 0 1px var(--color-edge);
+}
+
 /* Disclosure controls get a quiet chevron. */
 details > summary::-webkit-details-marker,
 details > summary::marker {
@@ -312,16 +461,17 @@ textarea {
   justify-content: center;
   gap: 0.5rem;
   min-height: 2.5rem;
-  border-radius: 0.625rem;
+  border-radius: 0.5625rem;
   background: var(--color-ink);
   color: var(--color-night);
-  padding: 0 1.25rem;
+  padding: 0 1.15rem;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.005em;
   box-shadow:
-    0 1px 2px rgba(22, 24, 29, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    0 1px 2px rgba(22, 24, 29, 0.18),
+    0 6px 16px -10px rgba(22, 24, 29, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   transition:
     background-color 0.15s ease,
     box-shadow 0.15s ease,
@@ -341,10 +491,11 @@ textarea {
 
 @media (hover: hover) {
   .btn-primary:hover {
-    background: #2b2f36;
+    background: color-mix(in srgb, var(--color-ink) 88%, var(--color-panel));
     box-shadow:
-      0 3px 10px rgba(22, 24, 29, 0.18),
-      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      0 2px 4px rgba(22, 24, 29, 0.18),
+      0 10px 22px -10px rgba(22, 24, 29, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
     transform: translateY(-1px);
   }
 }
@@ -364,15 +515,16 @@ textarea {
   justify-content: center;
   gap: 0.45rem;
   min-height: 2.5rem;
-  border-radius: 0.625rem;
-  border: 1px solid rgba(15, 118, 110, 0.5);
-  background: rgba(15, 118, 110, 0.08);
+  border-radius: 0.5625rem;
+  border: 1px solid color-mix(in srgb, var(--color-teal) 40%, transparent);
+  background: color-mix(in srgb, var(--color-teal) 7%, transparent);
   color: var(--color-teal);
-  padding: 0 1.25rem;
+  padding: 0 1.15rem;
   font-size: 13px;
   font-weight: 600;
   transition:
     background-color 0.15s ease,
+    border-color 0.15s ease,
     transform 0.15s ease;
 }
 .btn-signal:hover {
@@ -392,17 +544,19 @@ textarea {
   justify-content: center;
   gap: 0.4rem;
   min-height: 2.5rem;
-  border-radius: 0.625rem;
+  border-radius: 0.5625rem;
   border: 1px solid var(--color-edge);
   background: var(--color-panel);
   color: var(--color-ink-soft);
-  padding: 0 0.9rem;
+  padding: 0 0.85rem;
   font-size: 13px;
+  font-weight: 500;
   box-shadow: 0 1px 1px rgba(22, 24, 29, 0.04);
   transition:
     color 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease,
+    background-color 0.15s ease,
     transform 0.15s ease;
 }
 @media (hover: hover) {
@@ -427,9 +581,9 @@ textarea {
   justify-content: center;
   gap: 0.45rem;
   min-height: 2.5rem;
-  border-radius: 0.625rem;
+  border-radius: 0.5625rem;
   border: 1px solid var(--color-edge-strong);
-  background: var(--color-panel-2);
+  background: var(--color-panel);
   color: var(--color-ink);
   padding: 0 1rem;
   font-size: 13px;
@@ -437,6 +591,7 @@ textarea {
   box-shadow: 0 1px 2px rgba(22, 24, 29, 0.06);
   transition:
     border-color 0.15s ease,
+    background-color 0.15s ease,
     box-shadow 0.15s ease,
     transform 0.15s ease;
 }

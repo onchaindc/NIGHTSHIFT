@@ -153,7 +153,7 @@ export default function TelegramMiniAppPage() {
           <p className="text-[11px] uppercase tracking-[0.14em] text-ink-faint">Telegram Mini App</p>
         </div>
         {state.phase === "linked" && (
-          <span className="rounded-full border border-edge bg-panel-2 px-2.5 py-1 text-[11px] text-ink-soft">
+          <span className="rounded-[6px] border border-edge bg-panel-2 px-2.5 py-1 text-[11px] text-ink-soft">
             {formatAddress(state.address)} · {state.role}
           </span>
         )}
