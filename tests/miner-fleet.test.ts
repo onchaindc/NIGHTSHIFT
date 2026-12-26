@@ -48,10 +48,16 @@ function run(partial: Partial<MinerRunRecord>): MinerRunRecord {
 
 describe("NIGHTSHIFT_MINERS roster", () => {
   it("covers the on-chain registration ids exactly once each", () => {
-    const ids = NIGHTSHIFT_MINERS.map((m) => m.minerId).sort((a, b) => a - b);
+    // 18 registered miners carry their on-chain ids; the onchain-state miner
+    // is on the roster pre-registration with minerId 0 until gas lands.
+    const registered = NIGHTSHIFT_MINERS.filter((m) => m.minerId !== 0);
+    const ids = registered.map((m) => m.minerId).sort((a, b) => a - b);
     expect(ids).toEqual([6226, 6227, 6228, 6236, 6237, 6239, 6241, 6243, 6244, 6246, 6247, 6248, 6249, 6250, 6253, 6270, 6272, 6302]);
     expect(new Set(ids).size).toBe(18);
-    expect(new Set(NIGHTSHIFT_MINERS.map((m) => m.slug)).size).toBe(18);
+    expect(new Set(NIGHTSHIFT_MINERS.map((m) => m.slug)).size).toBe(19);
+    const pending = NIGHTSHIFT_MINERS.find((m) => m.slug === "nightshift-onchain-state");
+    expect(pending?.minerId).toBe(0);
+    expect(pending?.endpoint).toBe("/api/miner/onchain");
   });
 
   it("the three Season II miners are on the roster with app endpoints", () => {

@@ -200,7 +200,19 @@ export async function rpc<T = unknown>(url: string, method: string, params: unkn
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     timeoutMs,
   });
-  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
+  if (status < 200 || status >= 300) {
+    // The body usually says WHY (publicnode's "Archive requests require a
+    // personal token" on deep-history reads, rate-limit text, ...); carrying
+    // it lets honest verdicts name the real cause instead of a bare status.
+    let detail = "";
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: string } };
+      detail = parsed.error?.message ?? text.slice(0, 160);
+    } catch {
+      detail = text.slice(0, 160);
+    }
+    throw new Error(`HTTP ${status}${detail ? `: ${detail}` : ""}`);
+  }
   const body = JSON.parse(text) as { result?: T; error?: { message?: string } };
   if (body.error) throw new Error(body.error.message ?? "RPC error");
   return body.result as T;

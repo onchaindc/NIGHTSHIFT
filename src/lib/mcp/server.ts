@@ -90,6 +90,7 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   package: "package supply risk (PACKAGE_SUPPLY_RISK_CHECK)",
   review: "app review signals (APP_REVIEW_SIGNAL_CHECK)",
   research: "research synthesis across the scientific literature (RESEARCH_QUERY_GENERAL, RESEARCH_SYNTHESIS_GENERAL)",
+  onchain: "on-chain state: wallet balance/count at a block, token total supply, transaction lookup, ENS or address balance (ONCHAIN_METRIC_VERIFY_GENERAL, TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL, ONCHAIN_TX_LOOKUP_GENERAL, WALLET_BALANCE_CHECK)",
 };
 
 const SPECIALIST_SLUG_LIST = Object.keys(SPECIALIST_SLUGS).join(", ");

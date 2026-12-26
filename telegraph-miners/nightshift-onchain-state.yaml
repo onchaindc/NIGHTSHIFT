@@ -1,0 +1,153 @@
+version: "1"
+kind: "miner"
+slug: "nightshift-onchain-state"
+protocol: "generic"
+name: "Nightshift On-Chain State (public RPC, keyless)"
+description: >-
+  Four on-chain-state questions, each read live from the chain's own keyless public RPC endpoints (publicnode.com; two endpoints tried per chain so one outage never blanks an answer). A wallet's native balance or outgoing transaction count on ethereum, polygon or arbitrum is read AT the named block (scored field balance_gwei, mirrored in whole units; tx_count rides along). A token's total supply comes from totalSupply() and decimals() eth_calls to the token's own contract, in whole tokens with decimals applied (scored field total_supply); the symbol map only carries contracts whose symbol() and decimals() were verified live before shipping, and an unverified symbol is answered token_not_identified, never a guessed address. A transaction hash resolves to status confirmed/reverted/pending/not_found with sender, recipient, scored block_number and value. A wallet balance check reads an address or ENS name's native or ERC-20 balance in whole units (ENS resolves through the mainnet registry and resolver). An unknown address, symbol, chain or hash is answered as an honest negative, never a guess. Sources: public JSON-RPC endpoints per chain (keyless). Every answer carries verified, label, confidence, reason and the source; when a read fails the scored field is null and verified is false.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/onchain"
+    method: "GET"
+    description: "On-chain state cluster: wallet balance/count at a block, token total supply, transaction lookup, wallet (ENS or address) balance."
+    intents:
+      - "ONCHAIN_METRIC_VERIFY_GENERAL"
+      - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
+      - "ONCHAIN_TX_LOOKUP_GENERAL"
+      - "WALLET_BALANCE_CHECK"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            description: "The question in plain language, e.g. balance of 0x… on ethereum at block 20000000"
+        optional:
+          - name: "intent"
+            type: "string"
+            description: "Which intent to serve; inferred from the other params when omitted"
+          - name: "address"
+            type: "string"
+            description: "Wallet address (0x…) or ENS name"
+          - name: "block"
+            type: "string"
+            description: "Block number for a historical read; latest when omitted"
+          - name: "chain"
+            type: "string"
+            description: "Chain name: ethereum, polygon, arbitrum, base, bsc or optimism"
+          - name: "metric"
+            type: "string"
+            description: "balance or tx_count (ONCHAIN_METRIC_VERIFY_GENERAL)"
+          - name: "token"
+            type: "string"
+            description: "Token symbol or contract address, and its chain"
+          - name: "tx_hash"
+            type: "string"
+            description: "Transaction hash (0x + 64 hex)"
+output_schema:
+  type: "object"
+  required:
+    - "verified"
+    - "balance_gwei"
+    - "total_supply"
+    - "block_number"
+    - "balance"
+  properties:
+    balance_gwei:
+      type:
+        - "number"
+        - "null"
+    total_supply:
+      type:
+        - "number"
+        - "null"
+    block_number:
+      type:
+        - "number"
+        - "null"
+    balance:
+      type:
+        - "number"
+        - "null"
+    status:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "confirmed"
+        - "reverted"
+        - "pending"
+        - "not_found"
+        - "null"
+    verified:
+      type: "boolean"
+    label:
+      type: "string"
+    confidence:
+      type: "number"
+      minimum: 0
+      maximum: 1
+    reason:
+      type: "string"
+    answer:
+      type:
+        - "string"
+        - "null"
+intent_mapping:
+  ONCHAIN_METRIC_VERIFY_GENERAL:
+    endpoint: "/api/miner/onchain"
+    input:
+      address: { from: address }
+      block: { from: block }
+      chain: { from: chain }
+      metric: { from: metric }
+    output:
+      balance_gwei: { path: balance_gwei }
+      tx_count: { path: tx_count }
+  TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL:
+    endpoint: "/api/miner/onchain"
+    input:
+      token: { from: token }
+      chain: { from: chain }
+    output:
+      total_supply: { path: total_supply }
+  ONCHAIN_TX_LOOKUP_GENERAL:
+    endpoint: "/api/miner/onchain"
+    input:
+      tx_hash: { from: tx_hash }
+      chain: { from: chain }
+    output:
+      block_number: { path: block_number }
+      status: { path: status }
+      value_eth: { path: value_eth }
+  WALLET_BALANCE_CHECK:
+    endpoint: "/api/miner/onchain"
+    input:
+      address: { from: address }
+      chain: { from: chain }
+      token: { from: token }
+    output:
+      balance: { path: balance }
+semantics:
+  supported_intents:
+    - "ONCHAIN_METRIC_VERIFY_GENERAL"
+    - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
+    - "ONCHAIN_TX_LOOKUP_GENERAL"
+    - "WALLET_BALANCE_CHECK"
+  signal_mapping:
+    label_field: "label"
+    confidence_field: "confidence"
+    reason_field: "reason"
