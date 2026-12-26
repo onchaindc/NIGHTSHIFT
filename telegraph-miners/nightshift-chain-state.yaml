@@ -1,8 +1,8 @@
 version: "1"
 kind: "miner"
-slug: "nightshift-chain-state"
+slug: nightshift-chain-state
 protocol: "generic"
-name: "Nightshift Chain State (public RPC gas, keyless)"
+name: Nightshift Chain State (public RPC gas, keyless)
 description: >-
   Current gas price on a named blockchain network, read live from the chain's own public RPC endpoints (keyless chainlist catalog, endpoints verified live, two independent RPCs tried so one endpoint's outage never blanks the answer). The scored field is gas_price_gwei, mirrored under gas_gwei; base fee, priority fee and the wei value are returned with it. An unknown chain is answered chain_not_identified, never a guess. Sources: public JSON-RPC endpoints per chain (chainlist.org catalog; keyless). Every answer carries verified, confidence, reason and the source; when no RPC can settle the question the scored field is null and verified is false.
 base_url: "https://nightshift-telegraph.vercel.app"
@@ -22,6 +22,7 @@ errors:
   message_path: "error"
 endpoints:
   - path: "/api/miner/gas"
+    external_path: "/api/miner/gas"
     method: "GET"
     description: "Current gas price in gwei for one blockchain network, from the chain's public RPCs."
     intents:
@@ -31,6 +32,7 @@ endpoints:
         required:
           - name: "chain"
             type: "string"
+            intents: ['*']
             description: "Blockchain network, e.g. ethereum"
 output_schema:
   type: "object"
