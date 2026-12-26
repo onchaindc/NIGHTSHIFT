@@ -42,7 +42,7 @@ export function SiteFooter() {
               The public view of Telegraph. Browse who answers, see the price, and verify the settlement behind each
               answer.
             </p>
-            <p className="mt-5 inline-flex items-center gap-2 rounded-full border border-edge bg-panel px-3 py-1.5 text-[11px] text-ink-faint">
+            <p className="mt-5 inline-flex items-center gap-2 text-[11px] text-ink-faint">
               <span aria-hidden className="size-1.5 rounded-full bg-teal" />
               Sepolia testnet
             </p>

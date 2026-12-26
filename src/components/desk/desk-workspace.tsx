@@ -89,7 +89,7 @@ function EvidenceCard({ e }: { e: DeskEvidence }) {
     <li className={`rounded-2xl border bg-panel p-4 ${failed ? "border-risk/40" : "border-edge"}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] font-semibold text-ink">{e.title}</p>
-        <span className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${tone.chip}`}>{word}</span>
+        <span className={`rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${tone.chip}`}>{word}</span>
       </div>
       {failed && (
         <p className="mt-1.5 text-[11.5px] font-medium text-risk">
@@ -514,7 +514,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
               <div className="mt-2 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                 <h3 className="min-w-0 text-[16.5px] font-semibold leading-snug text-ink sm:text-[18px]">{inv.report.headline}</h3>
                 <span
-                  className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${
+                  className={`shrink-0 rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${
                     inv.report.confidence === "signal_verified"
                       ? "border-teal/40 bg-teal/10 text-teal"
                       : inv.report.confidence === "partially_verified"
@@ -541,7 +541,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
               <div className="mt-4 rounded-xl border border-edge bg-panel-2/60 p-3.5 sm:p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${
+                    className={`rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${
                       VERDICT_CHIP[inv.report.assessment.verdict] ?? VERDICT_CHIP.insufficient_verified_evidence
                     }`}
                   >
@@ -591,7 +591,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
                       <li key={f.id} className="rounded-xl border border-edge bg-panel-2 px-3.5 py-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="min-w-0 text-[13px] font-semibold text-ink">{f.title}</p>
-                          <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${SEVERITY_CHIP[f.severity]}`}>{f.severity}</span>
+                          <span className={`shrink-0 rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${SEVERITY_CHIP[f.severity]}`}>{f.severity}</span>
                         </div>
                         <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">{f.detail}</p>
                         <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">{f.significance}</p>
@@ -607,7 +607,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
                             <li key={f.id} className="rounded-xl border border-edge bg-panel-2 px-3.5 py-2.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <p className="min-w-0 text-[13px] font-semibold text-ink">{f.title}</p>
-                                <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${SEVERITY_CHIP[f.severity]}`}>{f.severity}</span>
+                                <span className={`shrink-0 rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide ${SEVERITY_CHIP[f.severity]}`}>{f.severity}</span>
                               </div>
                               <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">{f.detail}</p>
                               <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">{f.significance}</p>
@@ -632,7 +632,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
                   <div className="mt-4 border-t border-edge pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-faint">Verified facts — the records behind this report</p>
-                      <span className="rounded-full border border-teal/30 bg-teal/5 px-2 py-0.5 text-[10.5px] font-semibold text-teal tabular">{verifiedRecords.length}</span>
+                      <span className="rounded-[6px] border border-teal/30 bg-teal/5 px-2 py-0.5 text-[10.5px] font-semibold text-teal tabular">{verifiedRecords.length}</span>
                     </div>
                     {verifiedRecords.length === 0 ? (
                       <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
@@ -662,7 +662,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
                   <div className="mt-3 border-t border-edge pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-risk">Verification failures — retained for investigation, never facts</p>
-                      <span className="rounded-full border border-risk/30 bg-risk/5 px-2 py-0.5 text-[10.5px] font-semibold text-risk tabular">{failedRecords.length}</span>
+                      <span className="rounded-[6px] border border-risk/30 bg-risk/5 px-2 py-0.5 text-[10.5px] font-semibold text-risk tabular">{failedRecords.length}</span>
                     </div>
                     <ul className="mt-2 space-y-2">
                       {failedRecords.map((e) => (
@@ -704,7 +704,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="min-w-0 text-[12.5px] font-semibold text-ink">{d.title}</p>
                           {d.kind === "provider_disagreement" && (
-                            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${d.material ? "border-risk/40 bg-risk/5 text-risk" : "border-edge bg-panel-2 text-ink-faint"}`}>
+                            <span className={`shrink-0 rounded-[6px] border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${d.material ? "border-risk/40 bg-risk/5 text-risk" : "border-edge bg-panel-2 text-ink-faint"}`}>
                               {d.material ? "material contradiction" : "measurement difference"}
                             </span>
                           )}
@@ -722,7 +722,7 @@ export function DeskWorkspace({ investigationId }: { investigationId: string }) 
                     <li key={s.id} className="rounded-xl border border-edge bg-panel-2 px-3.5 py-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="min-w-0 text-[12.5px] font-semibold text-ink">{s.title}</p>
-                        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${PROVENANCE_CHIP[s.provenance]?.chip ?? PROVENANCE_CHIP.missing.chip}`}>
+                        <span className={`shrink-0 rounded-[6px] border px-2 py-0.5 text-[10px] font-semibold ${PROVENANCE_CHIP[s.provenance]?.chip ?? PROVENANCE_CHIP.missing.chip}`}>
                           {PROVENANCE_CHIP[s.provenance]?.word ?? s.provenance}
                         </span>
                       </div>
@@ -971,7 +971,7 @@ function WalkthroughView({ w }: { w: DeskWalkthrough }) {
             const tone = WALKTHROUGH_OUTCOME[v.outcome] ?? WALKTHROUGH_OUTCOME.not_purchased;
             return (
               <li key={`${v.capability}:${v.outcome}`} className="flex flex-wrap items-center gap-2 text-[11.5px]">
-                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone.chip}`}>{tone.word}</span>
+                <span className={`shrink-0 rounded-[6px] border px-2 py-0.5 text-[10px] font-semibold ${tone.chip}`}>{tone.word}</span>
                 <span className="min-w-0 text-ink-soft">
                   {v.label} {v.signalHash ? <span className="font-mono text-[10px] text-ink-faint">{shortHash(v.signalHash)}</span> : null}
                 </span>
@@ -987,7 +987,7 @@ function WalkthroughView({ w }: { w: DeskWalkthrough }) {
             <li key={d.title} className="text-[11.5px] text-ink-soft">
               <span className={`font-medium ${d.material ? "text-risk" : "text-ink"}`}>{d.title}</span>
               {d.material !== null && (
-                <span className={`ml-1.5 rounded-full border px-1.5 py-px text-[9.5px] font-semibold uppercase ${d.material ? "border-risk/40 bg-risk/5 text-risk" : "border-edge bg-panel-2 text-ink-faint"}`}>
+                <span className={`ml-1.5 rounded-[6px] border px-1.5 py-px text-[9.5px] font-semibold uppercase ${d.material ? "border-risk/40 bg-risk/5 text-risk" : "border-edge bg-panel-2 text-ink-faint"}`}>
                   {d.material ? "material" : "measurement difference"}
                 </span>
               )}
@@ -1013,7 +1013,7 @@ function WalkthroughView({ w }: { w: DeskWalkthrough }) {
         {assessment ? (
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-2 text-[12px]">
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${VERDICT_CHIP[assessment.verdict] ?? VERDICT_CHIP.insufficient_verified_evidence}`}>
+              <span className={`rounded-[6px] border px-2 py-0.5 text-[10px] font-semibold uppercase ${VERDICT_CHIP[assessment.verdict] ?? VERDICT_CHIP.insufficient_verified_evidence}`}>
                 {assessment.verdictLabel}
               </span>
               <span className="text-ink-faint">{CONFIDENCE_WORD[assessment.confidence] ?? assessment.confidence}</span>

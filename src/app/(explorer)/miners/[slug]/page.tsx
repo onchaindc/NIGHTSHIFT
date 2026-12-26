@@ -117,7 +117,7 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
               <Link
                 key={i}
                 href={askHref(i)}
-                className="tabular rounded-full border border-edge bg-panel px-2.5 py-1 text-[11px] text-ink-soft transition-colors hover:border-amber hover:text-amber"
+                className="tabular rounded-[6px] border border-edge bg-panel px-2.5 py-1 text-[11px] text-ink-soft transition-colors hover:border-amber hover:text-amber"
               >
                 {i} →
               </Link>
@@ -165,7 +165,7 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
             <Link
               key={i}
               href={`/intents/${encodeURIComponent(i)}`}
-              className="rounded-full border border-edge bg-panel px-3 py-1.5 text-[12px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
+              className="rounded-[6px] border border-edge bg-panel px-3 py-1.5 text-[12px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
             >
               {i.toLowerCase().replaceAll("_", " ")}
             </Link>
@@ -262,11 +262,11 @@ export default async function MinerDetailPage({ params }: { params: Promise<{ sl
                     <li key={r.id} className="px-4 py-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                         <span className="tabular shrink-0 text-[10.5px] text-ink-faint">{fmtRunTime(r.ts)}</span>
-                        <span className="tabular truncate rounded-full border border-edge bg-panel-2 px-2 py-0.5 text-[9.5px] text-ink-soft">
+                        <span className="tabular truncate rounded-[6px] border border-edge bg-panel-2 px-2 py-0.5 text-[9.5px] text-ink-soft">
                           {(r.intent ?? "").toLowerCase().replaceAll("_", " ")}
                         </span>
                         {r.verdict && (
-                          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] font-medium ${VERDICT_CHIP[tone]}`}>{r.verdict}</span>
+                          <span className={`shrink-0 rounded-[6px] border px-2 py-0.5 text-[9.5px] font-medium ${VERDICT_CHIP[tone]}`}>{r.verdict}</span>
                         )}
                         {typeof r.confidence === "number" && (
                           <span className="tabular shrink-0 text-[10.5px] text-ink-faint">conf {r.confidence.toFixed(2)}</span>

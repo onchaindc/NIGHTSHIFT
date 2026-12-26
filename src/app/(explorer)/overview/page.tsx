@@ -119,7 +119,7 @@ function SnapshotStrip({ stats, failedNames }: { stats: SnapshotStat[]; failedNa
   return (
     <section aria-label="Operational snapshot" className="mt-4">
       <h2 className="x-label">OPERATIONAL SNAPSHOT</h2>
-      <div className="relative mt-2 overflow-hidden rounded-2xl border border-edge bg-panel shadow-sm">
+      <div className="x-card relative mt-2 overflow-hidden">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
         <div className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x sm:divide-edge">
           {stats.map((s) => {
@@ -306,13 +306,13 @@ function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
 function NetworkBand({ data }: { data: NetworkDirectoryData }) {
   return (
     <section id="network" aria-label="The Telegraph network" className="mt-10 scroll-mt-20">
-      <div className="relative overflow-hidden rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5">
+      <div className="x-card relative overflow-hidden px-4 py-4 sm:px-6 sm:py-5">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
           <Link
             href="/terminal"
-            className="group inline-flex items-center gap-1.5 rounded-full border border-teal bg-teal/5 px-3 py-1.5 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
+            className="group inline-flex items-center gap-1.5 rounded-[6px] border border-teal bg-teal/5 px-3 py-1.5 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
           >
             <Terminal size={12} aria-hidden />
             Ask the network
@@ -356,7 +356,7 @@ function NetworkBand({ data }: { data: NetworkDirectoryData }) {
                 <Link
                   key={i.href}
                   href={i.href}
-                  className="rounded-full border border-edge bg-panel px-3 py-1.5 text-[11.5px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
+                  className="rounded-[6px] border border-edge bg-panel px-3 py-1.5 text-[11.5px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
                 >
                   {i.name}
                   <span className="tabular ml-1.5 text-ink-faint">{i.minerCount}</span>

@@ -947,7 +947,7 @@ export default function TerminalClient({
             <li key={s} className="flex items-center gap-2">
               <span
                 aria-current={active ? "step" : undefined}
-                className={`tabular rounded-full px-2 py-0.5 ${active ? "bg-amber-soft text-amber-deep" : done ? "text-teal" : ""}`}
+                className={`tabular rounded-[6px] px-2 py-0.5 ${active ? "bg-amber-soft text-amber-deep" : done ? "text-teal" : ""}`}
               >
                 {i + 1}. {label}
               </span>
@@ -980,7 +980,7 @@ export default function TerminalClient({
                 setNodeVerdict(null);
                 setChallenge(null);
               }}
-              className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${devMode ? "border-amber/50 bg-amber-soft text-amber-deep" : "border-edge text-ink-faint hover:text-ink-soft"}`}
+              className={`rounded-[6px] border px-2.5 py-1 text-[11px] font-medium transition-colors ${devMode ? "border-amber/50 bg-amber-soft text-amber-deep" : "border-edge text-ink-faint hover:text-ink-soft"}`}
             >
               Developer mode
             </button>

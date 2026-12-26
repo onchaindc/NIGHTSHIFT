@@ -46,12 +46,12 @@ const ICONS = {
 
 type Tone = "ok" | "found" | "negative" | "unavailable" | "error";
 
-const TONE_STYLE: Record<Tone, { chip: string; label: string; Icon: typeof ShieldCheck; word: string }> = {
-  ok: { chip: "border-teal/35 bg-teal/10 text-teal", label: "text-teal", Icon: ShieldCheck, word: "verified" },
-  found: { chip: "border-amber/40 bg-amber/10 text-amber-deep", label: "text-amber-deep", Icon: TriangleAlert, word: "found" },
-  negative: { chip: "border-edge bg-panel-3 text-ink-soft", label: "text-ink-soft", Icon: CircleMinus, word: "clear" },
-  unavailable: { chip: "border-edge bg-panel-3 text-ink-faint", label: "text-ink-faint", Icon: CircleMinus, word: "unavailable" },
-  error: { chip: "border-risk/40 bg-risk/10 text-risk", label: "text-risk", Icon: TriangleAlert, word: "upstream error" },
+const TONE_STYLE: Record<Tone, { chip: string; bar: string; label: string; Icon: typeof ShieldCheck; word: string }> = {
+  ok: { chip: "x-tag x-tag-teal", bar: "bg-teal", label: "text-teal", Icon: ShieldCheck, word: "verified" },
+  found: { chip: "x-tag x-tag-amber", bar: "bg-amber", label: "text-warn-ink", Icon: TriangleAlert, word: "found" },
+  negative: { chip: "x-tag", bar: "bg-ink-faint", label: "text-ink-soft", Icon: CircleMinus, word: "clear" },
+  unavailable: { chip: "x-tag x-tag-muted", bar: "bg-edge-strong", label: "text-ink-faint", Icon: CircleMinus, word: "unavailable" },
+  error: { chip: "x-tag x-tag-risk", bar: "bg-risk", label: "text-risk", Icon: TriangleAlert, word: "upstream error" },
 };
 
 const NEGATIVE_VERDICTS = new Set(["no_hazard_found", "no_recalls_found", "clear", "no_mapped_feature", "not_currently_observed", "package_not_found", "app_not_found", "patent_not_found", "company_not_found", "unregistered"]);
@@ -146,8 +146,11 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
 
   return (
     <div className="mt-8">
-      {/* The ten specialists — one row, horizontally scrollable on phones */}
-      <nav aria-label="Specialists" className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:flex-wrap sm:px-0">
+      {/* The ten specialists — a tab rail: one hairline, a teal active rule. */}
+      <nav
+        aria-label="Specialists"
+        className="-mx-4 flex snap-x gap-0 overflow-x-auto border-b border-edge px-4 sm:mx-0 sm:flex-wrap sm:px-0"
+      >
         {SPECIALISTS.map((spec) => {
           const Icon = ICONS[spec.icon];
           const active = spec.key === selected.key;
@@ -157,11 +160,13 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
               type="button"
               onClick={() => select(spec)}
               aria-pressed={active}
-              className={`flex shrink-0 snap-start items-center gap-2 rounded-full border px-3.5 py-2 text-[12.5px] transition-all duration-150 ${
-                active ? "border-teal/50 bg-teal/10 font-medium text-teal" : "border-edge bg-panel-2 text-ink-soft hover:border-edge-strong hover:text-ink"
+              className={`group -mb-px flex shrink-0 snap-start items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-[12.5px] transition-colors duration-150 first:pl-0 ${
+                active
+                  ? "border-teal font-semibold text-ink"
+                  : "border-transparent text-ink-soft hover:border-edge-strong hover:text-ink"
               }`}
             >
-              <Icon size={14} aria-hidden className={active ? "text-teal" : "text-ink-faint"} />
+              <Icon size={14} aria-hidden className={active ? "text-teal" : "text-ink-faint group-hover:text-ink-soft"} />
               {spec.name}
             </button>
           );
@@ -178,7 +183,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
         {/* Form */}
-        <section aria-label="Inputs" className="rounded-2xl border border-edge bg-panel p-4 sm:p-5">
+        <section aria-label="Inputs" className="x-card h-fit p-4 sm:p-5">
           <p className="x-label !text-[11px]">ASK THE SPECIALIST — FREE</p>
           <div className="mt-3 space-y-3.5">
             {selected.params.map((p) => (
@@ -192,7 +197,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
                   }}
                   placeholder={p.placeholder}
                   inputMode={p.name === "date" ? "numeric" : undefined}
-                  className="mt-1 w-full rounded-lg border border-edge bg-panel-2 px-3 py-2 text-[13px] text-ink placeholder:text-ink-faint focus:border-teal/50 focus:outline-none"
+                  className="x-input mt-1"
                 />
                 {p.hint && <span className="mt-1 block text-[10.5px] text-ink-faint">{p.hint}</span>}
               </label>
@@ -223,7 +228,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
                     key={ex.label}
                     type="button"
                     onClick={() => loadExample(ex.fill)}
-                    className="rounded-md border border-edge bg-panel-2 px-2.5 py-1 text-[11.5px] text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
+                    className="rounded-[6px] border border-edge bg-panel-2 px-2.5 py-1 text-[11.5px] text-ink-soft transition-colors hover:border-edge-strong hover:bg-panel hover:text-ink"
                   >
                     {ex.label}
                   </button>
@@ -238,7 +243,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
         {/* Result */}
         <section aria-label="Result" aria-live="polite" className="min-w-0">
           {result.status === "idle" && (
-            <div className="rounded-2xl border border-dashed border-edge bg-panel/50 px-5 py-10 text-center">
+            <div className="grid min-h-[220px] place-items-center rounded-[14px] border border-dashed border-edge bg-panel/50 px-5 py-10 text-center">
               <p className="text-[12.5px] text-ink-faint">
                 Pick a specialist, fill the form (or tap an example), and the verdict lands here with its scored fields and provenance.
               </p>
@@ -246,7 +251,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
           )}
 
           {result.status === "loading" && (
-            <div className="animate-pulse rounded-2xl border border-edge bg-panel p-5">
+            <div className="x-card animate-pulse p-5">
               <div className="h-5 w-36 rounded bg-panel-3" />
               <div className="mt-4 space-y-2.5">
                 {selected.scoredFields.map((f) => (
@@ -257,7 +262,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
           )}
 
           {result.status === "failed" && (
-            <div className="rounded-2xl border border-risk/40 bg-risk/5 p-5">
+            <div className="rounded-[14px] border border-risk/40 bg-risk/5 p-5">
               <p className="text-[13px] text-risk">The desk could not complete the check: {result.error}</p>
             </div>
           )}
@@ -265,28 +270,29 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
           {result.status === "done" && result.data && (
             <div className="space-y-4">
               {/* Verdict banner */}
-              <div className={`flex flex-wrap items-center gap-2.5 rounded-2xl border px-4 py-3.5 ${TONE_STYLE[toneOf(verdict!)].chip}`}>
-                {(() => {
-                  const T = TONE_STYLE[toneOf(verdict!)];
-                  return (
-                    <>
-                      <T.Icon size={15} aria-hidden />
-                      <p className="text-[13px] font-semibold">{T.word}</p>
-                      <p className="text-[12px] opacity-80">verdict: <span className="tabular">{verdict}</span></p>
-                      <p className="ml-auto tabular text-[11.5px] opacity-80">
-                        confidence {typeof result.data.confidence === "number" ? result.data.confidence.toFixed(2) : "—"}
-                      </p>
-                    </>
-                  );
-                })()}
-              </div>
+              {(() => {
+                const T = TONE_STYLE[toneOf(verdict!)];
+                return (
+                  <div className="x-card relative flex flex-wrap items-center gap-x-3 gap-y-2 overflow-hidden px-4 py-3.5">
+                    <span aria-hidden className={`absolute inset-y-0 left-0 w-[3px] ${T.bar}`} />
+                    <T.Icon size={16} aria-hidden className={T.label} />
+                    <p className={`text-[14px] font-semibold ${T.label}`}>{T.word}</p>
+                    <span className={T.chip}>
+                      verdict: <span className="tabular">{verdict}</span>
+                    </span>
+                    <p className="ml-auto tabular text-[11.5px] text-ink-faint">
+                      confidence {typeof result.data.confidence === "number" ? result.data.confidence.toFixed(2) : "—"}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* The miner's own answer sentence — every verdict speaks:
                   when a branch ships no answer string, the reason IS the
                   miner's sentence, so it stands in the quote box rather
                   than leaving an empty result card. */}
               {(typeof result.data.answer === "string" || typeof result.data.reason === "string") && (
-                <div className="flex gap-2.5 rounded-2xl border border-edge bg-panel px-4 py-3.5">
+                <div className="x-card flex gap-2.5 px-4 py-3.5">
                   <Quote size={14} aria-hidden className="mt-0.5 shrink-0 text-ink-faint" />
                   <p className="text-[13px] leading-relaxed text-ink">
                     {typeof result.data.answer === "string" ? result.data.answer : String(result.data.reason ?? "")}
@@ -295,7 +301,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
               )}
 
               {/* Scored fields first, then the rest */}
-              <div className="rounded-2xl border border-edge bg-panel p-4 sm:p-5">
+              <div className="x-card p-4 sm:p-5">
                 <p className="x-label !text-[11px]">SCORED FIELDS</p>
                 <dl className="mt-3 grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
                   {selected.scoredFields.map((f) => (
@@ -335,7 +341,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
               </div>
 
               {/* The full field set, collapsed */}
-              <details className="rounded-2xl border border-edge bg-panel px-4 py-3">
+              <details className="x-card px-4 py-3">
                 <summary className="cursor-pointer text-[12px] text-ink-faint transition-colors hover:text-ink-soft">Every field the miner returned</summary>
                 <dl className="mt-3 space-y-1.5">
                   {Object.entries(result.data)
@@ -350,7 +356,7 @@ export function SpecialistDesk({ initialKey }: { initialKey: string | null }) {
               </details>
 
               {/* Provenance + the miner's reason */}
-              <div className="rounded-2xl border border-edge bg-panel-2 px-4 py-3.5">
+              <div className="rounded-[12px] border border-edge bg-panel-2 px-4 py-3.5">
                 <p className="text-[11px] leading-relaxed text-ink-faint">
                   Source: <span className="text-ink-soft">{String(result.data.source ?? "—")}</span>
                   {typeof result.data.retrieved_at === "string" ? ` · read at ${result.data.retrieved_at}` : ""}
