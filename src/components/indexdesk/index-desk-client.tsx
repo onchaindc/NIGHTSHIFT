@@ -101,7 +101,7 @@ const STATUS_TONE: Record<string, string> = {
 
 function Chip({ label, tone }: { label: string; tone: string }) {
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] ${tone}`}>
+    <span className={`inline-flex items-center rounded-[6px] border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] ${tone}`}>
       {label}
     </span>
   );

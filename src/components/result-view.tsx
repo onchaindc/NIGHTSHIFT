@@ -263,7 +263,7 @@ function VerdictBadge({ verdict }: { verdict: string }) {
       ? "border-risk/40 bg-risk/5 text-risk"
       : "border-amber/40 bg-amber-soft text-amber-deep";
   return (
-    <span className={`rounded-full border px-2.5 py-1 text-[11.5px] font-semibold ${tone}`}>
+    <span className={`rounded-[6px] border px-2.5 py-1 text-[11.5px] font-semibold ${tone}`}>
       {verdict}
     </span>
   );

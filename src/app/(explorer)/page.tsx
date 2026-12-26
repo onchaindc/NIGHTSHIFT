@@ -32,10 +32,10 @@ function AskLifecycle({ offer }: { offer: LiveChallengeOffer | null }) {
   ];
 
   return (
-    <figure className="x-sheen relative overflow-hidden rounded-3xl border border-edge bg-panel p-6 shadow-[0_24px_60px_-40px_rgba(22,24,29,0.4)] sm:p-7">
+    <figure className="x-sheen x-card relative overflow-hidden p-6 sm:p-7">
       <figcaption className="flex items-center justify-between gap-3">
         <p className="text-[13px] font-semibold text-ink">How an ask works</p>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-teal/25 bg-teal/5 px-2.5 py-1 text-[11px] font-medium text-teal">
+        <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-teal/25 bg-teal/5 px-2.5 py-1 text-[11px] font-medium text-teal">
           <span aria-hidden className="x-live-dot h-1.5 w-1.5 rounded-full bg-teal" />
           Live
         </span>
@@ -48,7 +48,7 @@ function AskLifecycle({ offer }: { offer: LiveChallengeOffer | null }) {
           <li key={s.n} className="relative">
             <span
               aria-hidden
-              className="tabular absolute -left-[30px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-edge-strong bg-panel text-[9px] text-ink-faint"
+              className="tabular absolute -left-[30px] top-0.5 flex h-4 w-4 items-center justify-center rounded-[6px] border border-edge-strong bg-panel text-[9px] text-ink-faint"
             >
               {s.n}
             </span>
@@ -94,7 +94,7 @@ function friendlyChainLabel(network: string | null | undefined): string {
 function ChallengeContract({ offer }: { offer: LiveChallengeOffer | null }) {
   if (!offer) {
     return (
-      <div className="rounded-2xl border border-edge bg-panel p-6 sm:p-7">
+      <div className="x-card p-6 sm:p-7">
         <p className="text-[15px] font-semibold text-ink">The node is not publishing a challenge right now</p>
         <p className="mt-2 max-w-[54ch] text-[13.5px] leading-relaxed text-ink-soft">
           A price appears here as soon as the test ask receives a payment challenge. Reload in a moment.
@@ -104,7 +104,7 @@ function ChallengeContract({ offer }: { offer: LiveChallengeOffer | null }) {
   }
   const price = microcents(Number(offer.amount));
   return (
-    <div className="rounded-2xl border border-edge bg-panel p-6 sm:p-7">
+    <div className="x-card p-6 sm:p-7">
       <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
         <div>
           <dt className="text-[12px] text-ink-faint">Price per ask</dt>
@@ -247,7 +247,7 @@ export default async function OverviewPage() {
         <div className="relative mx-auto grid max-w-6xl gap-12 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16 lg:py-24">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center rounded-full border border-edge bg-panel px-3 py-1 text-[11.5px] font-medium text-ink-soft">
+              <span className="inline-flex items-center rounded-[6px] border border-edge bg-panel px-3 py-1 text-[11.5px] font-medium text-ink-soft">
                 NIGHTSHIFT / Agent commerce network
               </span>
               <NetworkBadge live={allOk} />
@@ -317,11 +317,11 @@ export default async function OverviewPage() {
                   </>
                 );
                 return c.href ? (
-                  <Link key={c.label} href={c.href} className="rise-in rise-in-item rounded-2xl border border-edge bg-panel p-5 transition-colors hover:border-edge-strong">
+                  <Link key={c.label} href={c.href} className="rise-in rise-in-item x-card x-card-link p-5">
                     {card}
                   </Link>
                 ) : (
-                  <div key={c.label} className="rise-in rise-in-item rounded-2xl border border-edge bg-panel p-5">
+                  <div key={c.label} className="rise-in rise-in-item x-card p-5">
                     {card}
                   </div>
                 );
@@ -353,7 +353,7 @@ export default async function OverviewPage() {
             {journey.map((s) => (
               <li
                 key={s.n}
-                className="rise-in rise-in-item relative rounded-2xl border border-edge bg-panel p-5"
+                className="rise-in rise-in-item x-card relative p-5"
               >
                 <div className="flex items-center gap-2.5">
                   <span
@@ -388,7 +388,7 @@ export default async function OverviewPage() {
       {/* Closing door: one action, one surface */}
       <section className="x-reveal border-b border-edge">
         <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-          <div className="x-sheen relative flex flex-wrap items-center justify-between gap-8 overflow-hidden rounded-3xl border border-edge bg-panel p-7 sm:p-10">
+          <div className="x-sheen x-card relative flex flex-wrap items-center justify-between gap-8 overflow-hidden p-7 sm:p-10">
             <div className="min-w-0 max-w-xl">
               <p className="x-eyebrow">Try it yourself</p>
               <h2 className="x-display-2 mt-3 text-balance text-ink">Write a question, see the price, approve it.</h2>

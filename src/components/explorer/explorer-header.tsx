@@ -40,7 +40,7 @@ export function ExplorerHeader() {
           <Link
             href="/terminal"
             aria-label="Ask the network"
-            className="group inline-flex min-h-9 items-center gap-2 rounded-full bg-ink px-4 text-[12.5px] font-semibold text-night shadow-[0_1px_2px_rgba(22,24,29,0.18)] ring-1 ring-ink/10 transition-all duration-200 hover:-translate-y-px hover:shadow-[0_4px_14px_-4px_rgba(22,24,29,0.4)] active:translate-y-0"
+            className="group inline-flex min-h-9 items-center gap-2 rounded-[9px] bg-ink px-3.5 text-[12.5px] font-semibold text-night shadow-[0_1px_2px_rgba(22,24,29,0.18),0_6px_16px_-10px_rgba(22,24,29,0.45)] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_2px_4px_rgba(22,24,29,0.18),0_10px_22px_-10px_rgba(22,24,29,0.5)] active:translate-y-0"
           >
             <span aria-hidden className="size-1.5 rounded-full bg-teal transition-colors group-hover:bg-amber" />
             Ask

@@ -32,7 +32,7 @@ export default function InvestigationsPage() {
           href="/desk"
           className="group flex flex-col rounded-2xl border border-edge bg-panel p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
         >
-          <span className="w-fit rounded-full border border-teal/30 bg-teal/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-teal">
+          <span className="w-fit rounded-[6px] border border-teal/30 bg-teal/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-teal">
             Deal Desk
           </span>
           <h2 className="mt-3 flex items-center gap-2 text-[17px] font-semibold text-ink">
@@ -53,7 +53,7 @@ export default function InvestigationsPage() {
           href="/assurance"
           className="group flex flex-col rounded-2xl border border-edge bg-panel p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
         >
-          <span className="w-fit rounded-full border border-amber/30 bg-amber/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-amber">
+          <span className="w-fit rounded-[6px] border border-amber/30 bg-amber/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-amber">
             Assurance
           </span>
           <h2 className="mt-3 flex items-center gap-2 text-[17px] font-semibold text-ink">

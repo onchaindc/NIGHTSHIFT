@@ -1,10 +1,10 @@
 import { MIND_STATUS_LABEL, type MindStatus } from "@/lib/minds/registry";
 
-/** Shared status treatment for the catalogue and profiles. */
+/** Shared status treatment for the catalogue and profiles. Squared tags, not capsules. */
 export const MIND_STATUS_TONE: Record<MindStatus, string> = {
-  available: "border-teal/25 bg-teal/5 text-teal",
-  in_development: "border-amber/40 bg-amber-soft/50 text-amber-deep",
-  planned: "border-edge bg-panel-2 text-ink-faint",
+  available: "x-tag x-tag-teal",
+  in_development: "x-tag x-tag-amber",
+  planned: "x-tag x-tag-muted",
 };
 
 const DOT: Record<MindStatus, string> = {
@@ -15,10 +15,8 @@ const DOT: Record<MindStatus, string> = {
 
 export function MindStatusChip({ status }: { status: MindStatus }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] ${MIND_STATUS_TONE[status]}`}
-    >
-      <span aria-hidden className={`size-1 rounded-full ${DOT[status]}`} />
+    <span className={`${MIND_STATUS_TONE[status]} normal-case tracking-normal`}>
+      <span aria-hidden className={`x-dot ${DOT[status]}`} />
       {MIND_STATUS_LABEL[status]}
     </span>
   );

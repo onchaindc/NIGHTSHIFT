@@ -159,7 +159,7 @@ export default async function MinersPage({
                 key={option.key}
                 href={sortHref(option.key)}
                 aria-current={sortKey === option.key ? "page" : undefined}
-                className={`rounded-full border px-3 py-1.5 text-[11.5px] font-medium transition-colors ${
+                className={`rounded-[6px] border px-3 py-1.5 text-[11.5px] font-medium transition-colors ${
                   sortKey === option.key
                     ? "border-teal bg-teal/5 text-teal"
                     : "border-edge bg-panel text-ink-soft hover:border-teal hover:text-teal"
@@ -204,7 +204,7 @@ export default async function MinersPage({
                   nextSort: sortKey,
                   hash: "#miner-results",
                 })}
-                className="shrink-0 snap-start rounded-full border border-edge bg-panel px-3 py-1.5 text-[12px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
+                className="shrink-0 snap-start rounded-[6px] border border-edge bg-panel px-3 py-1.5 text-[12px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
               >
                 {friendly(i.intent_name ?? i.intent_id)}
                 <span className="tabular ml-1.5 text-ink-faint">{i.miner_count}</span>
@@ -223,7 +223,7 @@ export default async function MinersPage({
       )}
       {intentSlug && (
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <span className="rounded-full border border-teal bg-teal/5 px-3 py-1.5 text-[12px] font-medium text-teal">
+          <span className="rounded-[6px] border border-teal bg-teal/5 px-3 py-1.5 text-[12px] font-medium text-teal">
             Intent: {intentSlug}
           </span>
           <Link
