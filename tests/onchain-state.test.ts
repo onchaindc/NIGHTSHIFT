@@ -131,7 +131,7 @@ describe("ONCHAIN_TX_LOOKUP_GENERAL", () => {
   });
 });
 
-describe("WALLET_BALANCE_CHECK", () => {
+describe("WALLET_BALANCE_CHECK_GENERAL", () => {
   it("resolves ENS through the mainnet registry, then reads the native balance", async () => {
     const call = vi.fn(async (_url: string, method: string, params: unknown[]) => {
       if (method === "eth_call") {
@@ -144,7 +144,7 @@ describe("WALLET_BALANCE_CHECK", () => {
       throw new Error(`unexpected ${method}`);
     });
     const out = await f.serve({ ...emptyParams, address: "vitalik.eth", chain: "ethereum" }, call);
-    expect(out.intent_served).toBe("WALLET_BALANCE_CHECK");
+    expect(out.intent_served).toBe("WALLET_BALANCE_CHECK_GENERAL");
     expect(out.ens_name).toBe("vitalik.eth");
     expect(out.ens_resolved_address).toBe(HOLDER);
     expect(out.balance).toBe(1);

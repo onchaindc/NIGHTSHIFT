@@ -21,7 +21,7 @@ import { minerRoute } from "@/lib/miner-activity";
  * - ONCHAIN_TX_LOOKUP_GENERAL: eth_getTransactionByHash + receipt → status
  *   (confirmed/reverted/pending/not_found), from, to, scored block_number and
  *   value_eth.
- * - WALLET_BALANCE_CHECK: an address or ENS name's balance in whole units —
+ * - WALLET_BALANCE_CHECK_GENERAL: an address or ENS name's balance in whole units —
  *   native, or balanceOf() on a named token. ENS resolves through the mainnet
  *   registry + resolver (ENS lives on ethereum); a bare 0x address without a
  *   chain is chain_not_identified, never a guessed default.
@@ -448,7 +448,7 @@ async function serve(p: OnchainParams, call: RpcFn = (url, method, params, timeo
 
   // wallet
   if (!chain) {
-    return finish({ verdict: "chain_not_identified", intent_served: "WALLET_BALANCE_CHECK", confidence: 0.01, address: p.address || null, reason: `A wallet balance was asked for but no supported chain is named; a bare 0x address exists on many chains with different balances on each, so no chain means no balance — no default is guessed.` });
+    return finish({ verdict: "chain_not_identified", intent_served: "WALLET_BALANCE_CHECK_GENERAL", confidence: 0.01, address: p.address || null, reason: `A wallet balance was asked for but no supported chain is named; a bare 0x address exists on many chains with different balances on each, so no chain means no balance — no default is guessed.` });
   }
   const def = CHAINS[chain.key];
   const rawAddress = p.address.trim();
@@ -463,7 +463,7 @@ async function serve(p: OnchainParams, call: RpcFn = (url, method, params, timeo
     }
   }
   if (!address) {
-    return finish({ verdict: "address_not_identified", intent_served: "WALLET_BALANCE_CHECK", confidence: 0.01, chain: chain.key, chain_label: chain.label, ens_name: ensName, ens_resolved_address: null, address: rawAddress || null, reason: ensName ? `ENS name "${ensName}" does not resolve through the mainnet registry/resolver (read live); no balance is guessed for an unresolved name.` : `No 0x-prefixed 20-byte wallet address in the question${rawAddress ? ` ("${rawAddress.slice(0, 40)}" is not one)` : ""}; nothing is guessed.` });
+    return finish({ verdict: "address_not_identified", intent_served: "WALLET_BALANCE_CHECK_GENERAL", confidence: 0.01, chain: chain.key, chain_label: chain.label, ens_name: ensName, ens_resolved_address: null, address: rawAddress || null, reason: ensName ? `ENS name "${ensName}" does not resolve through the mainnet registry/resolver (read live); no balance is guessed for an unresolved name.` : `No 0x-prefixed 20-byte wallet address in the question${rawAddress ? ` ("${rawAddress.slice(0, 40)}" is not one)` : ""}; nothing is guessed.` });
   }
   // Token detection runs on the question MINUS the holder address and ENS
   // name — otherwise the holder's own hex leaks in as a "token contract" and
@@ -476,7 +476,7 @@ async function serve(p: OnchainParams, call: RpcFn = (url, method, params, timeo
     const contract = /0x[a-fA-F0-9]{40}/i.exec(tokenRef);
     const entry = contract ? { symbol: "(contract)", address: contract[0], decimals: 18 } : lookupToken(chain.key, tokenRef);
     if (!entry) {
-      return finish({ verdict: "token_not_identified", intent_served: "WALLET_BALANCE_CHECK", confidence: 0.01, chain: chain.key, chain_label: chain.label, address, ens_name: ensName, ens_resolved_address: address !== rawAddress.toLowerCase() ? address : null, token_query: tokenRef, reason: `"${tokenRef.slice(0, 40)}" does not resolve to a contract address or a verified token on ${chain.label}; no balance is read from a guessed contract.` });
+      return finish({ verdict: "token_not_identified", intent_served: "WALLET_BALANCE_CHECK_GENERAL", confidence: 0.01, chain: chain.key, chain_label: chain.label, address, ens_name: ensName, ens_resolved_address: address !== rawAddress.toLowerCase() ? address : null, token_query: tokenRef, reason: `"${tokenRef.slice(0, 40)}" does not resolve to a contract address or a verified token on ${chain.label}; no balance is read from a guessed contract.` });
     }
     try {
       const raw = await cached(`onchain:tokbal:${chain.key}:${entry.address}:${address}`, 60_000, async () => decodeUint((await any<string>(def.rpcs, "eth_call", [{ to: entry.address, data: SEL_BALANCE_OF + padAddress(address) }, "latest"], call)) as string));
@@ -486,9 +486,9 @@ async function serve(p: OnchainParams, call: RpcFn = (url, method, params, timeo
       const balance = WHOLE(raw, decimals);
       const symRaw = await cached(`onchain:sym:${chain.key}:${entry.address}`, 300_000, async () => decodeString((await any<string>(def.rpcs, "eth_call", [{ to: entry.address, data: SEL_SYMBOL }, "latest"], call)) as string));
       const symbol = symRaw ?? entry.symbol;
-      return finish({ available: true, verified: true, verdict: "ok", intent_served: "WALLET_BALANCE_CHECK", chain: chain.key, chain_label: chain.label, address, ens_name: ensName, ens_resolved_address: address !== rawAddress.toLowerCase() ? address : null, token_query: tokenRef, token_symbol: symbol, token_address: entry.address, token_decimals: decimals, balance, confidence: 0.97, reason: `balanceOf(${address}) on ${symbol} (${entry.address}) on ${def.label} read live: ${raw.toString()} raw / 10^${decimals} = ${balance} ${symbol}.`, answer: `${address}${ensName ? ` (${ensName})` : ""} holds ${balance} ${symbol} on ${def.label}.` });
+      return finish({ available: true, verified: true, verdict: "ok", intent_served: "WALLET_BALANCE_CHECK_GENERAL", chain: chain.key, chain_label: chain.label, address, ens_name: ensName, ens_resolved_address: address !== rawAddress.toLowerCase() ? address : null, token_query: tokenRef, token_symbol: symbol, token_address: entry.address, token_decimals: decimals, balance, confidence: 0.97, reason: `balanceOf(${address}) on ${symbol} (${entry.address}) on ${def.label} read live: ${raw.toString()} raw / 10^${decimals} = ${balance} ${symbol}.`, answer: `${address}${ensName ? ` (${ensName})` : ""} holds ${balance} ${symbol} on ${def.label}.` });
     } catch (err) {
-      return finish({ verdict: "upstream_error", intent_served: "WALLET_BALANCE_CHECK", chain: chain.key, chain_label: chain.label, address, token_query: tokenRef, confidence: 0, reason: isArchiveRefusal(err instanceof Error ? err.message : String(err))
+      return finish({ verdict: "upstream_error", intent_served: "WALLET_BALANCE_CHECK_GENERAL", chain: chain.key, chain_label: chain.label, address, token_query: tokenRef, confidence: 0, reason: isArchiveRefusal(err instanceof Error ? err.message : String(err))
         ? `Deep-history state read refused by every keyless endpoint (archive access is paywalled on public nodes); latest reads stay served, and no historical value is guessed.`
         : `RPC read failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed from a failed read.` });
     }
@@ -499,9 +499,9 @@ async function serve(p: OnchainParams, call: RpcFn = (url, method, params, timeo
     if (wei === null) throw new Error("eth_getBalance returned no numeric balance");
     const whole = WHOLE(wei, 18);
     const gwei = roundNum(Number(wei) / 1e9);
-    return finish({ available: true, verified: true, verdict: "ok", intent_served: "WALLET_BALANCE_CHECK", chain: chain.key, chain_label: chain.label, address, ens_name: ensName, ens_resolved_address: ensName && address !== rawAddress.toLowerCase() ? address : null, balance: whole, balance_gwei: gwei, balance_wei: wei.toString(), block_tag: "latest", confidence: 0.97, reason: `eth_getBalance for ${address}${ensName ? ` (ENS "${ensName}" resolved live through the mainnet registry)` : ""} on ${def.label}: ${wei.toString()} wei = ${whole} (native units) = ${gwei} gwei.`, answer: `${address}${ensName ? ` (${ensName})` : ""} holds ${whole} native units (${gwei} gwei) on ${def.label}.` });
+    return finish({ available: true, verified: true, verdict: "ok", intent_served: "WALLET_BALANCE_CHECK_GENERAL", chain: chain.key, chain_label: chain.label, address, ens_name: ensName, ens_resolved_address: ensName && address !== rawAddress.toLowerCase() ? address : null, balance: whole, balance_gwei: gwei, balance_wei: wei.toString(), block_tag: "latest", confidence: 0.97, reason: `eth_getBalance for ${address}${ensName ? ` (ENS "${ensName}" resolved live through the mainnet registry)` : ""} on ${def.label}: ${wei.toString()} wei = ${whole} (native units) = ${gwei} gwei.`, answer: `${address}${ensName ? ` (${ensName})` : ""} holds ${whole} native units (${gwei} gwei) on ${def.label}.` });
   } catch (err) {
-    return finish({ verdict: "upstream_error", intent_served: "WALLET_BALANCE_CHECK", chain: chain.key, chain_label: chain.label, address, ens_name: ensName, confidence: 0, reason: isArchiveRefusal(err instanceof Error ? err.message : String(err))
+    return finish({ verdict: "upstream_error", intent_served: "WALLET_BALANCE_CHECK_GENERAL", chain: chain.key, chain_label: chain.label, address, ens_name: ensName, confidence: 0, reason: isArchiveRefusal(err instanceof Error ? err.message : String(err))
         ? `Deep-history state read refused by every keyless endpoint (archive access is paywalled on public nodes); latest reads stay served, and no historical value is guessed.`
         : `RPC read failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed from a failed read.` });
   }
@@ -529,7 +529,7 @@ export const GET = minerRoute(
   {
     slug: "nightshift-onchain-state",
     minerId: 0, // assigned at registration (registration pending faucet gas)
-    intents: ["ONCHAIN_METRIC_VERIFY_GENERAL", "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", "ONCHAIN_TX_LOOKUP_GENERAL", "WALLET_BALANCE_CHECK"],
+    intents: ["ONCHAIN_METRIC_VERIFY_GENERAL", "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", "ONCHAIN_TX_LOOKUP_GENERAL", "WALLET_BALANCE_CHECK_GENERAL"],
   },
   handle,
 );

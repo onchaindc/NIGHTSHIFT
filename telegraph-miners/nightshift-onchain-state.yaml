@@ -28,7 +28,7 @@ endpoints:
       - "ONCHAIN_METRIC_VERIFY_GENERAL"
       - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
       - "ONCHAIN_TX_LOOKUP_GENERAL"
-      - "WALLET_BALANCE_CHECK"
+      - "WALLET_BALANCE_CHECK_GENERAL"
     params:
       query:
         required:
@@ -133,7 +133,7 @@ intent_mapping:
       block_number: { path: block_number }
       status: { path: status }
       value_eth: { path: value_eth }
-  WALLET_BALANCE_CHECK:
+  WALLET_BALANCE_CHECK_GENERAL:
     endpoint: "/api/miner/onchain"
     input:
       address: { from: address }
@@ -146,7 +146,7 @@ semantics:
     - "ONCHAIN_METRIC_VERIFY_GENERAL"
     - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
     - "ONCHAIN_TX_LOOKUP_GENERAL"
-    - "WALLET_BALANCE_CHECK"
+    - "WALLET_BALANCE_CHECK_GENERAL"
   signal_mapping:
     label_field: "label"
     confidence_field: "confidence"
