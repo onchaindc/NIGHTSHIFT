@@ -130,11 +130,12 @@ describe("minerRoute recording wrapper", () => {
 
 describe("roster integrity", () => {
   it("covers the on-chain registration ids with unique slugs; only the pure proxy is unlogged", () => {
-    expect(NIGHTSHIFT_MINERS).toHaveLength(18);
-    const ids = NIGHTSHIFT_MINERS.map((m) => m.minerId).sort((a, b) => a - b);
+    expect(NIGHTSHIFT_MINERS).toHaveLength(19);
+    const registered = NIGHTSHIFT_MINERS.filter((m) => m.minerId !== 0);
+    const ids = registered.map((m) => m.minerId).sort((a, b) => a - b);
     expect(ids).toEqual([6226, 6227, 6228, 6236, 6237, 6239, 6241, 6243, 6244, 6246, 6247, 6248, 6249, 6250, 6253, 6270, 6272, 6302]);
     const slugs = new Set(NIGHTSHIFT_MINERS.map((m) => m.slug));
-    expect(slugs.size).toBe(18);
+    expect(slugs.size).toBe(19);
     const unlogged = NIGHTSHIFT_MINERS.filter((m) => !m.logged);
     expect(unlogged.map((m) => m.slug)).toEqual(["nightshift-fx"]);
     expect(unlogged[0].endpoint).toBeNull();
