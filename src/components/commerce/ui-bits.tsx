@@ -48,7 +48,7 @@ export function StateChip({ tone, children }: { tone: "teal" | "amber" | "risk" 
     risk: "border-risk/40 bg-risk/5 text-risk",
     faint: "border-edge bg-panel-2 text-ink-faint",
   } as const;
-  return <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-medium ${tones[tone]}`}>{children}</span>;
+  return <span className={`rounded-[6px] border px-2 py-0.5 text-[10.5px] font-medium ${tones[tone]}`}>{children}</span>;
 }
 
 export function EmptyNote({ children }: { children: ReactNode }) {

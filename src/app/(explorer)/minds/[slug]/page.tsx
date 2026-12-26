@@ -121,7 +121,7 @@ export default async function MindProfilePage({ params }: Params) {
           />
         </div>
       ) : (
-        <p className="mt-8 rounded-xl border border-dashed border-edge bg-panel-2 px-4 py-8 text-center text-[12.5px] text-ink-faint">
+        <p className="mt-8 rounded-[14px] border border-dashed border-edge bg-panel-2 px-4 py-8 text-center text-[12.5px] text-ink-faint">
           No routable dimension is defined for this Mind yet.
         </p>
       )}
@@ -151,7 +151,7 @@ export default async function MindProfilePage({ params }: Params) {
 
       {/* Coverage detail — collapsed until asked for */}
       {caps && (
-        <details className="group mt-6 rounded-xl border border-edge bg-panel">
+        <details className="x-card group mt-6 overflow-hidden">
           <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
             <span className="text-[13px] font-medium text-ink">
               Coverage detail — {routable.length} routes, {gapDims.length} unsupported

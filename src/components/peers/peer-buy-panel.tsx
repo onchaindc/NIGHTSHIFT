@@ -148,7 +148,7 @@ export function PeerBuyPanel() {
           type="button"
           onClick={buy}
           disabled={busy || !peer}
-          className="inline-flex min-h-9 items-center justify-center gap-2 self-start rounded-full bg-ink px-4 text-[12.5px] font-semibold text-night ring-1 ring-ink/10 transition-all hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60 sm:self-end"
+          className="inline-flex min-h-9 items-center justify-center gap-2 self-start rounded-[9px] bg-ink px-4 text-[12.5px] font-semibold text-night shadow-[0_1px_2px_rgba(22,24,29,0.18)] transition-all hover:-translate-y-px disabled:cursor-not-allowed disabled:opacity-60 sm:self-end"
         >
           <RefreshCw size={13} className={busy ? "animate-spin" : undefined} aria-hidden />
           {busy ? "Calling…" : `Buy call · ${money(peer?.listedPriceUsdCents ?? 1)}`}

@@ -20,7 +20,7 @@ const DECISION_STYLE: Record<string, string> = {
 function DecisionChip({ value }: { value: string | null }) {
   if (!value) return <span className="text-[11px] text-ink-faint">Not assessed</span>;
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${DECISION_STYLE[value] ?? DECISION_STYLE.HOLD}`}>
+    <span className={`inline-flex items-center rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${DECISION_STYLE[value] ?? DECISION_STYLE.HOLD}`}>
       {value}
     </span>
   );
@@ -117,7 +117,7 @@ function ScanCard() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="tabular break-all text-[12px] font-medium text-ink">{result.wallet.address}</p>
             <span
-              className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
+              className={`rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold ${
                 result.wallet.exists ? "border-teal/40 bg-teal/10 text-teal" : "border-edge bg-panel-3 text-ink-faint"
               }`}
             >

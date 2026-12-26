@@ -7,25 +7,24 @@
  */
 
 import { useState } from "react";
+import { ArrowRight, Braces, CircleAlert, LoaderCircle, Stethoscope } from "lucide-react";
 
 import type { DoctorReport } from "@/lib/doctor";
 
-/* Status cards use the design system's theme-aware tokens, not raw Tailwind
- * palette shades: the amber-300/red-300-on-amber-900/30 pairs measured 1.19:1
- * (warn) and 1.06:1 (fail) in LIGHT mode — light text on a light tint, well
- * under WCAG AA's 4.5:1 for normal text. Measured replacements (scripts run
- * against the real token values):
- *   warn  light: warn-ink #92400e on amber-soft #fdf3e3 → 6.45:1
- *   warn  dark : warn-ink #e08a2c on amber-soft #2a1f12 → 6.02:1
- *   fail  light: risk #b91c1c on risk/5 tint → 5.97:1
- *   fail  dark : risk #fca5a5 on risk/5 tint → 8.37:1
- * (amber-deep alone would be 4.19:1 in dark and amber alone 4.57:1 in light,
- * hence the dedicated warn-ink token pair.) */
-const STATUS_STYLE: Record<string, string> = {
-  pass: "border-teal/30 bg-teal/10 text-teal",
-  warn: "border-amber/40 bg-amber-soft text-warn-ink",
-  fail: "border-risk/40 bg-risk/5 text-risk",
-  skip: "border-edge bg-panel-2 text-ink-faint",
+/* Status tones use the design system's shared tag classes (defined in
+ * globals.css) so warn/fail stay theme-aware and readable in both themes. */
+const STATUS_TAG: Record<string, string> = {
+  pass: "x-tag x-tag-teal",
+  warn: "x-tag x-tag-amber",
+  fail: "x-tag x-tag-risk",
+  skip: "x-tag x-tag-muted",
+};
+
+const STATUS_BAR: Record<string, string> = {
+  pass: "bg-teal",
+  warn: "bg-amber",
+  fail: "bg-risk",
+  skip: "bg-edge-strong",
 };
 
 const GRADE_STYLE: Record<string, string> = {
@@ -35,6 +34,8 @@ const GRADE_STYLE: Record<string, string> = {
   D: "text-risk",
   F: "text-risk",
 };
+
+type CheckRow = { id: string; label: string; status: string; detail: string };
 
 export default function DoctorPage() {
   const [miner, setMiner] = useState("6227");
@@ -66,78 +67,173 @@ export default function DoctorPage() {
     }
   }
 
+  const checks: CheckRow[] = report
+    ? [
+        ...report.checks,
+        ...(report.paid_ask
+          ? [
+              {
+                id: "paid_ask",
+                label: "$0.01 Telegraph ask",
+                status: report.paid_ask.status,
+                detail: report.paid_ask.detail,
+              },
+            ]
+          : []),
+      ]
+    : [];
+
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10">
-      <p className="x-label mb-2">Doctor · MVP</p>
-      <h1 className="mb-2 text-2xl font-semibold text-ink">Miner health check</h1>
-      <p className="mb-6 text-sm text-slate-400">
-        One miner id or slug → six checks: contract fields, five phrasings, honest unknown, source + date,
-        latency + CORS, and (opt-in) one $0.01 Telegraph ask with its receipt. Rate-limited and capped.
-      </p>
+    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+      <header className="max-w-[62ch]">
+        <p className="x-eyebrow">Doctor</p>
+        <h1 className="x-display-1 mt-3 text-ink">Miner health check.</h1>
+        <p className="mt-4 text-[14px] leading-relaxed text-ink-soft">
+          One miner id or slug → six checks: contract fields, five phrasings, honest unknown, source + date,
+          latency + CORS, and (opt-in) one $0.01 Telegraph ask with its receipt. Rate-limited and capped.
+        </p>
+      </header>
 
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <input
-          value={miner}
-          onChange={(e) => setMiner(e.target.value)}
-          placeholder="miner id or slug — e.g. 6227"
-          className="w-64 rounded border border-edge bg-slate-900/60 px-3 py-2 text-sm text-ink outline-none focus:border-teal-600"
-        />
-        <label className="flex items-center gap-2 text-sm text-slate-400">
-          <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} className="accent-teal-600" />
-          include the $0.01 paid ask (capped)
-        </label>
-        <button
-          onClick={run}
-          disabled={running || !miner.trim()}
-          className="rounded border border-teal-700 bg-teal-900/40 px-4 py-2 text-sm text-teal hover:bg-teal-900/70 disabled:opacity-40"
+      {/* Run panel: one field, one opt-in, one action. */}
+      <section aria-label="Run the doctor" className="x-card mt-8 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-3 sm:px-5">
+          <p className="flex items-center gap-2 text-[12px] font-semibold text-ink">
+            <Stethoscope size={14} aria-hidden className="text-teal" />
+            Run a check
+          </p>
+          <span className="x-tag x-tag-muted">free by default · paid capped</span>
+        </div>
+
+        <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Miner id or slug</span>
+            <input
+              value={miner}
+              onChange={(e) => setMiner(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !running && miner.trim()) void run();
+              }}
+              placeholder="miner id or slug — e.g. 6227"
+              className="x-input w-full tabular"
+            />
+          </label>
+
+          <label className="inline-flex cursor-pointer select-none items-center gap-2.5 text-[12.5px] text-ink-soft">
+            <input
+              type="checkbox"
+              checked={paid}
+              onChange={(e) => setPaid(e.target.checked)}
+              className="size-4 rounded-[4px] border-edge accent-teal"
+            />
+            <span>
+              include the $0.01 paid ask <span className="text-ink-faint">(capped)</span>
+            </span>
+          </label>
+
+          <button
+            onClick={run}
+            disabled={running || !miner.trim()}
+            className="btn-primary shrink-0 disabled:cursor-not-allowed"
+          >
+            {running ? (
+              <>
+                <LoaderCircle size={14} aria-hidden className="motion-safe:animate-spin" />
+                Running…
+              </>
+            ) : (
+              <>
+                Run doctor
+                <ArrowRight size={14} aria-hidden />
+              </>
+            )}
+          </button>
+        </div>
+      </section>
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-4 flex items-start gap-2 rounded-[10px] border border-risk/35 bg-risk/5 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-risk"
         >
-          {running ? "Running…" : "Run doctor"}
-        </button>
-      </div>
-
-      {error && <p className="mb-4 rounded border border-risk/40 bg-risk/5 px-3 py-2 text-sm text-risk">{error}</p>}
+          <CircleAlert size={14} aria-hidden className="mt-0.5 shrink-0" />
+          <span className="min-w-0 break-words">{error}</span>
+        </p>
+      )}
 
       {report && (
-        <div>
-          <div className="mb-4 flex flex-wrap items-baseline gap-4">
-            <span className="text-3xl font-bold">
-              <span className={GRADE_STYLE[report.grade] ?? "text-ink"}>{report.grade}</span>
-            </span>
-            <span className="text-sm text-ink">
-              {report.slug ?? report.input} <span className="text-slate-500">#{report.miner_id ?? "?"} · {report.intent ?? "?"}</span>
-            </span>
-            <span className="text-sm text-slate-500">ran {report.ran_at}</span>
-            <span className={`rounded border px-2 py-0.5 text-xs ${STATUS_STYLE[report.verdict]}`}>{report.verdict}</span>
+        <section aria-label="Report card" className="x-settle mt-8">
+          {/* Report header: the grade, the subject, the verdict. */}
+          <div className="x-card overflow-hidden">
+            <div className="grid gap-5 px-5 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:gap-6 sm:px-6">
+              <div className="flex items-center gap-4">
+                <span
+                  className={`x-serif grid size-[68px] shrink-0 place-items-center rounded-[14px] border border-edge bg-panel-2 text-[42px] leading-none ${
+                    GRADE_STYLE[report.grade] ?? "text-ink"
+                  }`}
+                  aria-label={`Grade ${report.grade}`}
+                >
+                  {report.grade}
+                </span>
+                <div className="sm:hidden">
+                  <p className="x-label">Grade</p>
+                  <p className="mt-0.5 text-[13px] font-medium text-ink">Miner check</p>
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="text-[19px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+                    {report.slug ?? report.input}
+                  </span>
+                  <span className="tabular text-[12px] text-ink-faint">
+                    #{report.miner_id ?? "?"} · {report.intent ?? "?"}
+                  </span>
+                </p>
+                <p className="tabular mt-1 text-[11.5px] text-ink-faint">ran {report.ran_at}</p>
+              </div>
+
+              <span className={`justify-self-start sm:justify-self-end ${STATUS_TAG[report.verdict] ?? "x-tag"}`}>
+                <span aria-hidden className={`x-dot ${STATUS_BAR[report.verdict] ?? "bg-edge-strong"}`} />
+                {report.verdict}
+              </span>
+            </div>
+
+            {/* Checks: one clean list inside the card, status on a hairline rail. */}
+            <ul className="border-t border-edge">
+              {checks.map((c) => (
+                <li
+                  key={c.id}
+                  className="relative grid gap-1.5 border-b border-edge px-5 py-3.5 last:border-b-0 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)_auto] sm:items-baseline sm:gap-4 sm:px-6"
+                >
+                  <span
+                    aria-hidden
+                    className={`absolute inset-y-0 left-0 w-[2px] ${STATUS_BAR[c.status] ?? "bg-edge"}`}
+                  />
+                  <span className="text-[13.5px] font-medium text-ink">{c.label}</span>
+                  <span className="text-[12px] leading-relaxed text-ink-soft">{c.detail}</span>
+                  <span className={`justify-self-start sm:justify-self-end ${STATUS_TAG[c.status] ?? "x-tag"}`}>
+                    <span aria-hidden className={`x-dot ${STATUS_BAR[c.status] ?? "bg-edge-strong"}`} />
+                    {c.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            {report.checks.map((c) => (
-              <div key={c.id} className={`rounded border px-3 py-2 ${STATUS_STYLE[c.status]}`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">{c.label}</span>
-                  <span className="text-xs uppercase tracking-wide">{c.status}</span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed">{c.detail}</p>
-              </div>
-            ))}
-            {report.paid_ask && (
-              <div className={`rounded border px-3 py-2 ${STATUS_STYLE[report.paid_ask.status]}`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">$0.01 Telegraph ask</span>
-                  <span className="text-xs uppercase tracking-wide">{report.paid_ask.status}</span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed">{report.paid_ask.detail}</p>
-              </div>
-            )}
-          </div>
-
-          <details className="mt-6">
-            <summary className="cursor-pointer text-sm text-teal">Raw JSON</summary>
-            <pre className="mt-2 max-h-96 overflow-auto rounded border border-edge bg-slate-900/60 p-3 text-xs text-slate-300">
+          {/* Raw evidence, collapsed. */}
+          <details className="group mt-4 overflow-hidden rounded-[12px] border border-edge bg-panel">
+            <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-[12.5px] text-ink-soft transition-colors hover:text-ink sm:px-5">
+              <span className="inline-flex items-center gap-2">
+                <Braces size={13} aria-hidden className="text-ink-faint" />
+                Raw JSON
+              </span>
+              <span aria-hidden className="x-chev" />
+            </summary>
+            <pre className="max-h-96 overflow-auto border-t border-edge bg-panel-2 p-4 text-[11.5px] leading-relaxed text-ink-soft">
               {JSON.stringify(report, null, 2)}
             </pre>
           </details>
-        </div>
+        </section>
       )}
     </div>
   );
