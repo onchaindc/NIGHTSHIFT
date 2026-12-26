@@ -146,7 +146,10 @@ export async function getAllow404Follow<T = unknown>(url: string, timeoutMs = 15
 export async function getText(url: string, timeoutMs = 12_000): Promise<string> {
   let current = url;
   for (let hops = 0; hops < 4; hops++) {
-    const { status, text, headers } = await coreRequest(current, { timeoutMs, headers: { Accept: "*/*" } });
+    // A browser User-Agent is not cosmetic: empty-UA requests hang (never
+    // resolve, never error) against several official hosts — FRED's
+    // fredgraph CSV is the observed case — so every GET carries one.
+    const { status, text, headers } = await coreRequest(current, { timeoutMs, headers: { Accept: "*/*", "User-Agent": UA } });
     if (status >= 300 && status < 400) {
       const loc = Array.isArray(headers.location) ? headers.location[0] : headers.location;
       if (!loc) throw new Error(`HTTP ${status} without Location`);
