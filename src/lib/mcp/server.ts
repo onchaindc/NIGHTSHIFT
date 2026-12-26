@@ -10,6 +10,8 @@ import { reapIfStalled, EngineError } from "@/lib/engine/engine";
 import type { TaskRecord, PlanStep } from "@/lib/engine/types";
 import { callerRequest, defaultMcpDeps, type McpCaller, type McpDeps } from "./deps";
 import { defaultVerifyTaskDeps, independentlyVerifyTask } from "./verify-task";
+import { INCIDENTS } from "@/lib/cascade/incidents";
+import { replayAt } from "@/lib/cascade/cascade-ui";
 
 /**
  * The NIGHTSHIFT MCP server (founder mission #19 — Native Telegraph
@@ -88,6 +90,8 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   validator: "validator performance (VALIDATOR_PERFORMANCE_VERIFY_GENERAL)",
   wallet: "sanctions screening (SANCTIONS_SCREENING_MATCH_GENERAL)",
   package: "package supply risk (PACKAGE_SUPPLY_RISK_CHECK)",
+  transfer: "on-chain transfer verification (CRYPTO_TRANSFER_VERIFY_GENERAL)",
+  lending: "US national reference lending rates (LOAN_INTEREST_RATE_QUOTE_GENERAL)",
   review: "app review signals (APP_REVIEW_SIGNAL_CHECK)",
   research: "research synthesis across the scientific literature (RESEARCH_QUERY_GENERAL, RESEARCH_SYNTHESIS_GENERAL)",
   onchain: "on-chain state: wallet balance/count at a block, token total supply, transaction lookup, ENS or address balance (ONCHAIN_METRIC_VERIFY_GENERAL, TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL, ONCHAIN_TX_LOOKUP_GENERAL, WALLET_BALANCE_CHECK)",
@@ -730,6 +734,70 @@ export function createNightshiftMcpServer(caller: McpCaller = {}, deps: McpDeps 
         });
       } catch (err) {
         return fail(`comparison failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  );
+
+  server.registerTool(
+    "cascade_get_incidents",
+    {
+      title: "Get Telegraph Cascade incident intelligence",
+      description:
+        "Returns the same Cascade intelligence the /cascade map renders: verified Australian cyber-impact incidents with their consequence graphs, sourced evidence, open questions and timelines. " +
+        "List mode summarises every incident; detail mode (incidentId) returns the full graph — nodes with evidence statements and sources, edges with the basis for each connection, and the dated timeline. " +
+        "An optional 'at' ISO date replays knowledge at that time: only evidence dated on or before it is included (historical replay discipline). Free and keyless.",
+      inputSchema: {
+        incidentId: z.string().max(80).optional().describe("One incident id (e.g. woolworths-2026) for the full graph. Omit to list all incidents."),
+        at: z.string().max(10).optional().describe("ISO date (e.g. 2026-12-10): replay — include only knowledge available at that time."),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ incidentId, at }) => {
+      try {
+        if (incidentId) {
+          const incident = INCIDENTS.find((i) => i.id === incidentId);
+          if (!incident) return fail(`unknown incident id '${incidentId}'. Known: ${INCIDENTS.map((i) => i.id).join(", ")}`);
+          const view = at ? replayAt(incident, at) : { nodes: incident.nodes, edges: incident.edges, timeline: incident.timeline, knownSummary: null, at: null };
+          return ok({
+            incidentId: incident.id,
+            name: incident.name,
+            status: incident.status,
+            summary: clip(incident.summary, MAX_TEXT),
+            replay: at ? { at, note: "Only evidence dated on or before the requested time is included." } : undefined,
+            nodes: view.nodes.slice(0, MAX_DIMENSIONS).map((n) => ({
+              id: n.id,
+              label: n.label,
+              kind: n.kind,
+              status: n.status,
+              order: n.order,
+              evidence: n.evidence.slice(0, 4).map((e) => ({ kind: e.kind, statement: clip(e.statement, 300), source: e.source })),
+              metrics: n.metrics ?? undefined,
+              assumptions: n.assumptions ?? undefined,
+              openQuestions: n.openQuestions ?? undefined,
+            })),
+            edges: view.edges.map((e) => ({ from: e.from, to: e.to, relation: e.relation, status: e.status, basis: clip(e.basis, 240) })),
+            timeline: view.timeline,
+            knownSummary: view.knownSummary ?? undefined,
+          });
+        }
+        return ok({
+          count: INCIDENTS.length,
+          incidents: INCIDENTS.map((i) => ({
+            id: i.id,
+            name: i.name,
+            org: i.org,
+            sector: i.sector,
+            status: i.status,
+            startedAt: i.startedAt,
+            nodeCount: i.nodes.length,
+            summary: clip(i.summary, 500),
+            openQuestions: i.nodes.flatMap((n) => (n.openQuestions ?? []).map((q) => `${n.label}: ${q}`)).slice(0, 6),
+            latestDevelopment: i.timeline.length ? `${i.timeline[i.timeline.length - 1].at}: ${i.timeline[i.timeline.length - 1].headline}` : null,
+          })),
+          note: "Detail mode (incidentId + optional at-date replay) returns the full consequence graph with per-node sources.",
+        });
+      } catch (err) {
+        return fail(`cascade intelligence read failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
   );

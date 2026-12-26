@@ -189,12 +189,13 @@ describe("legacy link compatibility", () => {
   });
 });
 
-describe("navigation: six primary destinations, no secondary cluster, one shared contract", () => {
-  it("the shared nav contract lists exactly the six primary destinations and exports no secondary nav", async () => {
+describe("navigation: seven primary destinations, no secondary cluster, one shared contract", () => {
+  it("the shared nav contract lists exactly the seven primary destinations and exports no secondary nav", async () => {
     const nav = await import("@/lib/explorer/nav");
     const { PRIMARY_NAV } = nav;
     expect(PRIMARY_NAV.map((i: { label: string }) => i.label)).toEqual([
       "Overview",
+      "Cascade",
       "Minds",
       "Investigations",
       "Buyer Desk",
@@ -203,6 +204,7 @@ describe("navigation: six primary destinations, no secondary cluster, one shared
     ]);
     expect(PRIMARY_NAV.map((i: { href: string }) => i.href)).toEqual([
       "/overview",
+      "/cascade",
       "/minds",
       "/investigations",
       "/buyer",

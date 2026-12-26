@@ -44,5 +44,5 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/api/miner/:path*"],
+  matcher: ["/api/miner/:path*", "/api/cascade/:path*"],
 };

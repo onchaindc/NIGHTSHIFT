@@ -27,6 +27,7 @@ export type NavItem = {
 
 export const PRIMARY_NAV: NavItem[] = [
   { href: "/overview", label: "Overview" },
+  { href: "/cascade", label: "Cascade", activeFor: ["/cascade"] },
   { href: "/minds", label: "Minds" },
   {
     href: "/investigations",
