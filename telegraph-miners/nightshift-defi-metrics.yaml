@@ -60,6 +60,22 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Validator index, public key or address"
+input_schema:
+  type: object
+  required:
+  - protocol
+  - block_height
+  - validator_index
+  properties:
+    protocol:
+      type: string
+      description: DeFi protocol name, e.g. uniswap
+    block_height:
+      type: string
+      description: Optional block height; current height when omitted
+    validator_index:
+      type: string
+      description: Validator index, public key or address
 output_schema:
   type: "object"
   required:
