@@ -196,7 +196,7 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
         <span>{fmtTime(task.createdAt)}</span>
         {task.origin.source === "telegram" ? <span>via Telegram</span> : null}
         {(task.labels ?? []).length > 0 && (
-          <span className="rounded-full border border-edge bg-panel px-2 py-0.5 text-[11px] text-ink-faint">
+          <span className="rounded-[6px] border border-edge bg-panel px-2 py-0.5 text-[11px] text-ink-faint">
             {task.labels!.join(" · ")}
           </span>
         )}
@@ -268,7 +268,7 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
               {signalHash && (
                 <Link
                   href={`/signals/${signalHash}`}
-                  className="rounded-full border border-teal/40 bg-teal/5 px-3 py-1.5 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
+                  className="rounded-[6px] border border-teal/40 bg-teal/5 px-3 py-1.5 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
                 >
                   View signal →
                 </Link>
@@ -278,7 +278,7 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
                   href={transactionHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-full border border-edge bg-panel-2 px-3 py-1.5 text-[11.5px] font-medium text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
+                  className="rounded-[6px] border border-edge bg-panel-2 px-3 py-1.5 text-[11.5px] font-medium text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
                 >
                   View transaction ↗
                 </a>

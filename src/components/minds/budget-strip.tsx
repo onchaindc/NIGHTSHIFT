@@ -46,7 +46,7 @@ export function BudgetStrip() {
   const restCount = standing.perMind.length - chips.length;
 
   return (
-    <div className="rounded-xl border border-edge bg-panel px-4 py-3">
+    <div className="x-card mt-6 px-4 py-3.5 sm:px-5">
       {standing.signedIn && !standing.operator ? (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -60,7 +60,7 @@ export function BudgetStrip() {
             </span>
           </div>
           <div
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-2"
+            className="mt-2.5 h-1.5 overflow-hidden rounded-[3px] bg-panel-3"
             role="progressbar"
             aria-valuenow={pct}
             aria-valuemin={0}
@@ -68,17 +68,17 @@ export function BudgetStrip() {
             aria-label="Daily paid-spend allowance used"
           >
             <div
-              className={`h-full rounded-full ${pct >= 100 ? "bg-risk" : pct >= 70 ? "bg-amber" : "bg-teal"}`}
+              className={`h-full rounded-[3px] transition-[width] duration-500 ${pct >= 100 ? "bg-risk" : pct >= 70 ? "bg-amber" : "bg-teal"}`}
               style={{ width: `${Math.max(pct, standing.spentCents > 0 ? 3 : 0)}%` }}
             />
           </div>
           {chips.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-[10.5px] uppercase tracking-wider text-ink-faint">Where it went</span>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="x-label !text-[10px] !tracking-[0.12em]">Where it went</span>
               {chips.map((m) => (
-                <span key={m.mind} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-edge bg-panel-2 px-2.5 py-0.5 text-[11px] text-ink-soft">
+                <span key={m.mind} className="x-tag max-w-full text-ink-soft">
                   <span className="max-w-[16rem] truncate">{m.mind}</span>
-                  <span className="tabular font-medium text-ink">{fmt(m.spentCents)}</span>
+                  <span className="tabular font-semibold text-ink">{fmt(m.spentCents)}</span>
                 </span>
               ))}
               {restCount > 0 && (
@@ -96,11 +96,11 @@ export function BudgetStrip() {
           </p>
           <p className="mt-0.5 text-[11px] text-ink-faint">The operator funds the payer wallet, so this aggregate is uncapped by design.</p>
           {chips.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
               {chips.map((m) => (
-                <span key={m.mind} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-edge bg-panel-2 px-2.5 py-0.5 text-[11px] text-ink-soft">
+                <span key={m.mind} className="x-tag max-w-full text-ink-soft">
                   <span className="max-w-[16rem] truncate">{m.mind}</span>
-                  <span className="tabular font-medium text-ink">{fmt(m.spentCents)}</span>
+                  <span className="tabular font-semibold text-ink">{fmt(m.spentCents)}</span>
                 </span>
               ))}
               {restCount > 0 && (

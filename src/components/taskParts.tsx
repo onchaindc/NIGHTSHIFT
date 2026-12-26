@@ -407,7 +407,7 @@ export function ProcessPill({ label, note }: { label: string; note?: string }) {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-16 right-4 z-40 flex max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-full border border-teal/40 bg-panel px-3.5 py-2 shadow-lg shadow-black/5 sm:bottom-5"
+      className="fixed bottom-16 right-4 z-40 flex max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-[6px] border border-teal/40 bg-panel px-3.5 py-2 shadow-lg shadow-black/5 sm:bottom-5"
     >
       <LoaderCircle size={14} aria-hidden className="shrink-0 motion-safe:animate-spin text-teal" />
       <span className="truncate text-[12px] font-medium text-ink">{label}</span>

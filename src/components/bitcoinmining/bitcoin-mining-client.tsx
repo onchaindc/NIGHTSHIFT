@@ -93,11 +93,11 @@ function friendlyError(status: number, detail?: string): string {
 }
 
 const REPORT_STATUS_TONE: Record<string, string> = {
-  verified: "border-teal/30 bg-teal/5 text-teal",
-  recorded: "border-amber/40 bg-amber-soft/40 text-amber-deep",
-  unverified: "border-risk/30 bg-risk/5 text-risk",
-  routable_unverified: "border-edge bg-panel-2 text-ink-faint",
-  gap: "border-edge bg-panel-2 text-ink-faint",
+  verified: "x-tag x-tag-teal",
+  recorded: "x-tag x-tag-amber",
+  unverified: "x-tag x-tag-risk",
+  routable_unverified: "x-tag x-tag-muted",
+  gap: "x-tag x-tag-muted",
 };
 
 const REPORT_STATUS_LABEL: Record<string, string> = {
@@ -549,7 +549,7 @@ export default function BitcoinMiningClient({ guarantees }: { guarantees: Bitcoi
         )}
 
         {!redacted && state === "completed" && !report && !capabilityReport && task?.result?.mindsDelivery && (
-          <section className="rounded-xl border border-edge bg-panel p-5">
+          <section className="x-card p-5">
             <p className="x-label !mt-0">Mind roundtrip complete</p>
             <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
               The investigation report was delivered to the connected Mind. Delivery status{" "}
@@ -563,7 +563,7 @@ export default function BitcoinMiningClient({ guarantees }: { guarantees: Bitcoi
         )}
       </div>
 
-      <details ref={opsRef} className="overflow-hidden rounded-xl border border-edge bg-panel">
+      <details ref={opsRef} className="x-card overflow-hidden">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
           <span className="x-label !mt-0">Operator access</span>
           {signedIn ? (
@@ -742,13 +742,8 @@ function MiningReportView({
             {fmtUsd(report.spendUsdCents / 100)} spent
           </p>
         </div>
-        <span
-          className={`rounded-full border px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.1em] ${
-            report.confidence === "signal-verified"
-              ? "border-teal/30 bg-teal/5 text-teal"
-              : "border-amber/40 bg-amber-soft/40 text-amber-deep"
-          }`}
-        >
+        <span className={report.confidence === "signal-verified" ? "x-tag x-tag-teal" : "x-tag x-tag-amber"}>
+          <span aria-hidden className={`x-dot ${report.confidence === "signal-verified" ? "bg-teal" : "bg-amber"}`} />
           {report.mode === "free" ? "Preflight only" : report.confidence}
         </span>
       </div>
@@ -845,7 +840,7 @@ function MiningReportView({
                       )}
                     </td>
                     <td className="py-2.5 pr-3">
-                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] ${REPORT_STATUS_TONE[d.status] ?? REPORT_STATUS_TONE.gap}`}>
+                      <span className={`${REPORT_STATUS_TONE[d.status] ?? REPORT_STATUS_TONE.gap}`}>
                         {REPORT_STATUS_LABEL[d.status] ?? d.status}
                       </span>
                     </td>

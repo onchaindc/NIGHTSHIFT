@@ -164,7 +164,7 @@ function Api({ method, path, access, children }: { method: string; path: string;
           {method}
         </span>
         <code className="tabular min-w-0 break-all text-[12.5px] leading-snug text-ink">{path}</code>
-        <span className="shrink-0 rounded-full border border-edge bg-panel-2 px-2 py-0.5 text-[10.5px] uppercase tracking-wide text-ink-faint">
+        <span className="shrink-0 rounded-[6px] border border-edge bg-panel-2 px-2 py-0.5 text-[10.5px] uppercase tracking-wide text-ink-faint">
           {access}
         </span>
       </div>
@@ -234,7 +234,7 @@ export default function DevelopersPage() {
           <Link
             key={l.href}
             href={l.href}
-            className="rounded-full border border-edge bg-panel px-3 py-1.5 text-[12px] text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
+            className="rounded-[6px] border border-edge bg-panel px-3 py-1.5 text-[12px] text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
           >
             {l.label}
           </Link>

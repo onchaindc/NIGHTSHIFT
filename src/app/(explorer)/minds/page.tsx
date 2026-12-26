@@ -71,7 +71,7 @@ export default function MindsPage() {
           {available.map((mind) => (
             <article
               key={mind.slug}
-              className="flex flex-col justify-between rounded-xl border border-edge bg-panel p-5 transition-colors duration-200 hover:border-edge-strong"
+              className="x-card x-card-link flex flex-col justify-between p-5"
             >
               <div>
                 <div className="flex items-start justify-between gap-3">

@@ -88,7 +88,7 @@ export function DeskForm({ workflow }: { workflow: DeskWorkflowSummary }) {
         <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="x-label">{f.label}</span>
           {f.unlocks?.length ? (
-            <span className="inline-flex max-w-full items-center rounded-full border border-teal/30 bg-teal/5 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-teal">
+            <span className="inline-flex max-w-full items-center rounded-[6px] border border-teal/30 bg-teal/5 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-teal">
               unlocks {f.unlocks.join(", ")}
             </span>
           ) : null}

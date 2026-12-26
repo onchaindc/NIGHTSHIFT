@@ -66,7 +66,7 @@ export default async function SignalDetailPage({ params }: { params: Promise<{ i
         {intentId && (
           <Link
             href={`/intents/${intentId}`}
-            className="rounded-full border border-teal bg-teal/5 px-2.5 py-1 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
+            className="rounded-[6px] border border-teal bg-teal/5 px-2.5 py-1 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
           >
             {intentId.toLowerCase().replaceAll("_general", "").replaceAll(/_/g, " ").trim()}
           </Link>
@@ -185,7 +185,7 @@ function FeedSignal({ signal }: { signal: DaemonSignal }) {
         {intent && (
           <Link
             href={`/intents/${intent}`}
-            className="rounded-full border border-teal bg-teal/5 px-2.5 py-1 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
+            className="rounded-[6px] border border-teal bg-teal/5 px-2.5 py-1 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
           >
             {intent.toLowerCase().replaceAll("_general", "").replaceAll(/_/g, " ").trim()}
           </Link>
@@ -196,7 +196,7 @@ function FeedSignal({ signal }: { signal: DaemonSignal }) {
           </Link>
         )}
         <span
-          className={`rounded-full border px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide ${
+          className={`rounded-[6px] border px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide ${
             signal.status === "success" ? "border-teal/40 text-teal" : "border-amber/40 text-amber"
           }`}
         >

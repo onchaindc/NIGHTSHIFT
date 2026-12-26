@@ -334,7 +334,7 @@ export default function ActivityView({ persistenceMode }: { persistenceMode: str
                           </span>
                         </span>
                         <span className="flex items-center gap-2">
-                          <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] ${meta.tone}`}>
+                          <span className={`inline-flex items-center rounded-[6px] border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] ${meta.tone}`}>
                             {meta.label}
                           </span>
                           <span className="text-[12px] font-medium text-teal transition-transform duration-200 group-hover:translate-x-0.5">

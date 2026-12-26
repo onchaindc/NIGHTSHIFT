@@ -80,7 +80,7 @@ export default async function IntentsPage({
 
   const canonicalCount = fetched.payload.filter((i) => i.canonical).length;
   const chip = (activeState: boolean) =>
-    `rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors ${
+    `rounded-[6px] border px-3 py-1.5 text-[12px] font-medium transition-colors ${
       activeState
         ? "border-teal bg-teal/5 text-teal"
         : "border-edge bg-panel text-ink-soft hover:border-teal hover:text-teal"

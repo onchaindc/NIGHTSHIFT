@@ -124,7 +124,7 @@ function WsBadge({ status }: { status: WsStatus }) {
   };
   const s = map[status];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border bg-panel px-2.5 py-1 text-[11px] font-medium ${s.cls}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-[6px] border bg-panel px-2.5 py-1 text-[11px] font-medium ${s.cls}`}>
       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
       {s.label}
     </span>
@@ -326,11 +326,11 @@ export function SignalsFeed({
               <li key={r.id} className="rise-in-item">
                 <Link href={`/signals/${r.hash}`} className="group block px-1 py-4 transition-colors sm:px-2 sm:hover:rounded-lg sm:hover:bg-panel">
                   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <span className="rounded-full border border-edge bg-panel px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide text-ink-soft">
+                    <span className="rounded-[6px] border border-edge bg-panel px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide text-ink-soft">
                       {r.kind}
                     </span>
                     {r.status !== "success" && (
-                      <span className="rounded-full border border-amber/40 px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide text-amber">
+                      <span className="rounded-[6px] border border-amber/40 px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide text-amber">
                         {r.status}
                       </span>
                     )}
