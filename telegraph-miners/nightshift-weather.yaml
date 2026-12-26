@@ -1,9 +1,9 @@
 version: "1"
 kind: "miner"
 id: 0
-slug: nightshift-weather
+slug: nightshift-weather-live
 protocol: "generic"
-name: Nightshift Weather (Open-Meteo geocode + forecast, keyless)
+name: Nightshift Weather Live (Open-Meteo geocode + forecast, keyless)
 description: >-
   Current air temperature for one resolvable place, read live from Open-Meteo's keyless APIs: the place is geocoded first (geocoding-api.open-meteo.com), then the current forecast cell is read (api.open-meteo.com). The scored field is temperature_c, mirrored under current_temperature_c, temp_c and temperature; apparent temperature, the observation time and the resolved place name are returned with it. A place the geocoder cannot resolve is answered place_not_identified, never a guess. Sources: Open-Meteo geocoding and forecast APIs (keyless, CC-BY4-attributed; data from national weather services). Every answer carries verified, confidence, reason and the source; when a source cannot settle the question the scored field is null and verified is false.
 base_url: "https://nightshift-telegraph.vercel.app"
