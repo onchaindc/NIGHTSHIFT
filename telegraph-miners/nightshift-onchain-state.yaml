@@ -1,8 +1,8 @@
 version: "1"
 kind: "miner"
-slug: "nightshift-onchain-state"
+slug: nightshift-onchain-state
 protocol: "generic"
-name: "Nightshift On-Chain State (public RPC, keyless)"
+name: Nightshift On-Chain State (public RPC, keyless)
 description: >-
   Four on-chain-state questions, each read live from the chain's own keyless public RPC endpoints (publicnode.com; two endpoints tried per chain so one outage never blanks an answer). A wallet's native balance or outgoing transaction count on ethereum, polygon or arbitrum is read AT the named block (scored field balance_gwei, mirrored in whole units; tx_count rides along). A token's total supply comes from totalSupply() and decimals() eth_calls to the token's own contract, in whole tokens with decimals applied (scored field total_supply); the symbol map only carries contracts whose symbol() and decimals() were verified live before shipping, and an unverified symbol is answered token_not_identified, never a guessed address. A transaction hash resolves to status confirmed/reverted/pending/not_found with sender, recipient, scored block_number and value. A wallet balance check reads an address or ENS name's native or ERC-20 balance in whole units (ENS resolves through the mainnet registry and resolver). An unknown address, symbol, chain or hash is answered as an honest negative, never a guess. Sources: public JSON-RPC endpoints per chain (keyless). Every answer carries verified, label, confidence, reason and the source; when a read fails the scored field is null and verified is false.
 base_url: "https://nightshift-telegraph.vercel.app"
@@ -22,6 +22,7 @@ errors:
   message_path: "error"
 endpoints:
   - path: "/api/miner/onchain"
+    external_path: "/api/miner/onchain"
     method: "GET"
     description: "On-chain state cluster: wallet balance/count at a block, token total supply, transaction lookup, wallet (ENS or address) balance."
     intents:
@@ -34,28 +35,36 @@ endpoints:
         required:
           - name: "query"
             type: "string"
+            intents: ['*']
             description: "The question in plain language, e.g. balance of 0x… on ethereum at block 20000000"
         optional:
           - name: "intent"
             type: "string"
+            intents: ['*']
             description: "Which intent to serve; inferred from the other params when omitted"
           - name: "address"
             type: "string"
+            intents: ['*']
             description: "Wallet address (0x…) or ENS name"
           - name: "block"
             type: "string"
+            intents: ['*']
             description: "Block number for a historical read; latest when omitted"
           - name: "chain"
             type: "string"
+            intents: ['*']
             description: "Chain name: ethereum, polygon, arbitrum, base, bsc or optimism"
           - name: "metric"
             type: "string"
+            intents: ['*']
             description: "balance or tx_count (ONCHAIN_METRIC_VERIFY_GENERAL)"
           - name: "token"
             type: "string"
+            intents: ['*']
             description: "Token symbol or contract address, and its chain"
           - name: "tx_hash"
             type: "string"
+            intents: ['*']
             description: "Transaction hash (0x + 64 hex)"
 output_schema:
   type: "object"

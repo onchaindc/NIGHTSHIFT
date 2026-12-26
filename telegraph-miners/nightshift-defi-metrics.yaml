@@ -1,8 +1,8 @@
 version: "1"
 kind: "miner"
-slug: "nightshift-defi-metrics"
+slug: nightshift-defi-metrics
 protocol: "generic"
-name: "Nightshift DeFi Metrics (DefiLlama TVL, network hashprice, beacon validator, keyless)"
+name: Nightshift DeFi Metrics (DefiLlama TVL, network hashprice, beacon validator, keyless)
 description: >-
   Three deterministic DeFi and network metrics, each read live from keyless public sources. Total value locked for one protocol comes from DefiLlama's API (scored field tvl_usd, with the protocol's slug, category and chain list). Bitcoin hashprice — what a unit of hashing power earns per day — is derived live from the network's own block height, difficulty and reward, stated in sats per PH/s per day (scored field hashprice_sats_per_ph_day) and USD. One Ethereum beacon-chain validator's state comes from a public beacon node: status, and the scored field effective_balance in gwei (mirrored under effective_balance_gwei). An unresolvable protocol, unknown network or unknown validator index is answered not_identified, never a guess. Sources: DefiLlama API (keyless); Bitcoin public node APIs (mempool.space); beacon chain public RPC (keyless). Every answer carries verified, confidence, reason and the source; when a source cannot settle the question the scored field is null and verified is false.
 base_url: "https://nightshift-telegraph.vercel.app"
@@ -22,6 +22,7 @@ errors:
   message_path: "error"
 endpoints:
   - path: "/api/miner/tvl"
+    external_path: "/api/miner/tvl"
     method: "GET"
     description: "Total value locked in USD for one DeFi protocol, from DefiLlama."
     intents:
@@ -31,8 +32,10 @@ endpoints:
         required:
           - name: "protocol"
             type: "string"
+            intents: ['*']
             description: "DeFi protocol name, e.g. uniswap"
   - path: "/api/miner/hashprice"
+    external_path: "/api/miner/hashprice"
     method: "GET"
     description: "What one PH/s of Bitcoin hashing power earns per day, in sats and USD, derived from live network data."
     intents:
@@ -42,8 +45,10 @@ endpoints:
         required:
           - name: "block_height"
             type: "string"
+            intents: ['*']
             description: "Optional block height; current height when omitted"
   - path: "/api/miner/validator"
+    external_path: "/api/miner/validator"
     method: "GET"
     description: "One Ethereum beacon validator's status and effective balance in gwei."
     intents:
@@ -53,6 +58,7 @@ endpoints:
         required:
           - name: "validator_index"
             type: "string"
+            intents: ['*']
             description: "Validator index, public key or address"
 output_schema:
   type: "object"

@@ -1,8 +1,8 @@
 version: "1"
 kind: "miner"
-slug: "nightshift-threat-intel"
+slug: nightshift-threat-intel
 protocol: "generic"
-name: "Nightshift Threat Intel (GreyNoise community, RDAP, OpenPhish, URLhaus, keyless)"
+name: Nightshift Threat Intel (GreyNoise community, RDAP, OpenPhish, URLhaus, keyless)
 description: >-
   Threat facts about one indicator, read live from keyless public infrastructure only. An IP address goes to GreyNoise's community API: internet-scanning observations, the RIOT known-benign list and the classification, with the scored field malicious true only when GreyNoise reports scanning activity without RIOT benignity (and false for an unobserved IP, stated as observed data, never a clearance). A domain or URL goes to RDAP (registration record), the OpenPhish public feed and URLhaus: the scored fields are verdict (Malicious only with a blocklist hit, Safe when registered and absent from both, Unknown when no registration record exists) and detections (how many feeds list it). Registration facts (registrar, age) ride along; impersonation is left as the facts a judgment needs. Sources: GreyNoise community API (keyless); RDAP via rdap.org; OpenPhish community feed; URLhaus by abuse.ch. When a source cannot settle the question the scored field is null and verified is false, never a guess.
 base_url: "https://nightshift-telegraph.vercel.app"
@@ -22,6 +22,7 @@ errors:
   message_path: "error"
 endpoints:
   - path: "/api/miner/threat"
+    external_path: "/api/miner/threat"
     method: "GET"
     description: "Whether one IP address or domain is reported malicious, with GreyNoise classification or blocklist hits."
     intents:
@@ -31,8 +32,10 @@ endpoints:
         required:
           - name: "indicator"
             type: "string"
+            intents: ['*']
             description: "IP address or domain name"
   - path: "/api/miner/domain"
+    external_path: "/api/miner/domain"
     method: "GET"
     description: "Whether a domain or URL is listed by OpenPhish or URLhaus, with detections and registration facts."
     intents:
@@ -42,6 +45,7 @@ endpoints:
         required:
           - name: "url"
             type: "string"
+            intents: ['*']
             description: "The URL or bare domain"
 output_schema:
   type: "object"
