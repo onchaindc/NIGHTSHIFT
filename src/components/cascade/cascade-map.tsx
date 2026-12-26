@@ -98,6 +98,7 @@ export function CascadeMap({
   const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
   const [grabbing, setGrabbing] = useState(false);
   const [tip, setTip] = useState<HoverTip | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const vbRef = useRef(vb);
   vbRef.current = vb;
   const rafRef = useRef<number | null>(null);
@@ -264,6 +265,14 @@ export function CascadeMap({
 
   const nodePoint = (n: { lat: number; lng: number }) => project(n.lng, n.lat);
 
+  /** Label discipline: origin + selected + hovered labels always render;
+   *  consequence labels appear as the user zooms in (map reads clean at
+   *  national zoom, detailed at city zoom). */
+  const zoomPctCalc = Math.round((MAX_W / vb.width) * 100);
+  const labelShown = (n: CascadeNode, isSim: boolean, isOrigin: boolean, selected: boolean) =>
+    isOrigin || selected || hoverId === n.id || zoomPctCalc >= (isSim ? 150 : 260);
+  const maxLabelLen = zoomPctCalc >= 150 ? 40 : 26;
+
   const renderNode = (n: CascadeNode, isSim: boolean, probability?: number) => {
     const { x, y } = nodePoint(n);
     const color = isSim ? "var(--cg-teal)" : STATUS_COLORS[n.status] ?? "var(--cg-ink-faint)";
@@ -278,18 +287,17 @@ export function CascadeMap({
         className="cg-node-g"
         onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); }}
         onPointerEnter={(e) => {
+          setHoverId(n.id);
           if (e.pointerType === "touch") return;
-          const p = toSvg(e.clientX, e.clientY);
           const rect = svgRef.current?.getBoundingClientRect();
           setTip({
             label: n.label,
             sub: `${isSim ? `simulated · p=${probability?.toFixed(2)}` : n.status} · ${n.kind}`,
-            x: (e.clientX - (rect?.left ?? 0)) / 1,
-            y: (e.clientY - (rect?.top ?? 0)) / 1,
+            x: e.clientX - (rect?.left ?? 0),
+            y: e.clientY - (rect?.top ?? 0),
           });
-          void p;
         }}
-        onPointerLeave={() => setTip(null)}
+        onPointerLeave={() => { setHoverId((h) => (h === n.id ? null : h)); setTip(null); }}
       >
         {(isOrigin || isSim) && (
           <circle className="cg-node-halo" cx={x} cy={y} r={r + 6} fill={color} opacity={isOrigin && originActive ? 0.16 : 0.1}>
@@ -326,15 +334,17 @@ export function CascadeMap({
           />
         )}
         {!isSim && n.status === "modelled" && <circle cx={x} cy={y} r={2} fill="var(--cg-teal)" opacity={0.9} />}
-        <text
-          className="cg-node-label"
-          x={x + r + 5} y={y - 2}
-          fontSize={11.5} fontWeight={n.order === 0 ? 700 : 550}
-          fill="var(--cg-ink)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke"
-          style={{ pointerEvents: "none", transition: "fill 140ms ease" }}
-        >
-          {n.label.length > 40 ? `${n.label.slice(0, 39)}…` : n.label}
-        </text>
+        {labelShown(n, isSim, isOrigin, selected) ? (
+          <text
+            className="cg-node-label"
+            x={x + r + 5} y={y - 2}
+            fontSize={11.5} fontWeight={n.order === 0 ? 700 : 550}
+            fill="var(--cg-ink)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke"
+            style={{ pointerEvents: "none", transition: "fill 140ms ease" }}
+          >
+            {n.label.length > maxLabelLen ? `${n.label.slice(0, maxLabelLen - 1)}…` : n.label}
+          </text>
+        ) : null}
         {isSim && probability !== undefined && (
           <text x={x + r + 5} y={y + 11} fontSize={10} fill="var(--cg-teal)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
             {`SIM p=${probability.toFixed(2)}`}
@@ -381,7 +391,7 @@ export function CascadeMap({
     );
   };
 
-  const zoomPct = Math.round((MAX_W / vb.width) * 100);
+  const zoomPct = zoomPctCalc;
 
   return (
     <div className={`cg-mapwrap ${wrapClassName ?? ""}`}>
