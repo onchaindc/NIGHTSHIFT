@@ -1,0 +1,137 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-transfer
+protocol: "generic"
+name: Nightshift Transfer Verify (public RPC, keyless)
+description: >-
+  Verifies on-chain transfers end to end from the chain's own keyless public JSON-RPC (publicnode.com): the transaction is fetched by hash, its receipt settles status confirmed/reverted/pending/not_found, sender and recipient addresses come straight off the transaction object, and the scored fields carry what a transfer verification actually needs — block_number, confirmations (eth_blockNumber minus the mined block, +1, read live; an unmined transfer reports null, never an invented 0), and the gas fee burn (receipt gasUsed x effectiveGasPrice, converted through BigInt to native units and gwei so large fees never lose wei to float rounding — a reverted transfer still reports its burn). Value in native units rides along. A hash without a supported chain named (ethereum, polygon, arbitrum, base, bsc, optimism) is answered chain_not_identified — no ethereum default is guessed; an unknown or malformed hash is an honest negative; a failed RPC read is upstream_error with every scored field null. Sources: public JSON-RPC endpoints (keyless). Every answer carries verified, label, confidence, reason and the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/transfer"
+    external_path: "/api/miner/transfer"
+    method: "GET"
+    description: "Verify one on-chain transfer: status, sender/recipient, block and confirmations, gas fee burn, value."
+    intents:
+      - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "tx_hash"
+            type: "string"
+            intents: ['*']
+            description: "Transaction hash (0x + 64 hex)"
+        optional:
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain name: ethereum, polygon, arbitrum, base, bsc or optimism"
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question in plain language; the hash and chain are also read from here"
+input_schema:
+  type: object
+  required:
+  - tx_hash
+  properties:
+    tx_hash:
+      type: string
+      description: Transaction hash (0x + 64 hex)
+    chain:
+      type: string
+      description: Chain name: ethereum, polygon, arbitrum, base, bsc or optimism
+    query:
+      type: string
+      description: The question in plain language; the hash and chain are also read from here
+output_schema:
+  type: "object"
+  required:
+    - "verified"
+    - "gas_fee_native"
+    - "confirmations"
+    - "block_number"
+    - "status"
+  properties:
+    gas_fee_native:
+      type:
+        - "number"
+        - "null"
+    confirmations:
+      type:
+        - "number"
+        - "null"
+    block_number:
+      type:
+        - "number"
+        - "null"
+    gas_fee_gwei:
+      type:
+        - "number"
+        - "null"
+    gas_used:
+      type:
+        - "number"
+        - "null"
+    value_native:
+      type:
+        - "number"
+        - "null"
+    status:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "confirmed"
+        - "reverted"
+        - "pending"
+        - "not_found"
+        - "null"
+    verified:
+      type: "boolean"
+    label:
+      type: "string"
+    confidence:
+      type: "number"
+      minimum: 0
+      maximum: 1
+    reason:
+      type: "string"
+    answer:
+      type:
+        - "string"
+        - "null"
+intent_mapping:
+  CRYPTO_TRANSFER_VERIFY_GENERAL:
+    endpoint: "/api/miner/transfer"
+    input:
+      tx_hash: { from: tx_hash }
+      chain: { from: chain }
+      query: { from: query }
+    output:
+      gas_fee_native: { path: gas_fee_native }
+      confirmations: { path: confirmations }
+      block_number: { path: block_number }
+      status: { path: status }
+      value_native: { path: value_native }
+semantics:
+  supported_intents:
+    - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+  signal_mapping:
+    label_field: "label"
+    confidence_field: "confidence"
+    reason_field: "reason"
