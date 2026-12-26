@@ -127,7 +127,7 @@ async function fetchValidator(id: string, stateId: string): Promise<BeaconValida
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
-  const stated = param(url, ["index", "validator", "address", "id"]);
+  const stated = param(url, ["index", "validator", "validator_index", "address", "id"]);
   const id = (/^(0x[a-fA-F0-9]{40}|\d{1,10})$/.test(stated) ? stated : null) ?? extractValidatorId(`${stated} ${query}`);
 
   if (!id) {

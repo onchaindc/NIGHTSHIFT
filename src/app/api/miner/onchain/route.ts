@@ -378,8 +378,11 @@ async function serve(p: OnchainParams, call: RpcFn = (url, method, params, timeo
   const text = `${p.query} ${p.token} ${p.chain} ${p.address} ${p.tx_hash}`.trim();
 
   const intentRaw = p.intent ? INTENT_ALIASES[p.intent.toLowerCase().replace(/\s+/g, "_")] : "";
+  // ||, not ??: an absent p.intent yields intentRaw === "" and ?? would keep
+  // it, shadowing the param-based dispatch (a structured tx_hash could never
+  // reach the tx branch — live-observed 2026-12-26).
   const intent =
-    intentRaw ??
+    intentRaw ||
     (p.tx_hash ? "tx" : p.address && p.block !== "" ? "metric" : p.token && !p.address ? "supply" : p.address ? "wallet" : p.token ? "supply" : "");
 
   const chain = detectChain(text, p.chain);
