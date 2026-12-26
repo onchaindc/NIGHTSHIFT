@@ -40,17 +40,21 @@ async function liveRead(origin: string, target: { nodeId: string; domain: string
       return await cached(`cascade:live:${kind}:${target.domain}`, 300_000, async (): Promise<LiveReceipt> => {
         const res = await fetch(`${origin}${endpoint}`, { signal: AbortSignal.timeout(15_000) });
         const body = (await res.json()) as Record<string, unknown>;
-        const verified = body.verified === true;
-        const detail = body.summary ?? body.label ?? body.answer ?? body.records ?? body.reason ?? "no detail returned";
-        const summary = `${kind.toUpperCase()} read of ${target.domain}: ${String(detail).slice(0, 240)}`;
+        // The dns/ssl specialist envelopes do not carry a boolean `verified`
+        // field: their honest signals are available:true + verdict:"ok"
+        // (the reason explains the read) or an explicit refusal/upstream error.
+        const available = body.available === true;
+        const verdict = String(body.verdict ?? "");
+        const okRead = available && (verdict === "ok" || verdict === "pass");
+        const detail = body.reason ?? body.answer ?? body.summary ?? body.label ?? body.records ?? "no detail returned";
         return {
           nodeId: target.nodeId,
           domain: target.domain,
           intent,
           provider,
           endpoint,
-          verified,
-          summary: verified ? summary : `honest negative: ${String(body.label ?? "read did not verify")}`,
+          verified: okRead,
+          summary: okRead ? `${kind.toUpperCase()} read of ${target.domain}: ${String(detail).slice(0, 240)}` : `honest negative: ${String(body.label ?? detail).slice(0, 240)}`,
           retrievedAt: new Date().toISOString(),
           reason: target.reason,
         };
