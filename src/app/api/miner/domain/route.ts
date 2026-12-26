@@ -22,6 +22,7 @@ export const maxDuration = 30;
 interface RdapAnswer {
   available: boolean;
   verdict: "ok" | "blocklisted" | "unregistered" | "domain_not_identified" | "upstream_error";
+  url_verdict: "Safe" | "Suspicious" | "Malicious" | "Unknown" | null;
   domain: string | null;
   host: string | null;
   url: string | null;
@@ -53,6 +54,7 @@ function answer(partial: Partial<RdapAnswer> & Pick<RdapAnswer, "verdict" | "con
     host: null,
     url: null,
     safe: null,
+    url_verdict: null,
     detections: null,
     sources: null,
     checked_at: null,
@@ -165,6 +167,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           host: domain,
           url: raw,
           safe: null,
+          url_verdict: phishHosts ? "Malicious" : "Unknown",
           detections: phishHosts ? 1 : 0,
           sources: phishHosts ? ["OpenPhish"] : [],
           checked_at: new Date().toISOString(),
@@ -203,6 +206,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         host: domain,
         url: raw,
         safe: hits.length ? false : true,
+        url_verdict: hits.length ? "Malicious" : "Safe",
         detections: hits.length,
         sources: hits,
         checked_at: new Date().toISOString(),
