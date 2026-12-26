@@ -1,7 +1,7 @@
 version: "1"
 kind: "miner"
 id: 0
-slug: nightshift-weather-live
+slug: nightshift-weather-live-v2
 protocol: "generic"
 name: Nightshift Weather Live (Open-Meteo geocode + forecast, keyless)
 description: >-
