@@ -51,13 +51,13 @@ input_schema:
   properties:
     query:
       type: string
-      description: The question in plain language, e.g. current prime rate or 30-year fixed mortgage APR
+      description: "The question in plain language, e.g. current prime rate or 30-year fixed mortgage APR"
     region:
       type: string
-      description: Region named in the question; only the US national reference is served
+      description: "Region named in the question; only the US national reference is served"
     rate:
       type: string
-      description: Which quote: prime, mortgage, fed_funds or personal
+      description: "Which quote: prime, mortgage, fed_funds or personal"
 output_schema:
   type: "object"
   required:
