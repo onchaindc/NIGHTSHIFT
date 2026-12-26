@@ -118,7 +118,7 @@ function parseCsv(text: string): SeriesPoint[] {
 async function readSeries(seriesId: string): Promise<SeriesResult> {
   return cached(`lending:series:${seriesId}`, 900_000, async (): Promise<SeriesResult> => {
     try {
-      const text = await getText(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${seriesId}`, 12_000);
+      const text = await getText(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${seriesId}`, 9_000);
       const points = parseCsv(text);
       if (points.length === 0) return { points: null, error: `${seriesId} CSV parsed but contained no dated numeric rows` };
       return { points };
@@ -188,14 +188,21 @@ export async function serve(p: LendingParams): Promise<LendingAnswer> {
   out.rate_kind = rateKind;
 
   if (rateKind === "personal") {
-    return finish({ ...out,
+    const personal = finish({ ...out,
       reason: `No keyless deterministic personal-loan quote source exists (lender quote APIs are keyed and non-canonical), so personal_loan_apr_pct is null — an honest negative, never a spread guess. Context: ${regionNote} remain served under their own rate_kind.` });
+    personal.label = "no keyless source";
+    return personal;
   }
 
+  // All series fetch in parallel — three sequential FRED reads can breach
+  // the function's 30s wall; three parallel reads with a 9s timeout each
+  // cannot.
+  const wanted = ["prime", "mortgage", "fed_funds"] as const;
+  const settled = await Promise.all(
+    wanted.map((kind) => (kinds.includes(kind) ? readSeries(SERIES[kind].id) : Promise.resolve({ points: null } as SeriesResult))),
+  );
   const results: Record<string, SeriesResult> = {};
-  for (const kind of ["prime", "mortgage", "fed_funds"]) {
-    results[kind] = kinds.includes(kind) ? await readSeries(SERIES[kind].id) : { points: null };
-  }
+  wanted.forEach((kind, i) => { results[kind] = settled[i]; });
 
   const errors: string[] = [];
   for (const kind of kinds) {
