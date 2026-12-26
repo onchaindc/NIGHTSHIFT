@@ -1,0 +1,118 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-lending
+protocol: "generic"
+name: Nightshift Lending Rates (FRED national reference, keyless)
+description: >-
+  Aggregates the canonical US national reference lending rates live from FRED's own CSV export endpoint (fred.stlouisfed.org fredgraph.csv — keyless, no API key): the Bank Prime Loan Rate (DPRIME, daily), the 30-Year Fixed Rate Mortgage Average (MORTGAGE30US, weekly) and the Federal Funds Target Range Upper Limit (DFEDTARU), each with its quote date and the previous reading so a caller can see whether a rate moved. The scored fields are prime_rate_pct, mortgage_30y_apr_pct and fed_funds_upper_pct; personal_loan_apr_pct is always null from this miner — no keyless deterministic personal-loan quote source exists, so it is answered as an honest negative and never substituted with a spread guess. No region named serves the US national reference rates (disclosed in the reason); a named non-US region is answered region_not_supported — US numbers are never substituted for another region. A series that fails to read leaves its scored field null; if every requested series fails the answer is upstream_error and verified is false. Sources: FRED fredgraph CSV exports (keyless). Every answer carries verified, label, confidence, reason and the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 900
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/lending"
+    external_path: "/api/miner/lending"
+    method: "GET"
+    description: "US national reference lending rates: prime rate, 30-year fixed mortgage, federal funds target, each with quote date."
+    intents:
+      - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question in plain language, e.g. current prime rate or 30-year fixed mortgage APR"
+        optional:
+          - name: "region"
+            type: "string"
+            intents: ['*']
+            description: "Region named in the question; only the US national reference is served"
+          - name: "rate"
+            type: "string"
+            intents: ['*']
+            description: "Which quote: prime, mortgage, fed_funds or personal"
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: The question in plain language, e.g. current prime rate or 30-year fixed mortgage APR
+    region:
+      type: string
+      description: Region named in the question; only the US national reference is served
+    rate:
+      type: string
+      description: Which quote: prime, mortgage, fed_funds or personal
+output_schema:
+  type: "object"
+  required:
+    - "verified"
+    - "prime_rate_pct"
+    - "mortgage_30y_apr_pct"
+    - "fed_funds_upper_pct"
+    - "personal_loan_apr_pct"
+  properties:
+    prime_rate_pct:
+      type:
+        - "number"
+        - "null"
+    mortgage_30y_apr_pct:
+      type:
+        - "number"
+        - "null"
+    fed_funds_upper_pct:
+      type:
+        - "number"
+        - "null"
+    personal_loan_apr_pct:
+      type:
+        - "number"
+        - "null"
+    verified:
+      type: "boolean"
+    label:
+      type: "string"
+    confidence:
+      type: "number"
+      minimum: 0
+      maximum: 1
+    reason:
+      type: "string"
+    answer:
+      type:
+        - "string"
+        - "null"
+intent_mapping:
+  LOAN_INTEREST_RATE_QUOTE_GENERAL:
+    endpoint: "/api/miner/lending"
+    input:
+      query: { from: query }
+      region: { from: region }
+      rate: { from: rate }
+    output:
+      prime_rate_pct: { path: prime_rate_pct }
+      mortgage_30y_apr_pct: { path: mortgage_30y_apr_pct }
+      fed_funds_upper_pct: { path: fed_funds_upper_pct }
+      personal_loan_apr_pct: { path: personal_loan_apr_pct }
+semantics:
+  supported_intents:
+    - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
+  signal_mapping:
+    label_field: "label"
+    confidence_field: "confidence"
+    reason_field: "reason"
