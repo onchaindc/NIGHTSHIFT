@@ -59,4 +59,5 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "package", dir: "package", label: "Package supply risk", intent: "PACKAGE_SUPPLY_RISK_CHECK", probe: { query: "What is the supply-chain risk of the npm package left-pad?" } },
   { slug: "review", dir: "review", label: "App review signals", intent: "APP_REVIEW_SIGNAL_CHECK", probe: { query: "What are the current app review signals for Spotify?" } },
   { slug: "research", dir: "research", label: "Research synthesis", intent: "RESEARCH_QUERY_GENERAL, RESEARCH_SYNTHESIS_GENERAL", probe: { query: "What does the scientific literature indicate about the efficacy of intermittent fasting on metabolic health?" } },
+  { slug: "onchain", dir: "onchain", label: "On-chain state", intent: "ONCHAIN_METRIC_VERIFY_GENERAL, TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL, ONCHAIN_TX_LOOKUP_GENERAL, WALLET_BALANCE_CHECK", probe: { query: "How much native balance does the address 0xd8da6bf26964af9d7eed9e03e53415d37aa96045 hold on ethereum right now?" } },
 ];

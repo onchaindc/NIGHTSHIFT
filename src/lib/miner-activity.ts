@@ -77,6 +77,9 @@ export const NIGHTSHIFT_MINERS: MinerRosterEntry[] = [
   { minerId: 6302, slug: "nightshift-research", intents: ["RESEARCH_QUERY_GENERAL", "RESEARCH_SYNTHESIS_GENERAL"], endpoint: "/api/miner/research", upstream: "Tencent Hunyuan + live citation verification + World Bank data path", logged: true },
   { minerId: 6272, slug: "nightshift-netmonitor", intents: ["SERVER_UPTIME_MONITOR"], endpoint: "/api/miner/netmonitor", upstream: "timed DNS/TLS/HTTP probes", logged: true },
   { minerId: 6270, slug: "nightshift-validator", intents: ["VALIDATOR_PERFORMANCE_VERIFY_GENERAL"], endpoint: "/api/miner/validator", upstream: "Beacon API via PublicNode", logged: true },
+  // minerId 0 = not yet registered; registration pending faucet gas + bond
+  // (assigned id replaces the 0 the moment the registration tx lands).
+  { minerId: 0, slug: "nightshift-onchain-state", intents: ["ONCHAIN_METRIC_VERIFY_GENERAL", "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", "ONCHAIN_TX_LOOKUP_GENERAL", "WALLET_BALANCE_CHECK"], endpoint: "/api/miner/onchain", upstream: "chain JSON-RPC via publicnode (keyless)", logged: true },
 ];
 
 /**
