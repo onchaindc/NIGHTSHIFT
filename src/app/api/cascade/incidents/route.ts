@@ -1,0 +1,137 @@
+import { NextRequest, NextResponse } from "next/server";
+
+import { cached, jsonHeaders } from "@/lib/minerx";
+import { incidentById, INCIDENTS, LIVE_READ_TARGETS } from "@/lib/cascade/incidents";
+import { replayAt } from "@/lib/cascade/cascade-ui";
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+/**
+ * GET /api/cascade/incidents — the Cascade intelligence substrate for
+ * humans and agents alike (req 4.11): the same incidents, evidence and
+ * provenance the /cascade map renders.
+ *
+ * Query:
+ *   incidentId=woolworths-2026  — full graph for one incident
+ *   at=2026-12-10               — replay: knowledge at that time (req 4.8)
+ *   live=1                      — attach live miner receipts (DNS + TLS) for
+ *                                 the affected organisations' own domains,
+ *                                 read through the deployment's Telegraph-
+ *                                 registered specialist miners
+ */
+
+interface LiveReceipt {
+  nodeId: string;
+  domain: string;
+  intent: string;
+  provider: string;
+  endpoint: string;
+  verified: boolean;
+  summary: string;
+  retrievedAt: string;
+  reason: string;
+}
+
+async function liveRead(origin: string, target: { nodeId: string; domain: string; reason: string }): Promise<LiveReceipt[]> {
+  const readOne = async (kind: "dns" | "ssl", intent: string, provider: string): Promise<LiveReceipt | null> => {
+    const endpoint = `/api/miner/${kind}?domain=${encodeURIComponent(target.domain)}`;
+    try {
+      return await cached(`cascade:live:${kind}:${target.domain}`, 300_000, async (): Promise<LiveReceipt> => {
+        const res = await fetch(`${origin}${endpoint}`, { signal: AbortSignal.timeout(15_000) });
+        const body = (await res.json()) as Record<string, unknown>;
+        const verified = body.verified === true;
+        const detail = body.summary ?? body.label ?? body.answer ?? body.records ?? body.reason ?? "no detail returned";
+        const summary = `${kind.toUpperCase()} read of ${target.domain}: ${String(detail).slice(0, 240)}`;
+        return {
+          nodeId: target.nodeId,
+          domain: target.domain,
+          intent,
+          provider,
+          endpoint,
+          verified,
+          summary: verified ? summary : `honest negative: ${String(body.label ?? "read did not verify")}`,
+          retrievedAt: new Date().toISOString(),
+          reason: target.reason,
+        };
+      });
+    } catch {
+      return {
+        nodeId: target.nodeId,
+        domain: target.domain,
+        intent,
+        provider,
+        endpoint,
+        verified: false,
+        summary: "live read failed upstream — reported as a failure, never guessed",
+        retrievedAt: new Date().toISOString(),
+        reason: target.reason,
+      };
+    }
+  };
+  const [dns, ssl] = await Promise.all([
+    readOne("dns", "DNS_RECORD_LOOKUP_GENERAL", "nightshift-dns (Telegraph-registered specialist miner)"),
+    readOne("ssl", "SSL_VERIFICATION_CERT", "nightshift-ssl (Telegraph-registered specialist miner)"),
+  ]);
+  return [dns, ssl].filter((r): r is LiveReceipt => r !== null);
+}
+
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const url = req.nextUrl;
+  const incidentId = url.searchParams.get("incidentId");
+  const at = url.searchParams.get("at");
+  const live = url.searchParams.get("live") === "1";
+
+  const attachLive = async (incidents: typeof INCIDENTS) => {
+    if (!live) return undefined;
+    const targets = LIVE_READ_TARGETS.filter((t) => !incidentId || t.incidentId === incidentId);
+    const receipts = (await Promise.all(targets.map((t) => liveRead(url.origin, t)))).flat();
+    return { receipts, rail: "direct miner endpoints of Telegraph-registered specialists (keyless, receipted); the paid Telegraph ask rail remains available through the MCP nightshift_ask_specialist tool" };
+  };
+
+  if (incidentId) {
+    const incident = incidentById(incidentId);
+    if (!incident) {
+      return NextResponse.json(
+        { error: "incident_not_found", known: INCIDENTS.map((i) => i.id) },
+        { status: 404, headers: jsonHeaders(60) },
+      );
+    }
+    const view = at ? replayAt(incident, at) : null;
+    const liveEvidence = await attachLive([incident]);
+    return NextResponse.json(
+      {
+        generatedAt: new Date().toISOString(),
+        incident: view ?? incident,
+        replay: at ? { at, note: "Only evidence dated on or before the requested time is included (req 4.8/4.9)." } : undefined,
+        liveEvidence,
+      },
+      { headers: jsonHeaders(60) },
+    );
+  }
+
+  const list = at ? INCIDENTS.map((i) => ({ ...i, replay: replayAt(i, at) })) : INCIDENTS;
+  const liveEvidence = await attachLive(INCIDENTS);
+  return NextResponse.json(
+    {
+      generatedAt: new Date().toISOString(),
+      count: list.length,
+      incidents: list.map((i) => ({
+        id: i.id,
+        name: i.name,
+        org: i.org,
+        sector: i.sector,
+        status: i.status,
+        startedAt: i.startedAt,
+        summary: i.summary,
+        location: i.location,
+        nodeCount: i.nodes.length,
+        edgeCount: i.edges.length,
+        openQuestions: i.nodes.flatMap((n) => (n.openQuestions ?? []).map((q) => `${n.label}: ${q}`)),
+        ...(at ? { replay: (i as { replay?: unknown }).replay } : {}),
+      })),
+      liveEvidence,
+    },
+      { headers: jsonHeaders(60) },
+    );
+}

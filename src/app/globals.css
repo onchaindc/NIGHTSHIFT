@@ -830,3 +830,39 @@ textarea {
     font-size: 16px !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Cascade ops canvas — a fixed-dark intelligence map. Unlike the page theme
+   (which flips with html.dark), this canvas is the dark ops-room surface the
+   product reference specifies, so its colours are deliberately fixed and
+   scoped: no --color-* token is overridden, nothing outside .cg-* changes.
+   --------------------------------------------------------------------------- */
+.cg {
+  --cg-ocean: #060b16;
+  --cg-land: #0d1524;
+  --cg-land-edge: #22314f;
+  --cg-state-border: #16223a;
+  --cg-panel: #0b1220;
+  --cg-panel-2: #101a2e;
+  --cg-edge: #1d2c48;
+  --cg-ink: #e8ecf4;
+  --cg-ink-soft: #a8b2c4;
+  --cg-ink-faint: #66718a;
+  --cg-amber: #f5b64b;
+  --cg-teal: #4ad6c8;
+  --cg-risk: #e4707c;
+  --cg-violet: #9d8cff;
+  background: var(--cg-ocean);
+  color: var(--cg-ink);
+}
+.cg-panel { background: var(--cg-panel); border: 1px solid var(--cg-edge); }
+.cg-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--cg-edge); background: var(--cg-panel-2); color: var(--cg-ink-soft); font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.02em; padding: 2px 6px; border-radius: 6px; line-height: 1.4; }
+.cg-chip-amber { color: var(--cg-amber); border-color: color-mix(in srgb, var(--cg-amber) 40%, transparent); }
+.cg-chip-teal { color: var(--cg-teal); border-color: color-mix(in srgb, var(--cg-teal) 40%, transparent); }
+.cg-chip-risk { color: var(--cg-risk); border-color: color-mix(in srgb, var(--cg-risk) 40%, transparent); }
+.cg-chip-violet { color: var(--cg-violet); border-color: color-mix(in srgb, var(--cg-violet) 40%, transparent); }
+.cg-btn { border: 1px solid var(--cg-edge); background: var(--cg-panel-2); color: var(--cg-ink); font-size: 12px; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+.cg-btn:hover { border-color: var(--cg-ink-faint); }
+.cg-btn-on { background: color-mix(in srgb, var(--cg-amber) 14%, var(--cg-panel-2)); border-color: color-mix(in srgb, var(--cg-amber) 55%, transparent); color: var(--cg-amber); }
+.cg-btn-teal-on { background: color-mix(in srgb, var(--cg-teal) 14%, var(--cg-panel-2)); border-color: color-mix(in srgb, var(--cg-teal) 55%, transparent); color: var(--cg-teal); }
+.cg-scroll { scrollbar-width: thin; scrollbar-color: var(--cg-edge) transparent; }
