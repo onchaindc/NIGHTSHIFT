@@ -2,71 +2,48 @@
 
 /**
  * The Cascade map — a fixed-dark, hand-rolled inline SVG (the repo's map
- * idiom: no d3, no external tiles). It renders the Australia landmass, the
- * incident graph (confirmed amber / modelled teal-dashed / open dotted /
- * simulated teal-ringed) and stays fully visible while the evidence panels
- * dock beside it — the map tells the story, the panels substantiate it.
+ * idiom: no d3, no external tiles) on REAL Australia state geometry
+ * (generated, Douglas–Peucker-simplified — see scripts/build-au-geo.mjs).
+ *
+ * Interaction model (modern map behaviour, desktop + touch):
+ *   - wheel / trackpad: zoom at cursor (clamped, cursor-anchored)
+ *   - drag: pan
+ *   - two-finger pinch: zoom around the pinch midpoint
+ *   - double-click / double-tap: zoom in a step
+ *   - +/−/fit controls, keyboard (+, -, 0, arrows), fly-to on focus
+ * The map is never blurred or overlaid by panels — it is the primary surface.
  */
-import { MAP_VIEWBOX, project } from "@/lib/cascade/cascade-ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { AU_STATES, FIT_VIEWBOX, OCEAN_VIEWBOX } from "@/lib/cascade/australia-geo";
+import { project } from "@/lib/cascade/cascade-ui";
 import type { CascadeEdge, CascadeNode } from "@/lib/cascade/incidents";
 import type { Detonation } from "@/lib/cascade/cascade-ui";
 
-/* Simplified Australia outline (lng, lat), stylised — sufficient for the
-   dark relationship map; not a survey-grade shape. */
-const LAND: [number, number][] = [
-  [113.16, -26.64], [113.5, -25.9], [113.4, -24.6], [113.8, -22.6], [114.15, -21.8],
-  [114.9, -21.0], [116.7, -20.6], [118.5, -20.3], [120.9, -19.8], [122.2, -18.0],
-  [123.5, -17.3], [123.0, -16.4], [124.5, -16.4], [126.0, -14.5], [126.9, -13.8],
-  [128.2, -15.1], [129.6, -15.1], [130.2, -13.4], [130.85, -12.45], [131.8, -12.3],
-  [132.3, -11.3], [133.2, -11.7], [134.2, -12.0], [135.9, -12.3], [136.7, -12.3],
-  [135.9, -13.8], [135.9, -15.1], [136.4, -15.6], [137.0, -16.2], [138.6, -16.4],
-  [139.4, -17.3], [140.9, -17.5], [141.5, -15.6], [142.5, -10.7], [143.2, -11.1],
-  [143.5, -14.0], [144.5, -14.2], [145.3, -14.9], [145.8, -16.9], [146.3, -18.8],
-  [146.8, -19.3], [147.6, -19.5], [148.8, -20.3], [149.2, -21.2], [150.0, -22.5],
-  [150.8, -23.4], [151.9, -24.7], [153.0, -25.3], [153.2, -26.3], [153.6, -28.6],
-  [153.1, -30.9], [152.5, -32.5], [151.3, -33.9], [150.7, -35.2], [150.0, -36.0],
-  [149.98, -37.5], [149.2, -37.9], [147.0, -38.7], [146.4, -39.0], [145.5, -38.8],
-  [144.9, -38.4], [144.6, -38.1], [143.6, -38.8], [141.4, -38.35], [140.5, -38.0],
-  [139.75, -37.15], [139.7, -36.1], [138.5, -35.6], [138.1, -34.4], [137.6, -35.1],
-  [137.0, -34.5], [136.8, -33.8], [135.9, -34.9], [134.8, -33.0], [133.5, -32.2],
-  [131.0, -31.5], [128.2, -32.0], [125.0, -32.3], [122.0, -33.8], [119.5, -34.4],
-  [116.0, -34.8], [115.1, -34.37], [115.0, -33.5], [115.7, -31.95], [114.9, -30.5],
-  [114.1, -28.8], [113.16, -26.64],
-];
-const TASMANIA: [number, number][] = [
-  [144.65, -40.7], [146.3, -40.85], [148.25, -40.9], [148.3, -42.1], [147.9, -43.3],
-  [146.5, -43.6], [145.2, -42.9], [144.65, -41.9], [144.65, -40.7],
-];
-const STATE_BORDERS: [number, number][][] = [
-  [[129, -14.9], [129, -26], [129, -31.5]],
-  [[129, -26], [138, -26]],
-  [[141, -26], [141, -35.8]],
-  [[141, -29], [150.8, -29]],
-  [[141, -35.8], [149.98, -35.8]],
-];
-const CITIES: { name: string; lng: number; lat: number; label?: boolean }[] = [
-  { name: "Sydney", lng: 151.21, lat: -33.87, label: true },
-  { name: "Melbourne", lng: 144.96, lat: -37.81, label: true },
-  { name: "Brisbane", lng: 153.03, lat: -27.47, label: true },
-  { name: "Perth", lng: 115.86, lat: -31.95, label: true },
-  { name: "Adelaide", lng: 138.6, lat: -34.93 },
-  { name: "Canberra", lng: 149.13, lat: -35.28 },
-  { name: "Darwin", lng: 130.84, lat: -12.46 },
-  { name: "Hobart", lng: 147.33, lat: -42.88 },
-];
+interface ViewBox { x: number; y: number; width: number; height: number }
 
-function toPath(points: [number, number][], close = true): string {
-  const d = points
-    .map(([lng, lat], i) => {
-      const { x, y } = project(lng, lat);
-      return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-  return close ? `${d} Z` : d;
+const RATIO = OCEAN_VIEWBOX.height / OCEAN_VIEWBOX.width; // 0.95
+const MIN_W = OCEAN_VIEWBOX.width / 8;
+const MAX_W = OCEAN_VIEWBOX.width;
+const FLY_MS = 520;
+
+function clampW(w: number): number {
+  return Math.min(MAX_W, Math.max(MIN_W, w));
 }
 
-const LAND_D = toPath(LAND);
-const TAS_D = toPath(TASMANIA);
+/** Keep the box inside the ocean space, preserving the ocean aspect. */
+function clampVb(vb: ViewBox): ViewBox {
+  const w = clampW(vb.width);
+  const h = w * RATIO;
+  return {
+    width: w,
+    height: h,
+    x: Math.min(OCEAN_VIEWBOX.width - w, Math.max(0, vb.x)),
+    y: Math.min(OCEAN_VIEWBOX.height - h, Math.max(0, vb.y)),
+  };
+}
+
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 export interface CascadeMapProps {
   nodes: CascadeNode[];
@@ -77,6 +54,11 @@ export interface CascadeMapProps {
   highlightNodeIds: string[];
   originId?: string;
   originActive?: boolean;
+  /** BBox to fly to (map coordinates); re-flies whenever focusNonce changes. */
+  focusBBox?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  focusNonce?: number;
+  /** Height class for the wrapper (mobile: fixed-ish, desktop: taller). */
+  wrapClassName?: string;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -91,15 +73,194 @@ function edgePath(x1: number, y1: number, x2: number, y2: number): string {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const len = Math.max(1, Math.hypot(dx, dy));
-  const k = 0.14 * len;
+  const k = 0.16 * len;
   const cx = mx + (-dy / len) * k;
   const cy = my + (dx / len) * k;
   return `M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
 }
 
-export function CascadeMap({ nodes, edges, sim, selectedNodeId, onSelectNode, highlightNodeIds, originId, originActive }: CascadeMapProps) {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const highlighted = new Set(highlightNodeIds);
+interface HoverTip { label: string; sub: string; x: number; y: number }
+
+export function CascadeMap({
+  nodes,
+  edges,
+  sim,
+  selectedNodeId,
+  onSelectNode,
+  highlightNodeIds,
+  originId,
+  originActive,
+  focusBBox,
+  focusNonce,
+  wrapClassName,
+}: CascadeMapProps) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
+  const [grabbing, setGrabbing] = useState(false);
+  const [tip, setTip] = useState<HoverTip | null>(null);
+  const vbRef = useRef(vb);
+  vbRef.current = vb;
+  const rafRef = useRef<number | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const panRef = useRef<{ px: number; py: number; vb: ViewBox } | null>(null);
+  const pinchRef = useRef<{ dist: number; vb: ViewBox } | null>(null);
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+  const simNodeById = useMemo(() => new Set((sim?.nodes ?? []).map((n) => n.id)), [sim]);
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const highlighted = useMemo(() => new Set(highlightNodeIds), [highlightNodeIds]);
+
+  const stopFly = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const flyTo = useCallback((target: ViewBox, ms = FLY_MS) => {
+    stopFly();
+    const from = { ...vbRef.current };
+    const to = clampVb(target);
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / ms);
+      const e = easeInOut(p);
+      setVb({
+        x: from.x + (to.x - from.x) * e,
+        y: from.y + (to.y - from.y) * e,
+        width: from.width + (to.width - from.width) * e,
+        height: from.height + (to.height - from.height) * e,
+      });
+      rafRef.current = p < 1 ? requestAnimationFrame(step) : null;
+    };
+    rafRef.current = requestAnimationFrame(step);
+  }, [stopFly]);
+
+  /** Client (px) → SVG user units, letterboxing-aware. */
+  const toSvg = useCallback((clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+    return { x: pt.x, y: pt.y };
+  }, []);
+
+  const zoomAt = useCallback((p: { x: number; y: number }, factor: number, animate = false) => {
+    const cur = vbRef.current;
+    const w = clampW(cur.width * factor);
+    const next = clampVb({
+      width: w,
+      height: w * RATIO,
+      x: p.x - (p.x - cur.x) * (w / cur.width),
+      y: p.y - (p.y - cur.y) * ((w * RATIO) / cur.height),
+    });
+    if (animate) flyTo(next, 260);
+    else { stopFly(); setVb(next); }
+  }, [flyTo, stopFly]);
+
+  /* Wheel zoom at cursor — non-passive so preventDefault sticks. */
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      stopFly();
+      const p = toSvg(e.clientX, e.clientY);
+      zoomAt(p, Math.exp(e.deltaY * 0.0016));
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [stopFly, toSvg, zoomAt]);
+
+  /* Fly to a focus bbox whenever requested. */
+  useEffect(() => {
+    if (!focusBBox || !focusNonce) return;
+    const padX = Math.max(60, (focusBBox.maxX - focusBBox.minX) * 0.18);
+    const padY = Math.max(60, (focusBBox.maxY - focusBBox.minY) * 0.18);
+    const w = Math.min(MAX_W, Math.max(MIN_W, focusBBox.maxX - focusBBox.minX + padX * 2));
+    flyTo(clampVb({
+      x: (focusBBox.minX + focusBBox.maxX) / 2 - w / 2,
+      y: (focusBBox.minY + focusBBox.maxY) / 2 - (w * RATIO) / 2,
+      width: w,
+      height: w * RATIO,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNonce]);
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    stopFly();
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 1) {
+      panRef.current = { px: e.clientX, py: e.clientY, vb: { ...vbRef.current } };
+      setGrabbing(true);
+      // double-tap detection (touch)
+      const now = performance.now();
+      const prev = lastTap.current;
+      if (e.pointerType !== "mouse" && prev && now - prev.t < 300 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 24) {
+        zoomAt(toSvg(e.clientX, e.clientY), 0.55, true);
+        lastTap.current = null;
+      } else {
+        lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+      }
+    } else if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      pinchRef.current = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), vb: { ...vbRef.current } };
+      panRef.current = null;
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2 && pinchRef.current) {
+      const [a, b] = [...pointers.current.values()];
+      const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      const start = pinchRef.current;
+      const mid = toSvg((a.x + b.x) / 2, (a.y + b.y) / 2);
+      const w = clampW(start.vb.width * (start.dist / dist));
+      setVb(clampVb({
+        width: w,
+        height: w * RATIO,
+        x: mid.x - (mid.x - start.vb.x) * (w / start.vb.width),
+        y: mid.y - (mid.y - start.vb.y) * ((w * RATIO) / start.vb.height),
+      }));
+      return;
+    }
+    if (panRef.current) {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      const unitsPerPx = vbRef.current.width / rect.width;
+      const dx = (e.clientX - panRef.current.px) * unitsPerPx;
+      const dy = (e.clientY - panRef.current.py) * unitsPerPx;
+      setVb(clampVb({ ...panRef.current.vb, x: panRef.current.vb.x - dx, y: panRef.current.vb.y - dy }));
+    }
+  };
+
+  const endPointer = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinchRef.current = null;
+    if (pointers.current.size === 1) {
+      const [p] = pointers.current.values();
+      panRef.current = { px: p.x, py: p.y, vb: { ...vbRef.current } };
+    } else if (pointers.current.size === 0) {
+      panRef.current = null;
+      setGrabbing(false);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    const cur = vbRef.current;
+    const pan = 90 * (cur.width / MAX_W);
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomAt({ x: cur.x + cur.width / 2, y: cur.y + cur.height / 2 }, 0.7, true); }
+    else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomAt({ x: cur.x + cur.width / 2, y: cur.y + cur.height / 2 }, 1.4, true); }
+    else if (e.key === "0") { e.preventDefault(); flyTo({ ...OCEAN_VIEWBOX }); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); setVb(clampVb({ ...cur, x: cur.x - pan })); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); setVb(clampVb({ ...cur, x: cur.x + pan })); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setVb(clampVb({ ...cur, y: cur.y - pan })); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setVb(clampVb({ ...cur, y: cur.y + pan })); }
+  };
 
   const nodePoint = (n: { lat: number; lng: number }) => project(n.lng, n.lat);
 
@@ -109,55 +270,78 @@ export function CascadeMap({ nodes, edges, sim, selectedNodeId, onSelectNode, hi
     const selected = n.id === selectedNodeId;
     const isMoney = n.kind === "money";
     const isOrigin = n.id === originId;
-    const r = isOrigin ? 9 : n.order === 0 ? 8 : 5.5;
+    const r = isOrigin ? 8 : n.order === 0 ? 7 : 4.5;
+    const dashed = !isSim && n.status === "unknown";
     return (
-      <g key={`${isSim ? "sim" : "seed"}-${n.id}`} onClick={() => onSelectNode(n.id)} style={{ cursor: "pointer" }}>
-        {isOrigin && originActive && (
-          <circle cx={x} cy={y} r={r + 5} fill="none" stroke={color} strokeWidth={1.5} opacity={0.6}>
-            <animate attributeName="r" values={`${r + 3};${r + 9};${r + 3}`} dur="2.6s" repeatCount="indefinite" />
-            <animate attributeName="opacity" values="0.7;0.1;0.7" dur="2.6s" repeatCount="indefinite" />
+      <g
+        key={`${isSim ? "sim" : "seed"}-${n.id}`}
+        className="cg-node-g"
+        onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); }}
+        onPointerEnter={(e) => {
+          if (e.pointerType === "touch") return;
+          const p = toSvg(e.clientX, e.clientY);
+          const rect = svgRef.current?.getBoundingClientRect();
+          setTip({
+            label: n.label,
+            sub: `${isSim ? `simulated · p=${probability?.toFixed(2)}` : n.status} · ${n.kind}`,
+            x: (e.clientX - (rect?.left ?? 0)) / 1,
+            y: (e.clientY - (rect?.top ?? 0)) / 1,
+          });
+          void p;
+        }}
+        onPointerLeave={() => setTip(null)}
+      >
+        {(isOrigin || isSim) && (
+          <circle className="cg-node-halo" cx={x} cy={y} r={r + 6} fill={color} opacity={isOrigin && originActive ? 0.16 : 0.1}>
+            {isOrigin && originActive && (
+              <>
+                <animate attributeName="r" values={`${r + 5};${r + 14};${r + 5}`} dur="2.8s" repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.22;0.05;0.22" dur="2.8s" repeatCount="indefinite" />
+              </>
+            )}
           </circle>
         )}
-        {isSim && (
-          <circle cx={x} cy={y} r={r + 4} fill="none" stroke="var(--cg-teal)" strokeWidth={1} strokeDasharray="3 3" opacity={0.9} />
-        )}
         {highlighted.has(n.id) && !isSim && (
-          <circle cx={x} cy={y} r={r + 6} fill="none" stroke="var(--cg-violet)" strokeWidth={1.5} opacity={0.85} />
+          <circle cx={x} cy={y} r={r + 5} fill="none" stroke="var(--cg-violet)" strokeWidth={1.4} opacity={0.9} vectorEffect="non-scaling-stroke" />
         )}
+        {isSim && (
+          <circle cx={x} cy={y} r={r + 4} fill="none" stroke="var(--cg-teal)" strokeWidth={1.1} strokeDasharray="3 3" opacity={0.85} vectorEffect="non-scaling-stroke" />
+        )}
+        {selected && <circle cx={x} cy={y} r={r + 3.5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.2} vectorEffect="non-scaling-stroke" />}
         {isMoney ? (
-          <rect x={x - r} y={y - r} width={r * 2} height={r * 2} fill="transparent" stroke={color} strokeWidth={1.8} transform={`rotate(45 ${x} ${y})`} />
+          <rect
+            className="cg-pop"
+            x={x - r} y={y - r} width={r * 2} height={r * 2}
+            fill={dashed ? "transparent" : color} fillOpacity={dashed ? 0 : 0.22}
+            stroke={color} strokeWidth={1.6} transform={`rotate(45 ${x} ${y})`}
+            strokeDasharray={dashed ? "2 2" : undefined} vectorEffect="non-scaling-stroke"
+          />
         ) : (
           <circle
-            cx={x}
-            cy={y}
-            r={r}
-            fill={n.status === "unknown" && !isSim ? "transparent" : color}
-            stroke={color}
-            strokeWidth={1.5}
-            strokeDasharray={n.status === "unknown" && !isSim ? "2 2" : undefined}
-            opacity={n.status === "unknown" && !isSim ? 0.9 : 0.95}
+            className="cg-pop"
+            cx={x} cy={y} r={r}
+            fill={dashed ? "transparent" : color} fillOpacity={dashed ? 0 : 0.85}
+            stroke={color} strokeWidth={1.5}
+            strokeDasharray={dashed ? "2 2" : undefined} vectorEffect="non-scaling-stroke"
           />
         )}
-        {selected && <circle cx={x} cy={y} r={r + 2.5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.2} />}
+        {!isSim && n.status === "modelled" && <circle cx={x} cy={y} r={2} fill="var(--cg-teal)" opacity={0.9} />}
         <text
-          x={x + r + 4}
-          y={y - 2}
-          fontSize={11}
-          fill="var(--cg-ink)"
-          stroke="var(--cg-ocean)"
-          strokeWidth={2.5}
-          paintOrder="stroke"
-          style={{ pointerEvents: "none", fontWeight: n.order === 0 ? 700 : 500 }}
+          className="cg-node-label"
+          x={x + r + 5} y={y - 2}
+          fontSize={11.5} fontWeight={n.order === 0 ? 700 : 550}
+          fill="var(--cg-ink)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke"
+          style={{ pointerEvents: "none", transition: "fill 140ms ease" }}
         >
-          {n.label.length > 34 ? `${n.label.slice(0, 33)}…` : n.label}
+          {n.label.length > 40 ? `${n.label.slice(0, 39)}…` : n.label}
         </text>
         {isSim && probability !== undefined && (
-          <text x={x + r + 4} y={y + 10} fontSize={10} fill="var(--cg-teal)" stroke="var(--cg-ocean)" strokeWidth={2.5} paintOrder="stroke" style={{ pointerEvents: "none" }}>
+          <text x={x + r + 5} y={y + 11} fontSize={10} fill="var(--cg-teal)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
             {`SIM p=${probability.toFixed(2)}`}
           </text>
         )}
         {!isSim && n.status === "modelled" && (
-          <text x={x + r + 4} y={y + 10} fontSize={10} fill="var(--cg-teal)" stroke="var(--cg-ocean)" strokeWidth={2.5} paintOrder="stroke" style={{ pointerEvents: "none" }}>
+          <text x={x + r + 5} y={y + 11} fontSize={9.5} fill="var(--cg-teal)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
             modelled
           </text>
         )}
@@ -167,20 +351,19 @@ export function CascadeMap({ nodes, edges, sim, selectedNodeId, onSelectNode, hi
   };
 
   const renderEdge = (e: { from: string; to: string; status?: string; relation?: string; basis?: string }, isSim: boolean) => {
-    const a = byId.get(e.from);
-    const b = byId.get(e.to);
+    const a = byId.get(e.from) ?? (simNodeById.has(e.from) ? sim!.nodes.find((n) => n.id === e.from) : undefined);
+    const b = byId.get(e.to) ?? (simNodeById.has(e.to) ? sim!.nodes.find((n) => n.id === e.to) : undefined);
     if (!a || !b) return null;
     const p1 = nodePoint(a);
     const p2 = nodePoint(b);
     const stroke = isSim
       ? "var(--cg-teal)"
-      : e.status === "confirmed"
-        ? "var(--cg-amber)"
-        : e.status === "modelled"
-          ? "var(--cg-teal)"
-          : e.status === "open"
-            ? "var(--cg-ink-faint)"
-            : "var(--cg-amber)";
+      : e.status === "modelled"
+        ? "var(--cg-teal)"
+        : e.status === "open"
+          ? "var(--cg-ink-faint)"
+          : "var(--cg-amber)";
+    const flowing = isSim || e.status === "confirmed";
     return (
       <path
         key={`${isSim ? "sim-" : ""}${e.from}->${e.to}`}
@@ -188,61 +371,109 @@ export function CascadeMap({ nodes, edges, sim, selectedNodeId, onSelectNode, hi
         fill="none"
         stroke={stroke}
         strokeWidth={isSim ? 1.2 : e.status === "confirmed" ? 1.6 : 1.1}
-        strokeDasharray={isSim ? "4 4" : e.status === "open" ? "2 4" : e.status === "modelled" ? "6 3" : undefined}
-        opacity={isSim ? 0.55 : 0.75}
+        strokeDasharray={isSim ? "7 7" : e.status === "open" ? "2 5" : e.status === "modelled" ? "6 4" : flowing ? "9 7" : undefined}
+        opacity={isSim ? 0.5 : e.status === "open" ? 0.6 : 0.8}
+        className={flowing ? "cg-edge-flow" : undefined}
+        vectorEffect="non-scaling-stroke"
       >
         <title>{`${e.relation ?? ""} — ${e.basis ?? ""}`}</title>
       </path>
     );
   };
 
+  const zoomPct = Math.round((MAX_W / vb.width) * 100);
+
   return (
-    <svg
-      viewBox={`0 0 ${MAP_VIEWBOX.width} ${MAP_VIEWBOX.height}`}
-      className="h-auto w-full"
-      role="img"
-      aria-label="Interactive map of Australia showing incidents and their cascading consequences"
-      style={{ background: "var(--cg-ocean)", display: "block" }}
-    >
-      {/* ocean grid */}
-      <g opacity={0.35}>
-        {Array.from({ length: 8 }, (_, i) => (
-          <line key={`gx${i}`} x1={(i + 1) * 111} y1={0} x2={(i + 1) * 111} y2={MAP_VIEWBOX.height} stroke="var(--cg-state-border)" strokeWidth={0.5} />
-        ))}
-        {Array.from({ length: 8 }, (_, i) => (
-          <line key={`gy${i}`} x1={0} y1={(i + 1) * 105} x2={MAP_VIEWBOX.width} y2={(i + 1) * 105} stroke="var(--cg-state-border)" strokeWidth={0.5} />
-        ))}
-      </g>
+    <div className={`cg-mapwrap ${wrapClassName ?? ""}`}>
+      <svg
+        ref={svgRef}
+        viewBox={`${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.width.toFixed(2)} ${vb.height.toFixed(2)}`}
+        className={grabbing ? "cg-grabbing" : undefined}
+        role="application"
+        aria-label="Interactive map of Australia showing incidents and their cascading consequences. Zoom with the mouse wheel, pinch or the plus and minus controls; drag to pan."
+        tabIndex={0}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+        onDoubleClick={(e) => zoomAt(toSvg(e.clientX, e.clientY), 0.55, true)}
+        onKeyDown={onKeyDown}
+        onClick={() => setTip(null)}
+        preserveAspectRatio="xMidYMid meet"
+      >
+        <defs>
+          <radialGradient id="cg-ocean" cx="55%" cy="30%" r="85%">
+            <stop offset="0%" stopColor="var(--cg-ocean-0)" />
+            <stop offset="100%" stopColor="var(--cg-ocean-1)" />
+          </radialGradient>
+          <linearGradient id="cg-land" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--cg-land-0)" />
+            <stop offset="100%" stopColor="var(--cg-land-1)" />
+          </linearGradient>
+          <radialGradient id="cg-vignette" cx="50%" cy="42%" r="75%">
+            <stop offset="55%" stopColor="rgba(0,0,0,0)" />
+            <stop offset="100%" stopColor="rgba(0,0,0,0.5)" />
+          </radialGradient>
+        </defs>
 
-      <path d={LAND_D} fill="var(--cg-land)" stroke="var(--cg-land-edge)" strokeWidth={1.2} />
-      <path d={TAS_D} fill="var(--cg-land)" stroke="var(--cg-land-edge)" strokeWidth={1.2} />
-      {STATE_BORDERS.map((b, i) => (
-        <path key={`sb${i}`} d={toPath(b, false)} fill="none" stroke="var(--cg-state-border)" strokeWidth={0.8} strokeDasharray="3 3" />
-      ))}
-      {CITIES.map((c) => {
-        const { x, y } = project(c.lng, c.lat);
-        return (
-          <g key={c.name}>
-            <circle cx={x} cy={y} r={1.6} fill="var(--cg-ink-faint)" opacity={0.8} />
-            {c.label && (
-              <text x={x + 4} y={y + 3} fontSize={8.5} fill="var(--cg-ink-faint)" style={{ pointerEvents: "none" }}>
-                {c.name}
-              </text>
-            )}
-          </g>
-        );
-      })}
-
-      {/* real graph first, simulation overlay above */}
-      {edges.map((e) => renderEdge(e, false))}
-      {nodes.map((n) => renderNode(n, false))}
-
-      {sim && (
-        <g>
-          {sim.edges.map((e) => renderEdge(e, true))}
-          {sim.nodes.map((n) => renderNode(n as unknown as CascadeNode, true, n.probability))}
+        <rect x={0} y={0} width={OCEAN_VIEWBOX.width} height={OCEAN_VIEWBOX.height} fill="url(#cg-ocean)" />
+        {/* graticule */}
+        <g opacity={0.5}>
+          {Array.from({ length: 9 }, (_, i) => (
+            <line key={`gx${i}`} x1={(i + 1) * 100} y1={0} x2={(i + 1) * 100} y2={OCEAN_VIEWBOX.height} stroke="var(--cg-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
+          ))}
+          {Array.from({ length: 9 }, (_, i) => (
+            <line key={`gy${i}`} x1={0} y1={(i + 1) * 100} x2={OCEAN_VIEWBOX.width} y2={(i + 1) * 100} stroke="var(--cg-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
+          ))}
         </g>
+
+        {/* coast glow + landmass (real geometry) */}
+        <g fill="none" stroke="var(--cg-coast)" strokeWidth={2.4} opacity={0.28} filter="blur(4px)">
+          {AU_STATES.map((s) => <path key={`glow-${s.code}`} d={s.path} />)}
+        </g>
+        <g>
+          {AU_STATES.map((s) => (
+            <path key={s.code} d={s.path} fill="url(#cg-land)" stroke="var(--cg-coast)" strokeWidth={0.9} vectorEffect="non-scaling-stroke" />
+          ))}
+        </g>
+        {AU_STATES.map((s) => (
+          <text
+            key={`lbl-${s.code}`}
+            x={s.labelAt.x} y={s.labelAt.y}
+            textAnchor="middle" fontSize={14} letterSpacing={4}
+            fill="rgba(148,163,184,0.2)" style={{ pointerEvents: "none" }}
+          >
+            {s.code}
+          </text>
+        ))}
+
+        {/* real graph, then simulation overlay */}
+        {edges.map((e) => renderEdge(e, false))}
+        {nodes.map((n) => renderNode(n, false))}
+        {sim && (
+          <g className="cg-simbadge">
+            {sim.edges.map((e) => renderEdge(e, true))}
+            {sim.nodes.map((n) => renderNode(n as unknown as CascadeNode, true, n.probability))}
+          </g>
+        )}
+
+        <rect x={0} y={0} width={OCEAN_VIEWBOX.width} height={OCEAN_VIEWBOX.height} fill="url(#cg-vignette)" pointerEvents="none" />
+      </svg>
+
+      {/* zoom + fit controls */}
+      <div className="absolute bottom-2.5 right-2.5 z-20 flex flex-col gap-1.5">
+        <button type="button" className="cg-iconbtn" aria-label="Zoom in" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 0.65, true)}>+</button>
+        <button type="button" className="cg-iconbtn" aria-label="Zoom out" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 1.55, true)}>−</button>
+        <button type="button" className="cg-iconbtn" aria-label="Fit map" onClick={() => flyTo({ ...OCEAN_VIEWBOX })}>⤢</button>
+        <span className="cg-chip justify-center" style={{ backdropFilter: "blur(8px)" }}>{zoomPct}%</span>
+      </div>
+
+      {tip && (
+        <div className="cg-tip" style={{ left: Math.min(tip.x + 14, (svgRef.current?.clientWidth ?? 400) - 190), top: tip.y + 14 }}>
+          <div style={{ fontWeight: 650 }}>{tip.label}</div>
+          <div style={{ color: "var(--cg-ink-soft)", marginTop: 2 }}>{tip.sub}</div>
+        </div>
       )}
-    </svg>
+    </div>
   );
 }

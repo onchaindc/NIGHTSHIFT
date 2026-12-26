@@ -429,8 +429,11 @@ export const INCIDENTS: Incident[] = [
         kind: "region",
         status: "unknown",
         order: 2,
-        lat: -36.85,
-        lng: 174.76,
+        // Offshore context lane: NZ sits outside the map's projection space,
+        // so the question is pinned to the labelled offshore band instead of
+        // silently projecting off-canvas.
+        lat: -48.3,
+        lng: 133.5,
         regions: ["national"],
         evidence: [
           { statement: "Whether New Zealand customers' Everyday Rewards data was accessed remains under investigation.", kind: "open-question", source: { name: "Unresolved — monitoring", url: "", date: "2026-12-19" } },

@@ -27,6 +27,7 @@ import {
   type HorizonHours,
   type Scenario,
 } from "@/lib/cascade/cascade-ui";
+import { project } from "@/lib/cascade/cascade-ui";
 import type { Incident } from "@/lib/cascade/incidents";
 
 export interface CascadeSeed {
@@ -82,6 +83,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [simError, setSimError] = useState<string | null>(null);
 
   const [stepIndex, setStepIndex] = useState<number>(Number.MAX_SAFE_INTEGER);
+  const [focusNonce, setFocusNonce] = useState(0);
 
   const [profile, setProfile] = useState<FootprintProfile>(FOOTPRINT_PRESETS[0]);
   const [fp, setFp] = useState<FootprintResult | null>(null);
@@ -103,6 +105,19 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     }
     return { nodes: incident.nodes, edges: incident.edges };
   }, [incident, mode, replayStepIso]);
+
+  /** Map-coordinate bbox of the incident graph, for the fly-to focus. */
+  const focusBBox = useMemo(() => {
+    if (!incident) return null;
+    const pts = incident.nodes.map((n) => project(n.lng, n.lat));
+    if (!pts.length) return null;
+    return {
+      minX: Math.min(...pts.map((p) => p.x)),
+      maxX: Math.max(...pts.map((p) => p.x)),
+      minY: Math.min(...pts.map((p) => p.y)),
+      maxY: Math.max(...pts.map((p) => p.y)),
+    };
+  }, [incident]);
 
   /* Live miner receipts for the selected incident (req 4.6/4.7). */
   useEffect(() => {
@@ -209,31 +224,43 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     ...seed.incidents.filter((i) => i.detonatable).map((i) => ({ value: i.detonatable!.origin, label: `${i.org} (real incident dependency model)` })),
   ];
 
+  const openQuestions = incident ? incident.nodes.flatMap((n) => (n.openQuestions ?? []).map((q) => `${n.label}: ${q}`)) : [];
+  const sourceCount = incident ? new Set(incident.nodes.flatMap((n) => n.evidence.filter((e) => e.source.url).map((e) => e.source.url))).size : 0;
+
   return (
     <div className="cg min-h-screen w-full">
-      <div className="flex flex-col gap-3 p-3 lg:p-4">
-        {/* top bar: modes + incident select + changed-since banner */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-semibold tracking-wide" style={{ color: "var(--cg-ink)" }}>
-            TELEGRAPH CASCADE
-          </span>
-          <Chip tone={incident?.status === "active" ? "risk" : "amber"}>
-            {incident ? `${incident.org} · ${incident.status.toUpperCase()} · ${incident.startedAt}` : "no incident"}
-          </Chip>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {(["live", "detonate", "replay"] as Mode[]).map((m) => (
-              <button key={m} className={`cg-btn ${mode === m ? "cg-btn-on" : ""}`} onClick={() => setMode(m)} type="button">
-                {m === "live" ? "Live" : m === "detonate" ? "Detonate" : "Replay"}
-              </button>
-            ))}
+      <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-3 p-3 sm:gap-4 sm:p-5">
+        {/* ── top bar ─────────────────────────────────────────────── */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="flex items-center gap-2.5">
+            <span className="relative inline-flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60" style={{ background: "var(--cg-risk)" }} />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full" style={{ background: "var(--cg-risk)" }} />
+            </span>
+            <div className="leading-tight">
+              <div className="font-mono text-[13px] font-bold tracking-[0.18em]">TELEGRAPH CASCADE</div>
+              <div className="text-[10px] uppercase tracking-[0.22em]" style={{ color: "var(--cg-ink-faint)" }}>
+                Australian cyber-impact intelligence
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+            <div className="cg-seg" role="tablist" aria-label="Operating mode">
+              {(["live", "detonate", "replay"] as Mode[]).map((m) => (
+                <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)} type="button">
+                  {m === "live" ? "Live" : m === "detonate" ? "Detonate" : "Replay"}
+                </button>
+              ))}
+            </div>
             <select
-              className="cg-btn"
+              className="cg-select"
               value={incidentId}
               onChange={(e) => {
                 setIncidentId(e.target.value);
                 setSelectedNodeId(null);
                 setStepIndex(Number.MAX_SAFE_INTEGER);
                 setSim(null);
+                setFocusNonce((n) => n + 1);
               }}
               aria-label="Incident"
             >
@@ -243,44 +270,49 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 </option>
               ))}
             </select>
+            <button type="button" className="cg-btn" onClick={() => setFocusNonce((n) => n + 1)} title="Fly the map to this incident">
+              ⌖ Focus
+            </button>
           </div>
         </div>
+
         {changedSince && changedSince.count > 0 && (
-          <div className="cg-panel rounded-xl px-3 py-2 text-[12px]" style={{ color: "var(--cg-ink-soft)" }}>
+          <div className="cg-panel cg-fadein flex flex-wrap items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12px]" style={{ color: "var(--cg-ink-soft)" }}>
             <Chip tone="teal">since your last visit</Chip> {changedSince.count} new development(s). Latest: {changedSince.latest}
           </div>
         )}
 
-        {/* detonate controls */}
+        {/* ── detonate controls ───────────────────────────────────── */}
         {mode === "detonate" && (
-          <div className="cg-panel flex flex-wrap items-center gap-2 rounded-xl px-3 py-2">
+          <div className="cg-panel cg-fadein flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3.5 py-2.5">
             <Chip tone="teal">detonate</Chip>
-            <select className="cg-btn" value={simTarget} onChange={(e) => setSimTarget(e.target.value)} aria-label="Disruption target">
+            <select className="cg-select" value={simTarget} onChange={(e) => setSimTarget(e.target.value)} aria-label="Disruption target">
               {simTargetOptions.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
+                <option key={t.value} value={t.value}>{t.label}</option>
               ))}
             </select>
-            {([24, 168, 720] as HorizonHours[]).map((h) => (
-              <button key={h} type="button" className={`cg-btn ${horizon === h ? "cg-btn-teal-on" : ""}`} onClick={() => setHorizon(h)}>
-                {HORIZONS[h].label}
-              </button>
-            ))}
-            {(["best", "baseline", "worst"] as Scenario[]).map((s) => (
-              <button key={s} type="button" className={`cg-btn ${scenario === s ? "cg-btn-teal-on" : ""}`} onClick={() => setScenario(s)}>
-                {s}
-              </button>
-            ))}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--cg-ink-faint)" }}>Horizon</span>
+              {([24, 168, 720] as HorizonHours[]).map((h) => (
+                <button key={h} type="button" className={`cg-btn ${horizon === h ? "cg-btn-teal-on" : ""}`} onClick={() => setHorizon(h)}>{HORIZONS[h].label}</button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--cg-ink-faint)" }}>Scenario</span>
+              {(["best", "baseline", "worst"] as Scenario[]).map((s) => (
+                <button key={s} type="button" className={`cg-btn ${scenario === s ? "cg-btn-teal-on" : ""}`} onClick={() => setScenario(s)}>{s}</button>
+              ))}
+            </div>
             <button type="button" className="cg-btn cg-btn-teal-on" onClick={runSimulation} disabled={simBusy}>
               {simBusy ? "simulating…" : "Run simulation"}
             </button>
+            {simError && <Chip tone="risk">{simError}</Chip>}
           </div>
         )}
 
-        {/* replay slider */}
+        {/* ── replay slider ───────────────────────────────────────── */}
         {mode === "replay" && (
-          <div className="cg-panel flex flex-wrap items-center gap-3 rounded-xl px-3 py-2">
+          <div className="cg-panel cg-fadein flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3.5 py-2.5">
             <Chip tone="amber">replay — knowledge at</Chip>
             <input
               type="range"
@@ -288,54 +320,62 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               max={Math.max(0, steps.length - 1)}
               value={Math.min(stepIndex, Math.max(0, steps.length - 1))}
               onChange={(e) => setStepIndex(Number(e.target.value))}
-              className="min-w-[220px] flex-1"
+              className="cg-range min-w-[200px] flex-1"
               aria-label="Replay timeline"
             />
-            <span className="font-mono text-[12px]" style={{ color: "var(--cg-amber)" }}>
-              {replayStepIso ?? "—"}
-            </span>
+            <span className="font-mono text-[12.5px]" style={{ color: "var(--cg-amber)" }}>{replayStepIso ?? "—"}</span>
             <span className="text-[12px]" style={{ color: "var(--cg-ink-soft)" }}>
               {steps[Math.min(stepIndex, Math.max(0, steps.length - 1))]?.headline}
             </span>
           </div>
         )}
 
-        <div className="flex flex-col gap-3 lg:flex-row">
-          {/* map column — always visible, never blurred */}
-          <div className="relative flex-1">
-            <div className="cg-panel overflow-hidden rounded-2xl">
-              <CascadeMap
-                nodes={graph.nodes}
-                edges={graph.edges}
-                sim={mode === "detonate" ? sim : null}
-                selectedNodeId={selectedNodeId}
-                onSelectNode={(id) => {
-                  setSelectedNodeId(id);
-                  setTab("evidence");
-                }}
-                highlightNodeIds={fp?.matchedNodeIds ?? []}
-                originId={incident?.nodes.find((n) => n.order === 0)?.id}
-                originActive={mode === "live" && incident?.status === "active"}
-              />
-            </div>
-            <div className="absolute bottom-2 left-2 flex flex-wrap gap-1.5">
+        <div className="flex flex-col gap-3 lg:flex-row sm:gap-4">
+          {/* ── map column ────────────────────────────────────────── */}
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <CascadeMap
+              nodes={graph.nodes}
+              edges={graph.edges}
+              sim={mode === "detonate" ? sim : null}
+              selectedNodeId={selectedNodeId}
+              onSelectNode={(id) => { setSelectedNodeId(id); setTab("evidence"); }}
+              highlightNodeIds={fp?.matchedNodeIds ?? []}
+              originId={incident?.nodes.find((n) => n.order === 0)?.id}
+              originActive={mode === "live" && incident?.status === "active"}
+              focusBBox={focusBBox}
+              focusNonce={focusNonce}
+              wrapClassName="h-[clamp(420px,58vh,560px)] lg:h-[clamp(560px,72vh,780px)]"
+            />
+
+            {/* legend */}
+            <div className="flex flex-wrap items-center gap-1.5">
               <Chip tone="amber">● confirmed</Chip>
               <Chip tone="teal">◌ modelled / simulated</Chip>
               <Chip>◌ unknown / open</Chip>
               <Chip tone="violet">◇ money</Chip>
+              <span className="ml-auto hidden text-[10.5px] sm:inline" style={{ color: "var(--cg-ink-faint)" }}>
+                scroll / pinch to zoom · drag to pan · double-tap to dive
+              </span>
             </div>
-            <div className="absolute bottom-2 right-2">
-              <button type="button" className="cg-btn" onClick={exportNow}>
-                Export Dated Evidence Brief
-              </button>
-            </div>
+
+            {/* dossier strip */}
+            {incident && (
+              <div className="flex flex-wrap gap-2">
+                <span className="cg-stat"><b>{incident.nodes.length}</b><span>nodes</span></span>
+                <span className="cg-stat"><b>{incident.edges.length}</b><span>branches</span></span>
+                <span className="cg-stat"><b>{sourceCount}</b><span>sources</span></span>
+                <span className="cg-stat"><b>{openQuestions.length}</b><span>open questions</span></span>
+                <span className="cg-stat"><b>{incident.timeline.length}</b><span>timeline events</span></span>
+                <span className="cg-stat"><b style={{ color: incident.status === "active" ? "var(--cg-risk)" : "var(--cg-amber)" }}>{incident.status.toUpperCase()}</b><span>state</span></span>
+              </div>
+            )}
           </div>
 
-          {/* panel column */}
-          <div className="cg-panel cg-scroll flex w-full flex-col gap-3 rounded-2xl p-3 lg:w-[380px] lg:max-h-[76vh] lg:overflow-y-auto">
-            <div className="flex gap-1.5">
+          {/* ── panel column ──────────────────────────────────────── */}
+          <div className="cg-panel cg-scroll flex w-full flex-col gap-3 rounded-2xl p-3.5 lg:w-[400px] lg:max-h-[calc(72vh+92px)] lg:overflow-y-auto">
+            <div className="cg-seg w-full" role="tablist" aria-label="Panel">
               {(["cascade", "evidence", "footprint"] as Tab[]).map((t) => (
-                <button key={t} type="button" className={`cg-btn flex-1 ${tab === t ? "cg-btn-on" : ""}`} onClick={() => setTab(t)}>
+                <button key={t} type="button" aria-pressed={tab === t} style={{ flex: 1 }} onClick={() => setTab(t)}>
                   {t === "cascade" ? "Cascade & Verify" : t === "evidence" ? "Evidence" : "My Footprint"}
                 </button>
               ))}
@@ -344,45 +384,43 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             {tab === "cascade" && incident && (
               <>
                 <div>
-                  <div className="text-[13px] font-semibold" style={{ color: "var(--cg-ink)" }}>{incident.name}</div>
-                  <p className="mt-1 text-[12px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>{incident.summary}</p>
-                  {incident.soci && (
-                    <p className="mt-1 text-[11px]" style={{ color: "var(--cg-ink-faint)" }}>{incident.soci}</p>
-                  )}
+                  <div className="text-[14px] font-bold leading-snug">{incident.name}</div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">{statusChip(incident.status)}<Chip>{incident.sector}</Chip><Chip>{incident.location.city}</Chip></div>
+                  <p className="mt-2 text-[12px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>{incident.summary}</p>
+                  {incident.soci && <p className="mt-2 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>{incident.soci}</p>}
                 </div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Evidence discipline gate — branches</div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--cg-ink-faint)" }}>
+                  Evidence discipline gate — branches
+                </div>
                 {incident.edges.map((e) => (
-                  <div key={`${e.from}->${e.to}`} className="rounded-lg border p-2" style={{ borderColor: "var(--cg-edge)", background: "var(--cg-panel-2)" }}>
-                    <div className="flex items-center gap-1.5">
+                  <div key={`${e.from}->${e.to}`} className="cg-panel-2 rounded-xl p-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {statusChip(e.status)}
-                      <span className="text-[11px]" style={{ color: "var(--cg-ink)" }}>{e.relation}</span>
+                      <span className="text-[11.5px] font-medium">{e.relation}</span>
                     </div>
-                    <div className="mt-0.5 text-[11px]" style={{ color: "var(--cg-ink-soft)" }}>{e.basis}</div>
+                    <div className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>{e.basis}</div>
                     {e.source?.url && (
-                      <a className="mt-0.5 block truncate text-[10px] underline" style={{ color: "var(--cg-ink-faint)" }} href={e.source.url} target="_blank" rel="noreferrer">
+                      <a className="mt-1 block truncate text-[10.5px] underline decoration-dotted" style={{ color: "var(--cg-ink-faint)" }} href={e.source.url} target="_blank" rel="noreferrer">
                         {e.source.name} · {e.source.date}
                       </a>
                     )}
                   </div>
                 ))}
-                {incident.nodes.some((n) => n.openQuestions?.length) && (
+                {openQuestions.length > 0 && (
                   <>
-                    <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Open questions (investigations, not answers)</div>
-                    {incident.nodes.filter((n) => n.openQuestions?.length).map((n) => (
-                      <div key={n.id} className="rounded-lg border p-2" style={{ borderColor: "var(--cg-edge)" }}>
-                        <span className="text-[11px]" style={{ color: "var(--cg-ink)" }}>{n.label}</span>
-                        <ul className="ml-3 list-disc text-[11px]" style={{ color: "var(--cg-ink-soft)" }}>
-                          {(n.openQuestions ?? []).map((q) => (
-                            <li key={q}>{q}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--cg-ink-faint)" }}>
+                      Open questions (investigations, not answers)
+                    </div>
+                    <div className="cg-panel-2 rounded-xl p-2.5">
+                      <ul className="ml-3.5 list-disc space-y-1 text-[11.5px]" style={{ color: "var(--cg-ink-soft)" }}>
+                        {openQuestions.map((q) => <li key={q}>{q}</li>)}
+                      </ul>
+                    </div>
                   </>
                 )}
-                <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Latest developments</div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--cg-ink-faint)" }}>Latest developments</div>
                 {incident.timeline.slice(-3).reverse().map((t) => (
-                  <div key={t.at + t.headline} className="text-[11px]" style={{ color: "var(--cg-ink-soft)" }}>
+                  <div key={t.at + t.headline} className="text-[11.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
                     <span className="font-mono" style={{ color: "var(--cg-amber)" }}>{t.at}</span> · {t.headline} — {t.detail}
                   </div>
                 ))}
@@ -392,69 +430,75 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             {tab === "evidence" && incident && (
               <>
                 {mode === "detonate" && (
-                  <div className="rounded-lg border p-2" style={{ borderColor: "var(--cg-edge)" }}>
+                  <div className="cg-panel-2 rounded-xl p-2.5">
                     <Chip tone="teal">simulation</Chip>
-                    <p className="mt-1 text-[11px]" style={{ color: "var(--cg-ink-soft)" }}>{DETONATE_DISCLAIMER}</p>
+                    <p className="mt-1.5 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>{DETONATE_DISCLAIMER}</p>
                     {sim?.assumptions.map((a) => (
-                      <p key={a} className="mt-1 text-[11px]" style={{ color: "var(--cg-ink-faint)" }}>• {a}</p>
+                      <p key={a} className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>• {a}</p>
                     ))}
                   </div>
                 )}
                 {selectedNode ? (
                   <>
-                    <div className="text-[13px] font-semibold" style={{ color: "var(--cg-ink)" }}>{selectedNode.label}</div>
+                    <div className="text-[14px] font-bold leading-snug">{selectedNode.label}</div>
                     <div className="flex flex-wrap gap-1.5">{statusChip(selectedNode.status)}<Chip>{selectedNode.kind}</Chip><Chip>order {selectedNode.order}</Chip></div>
                     {selectedNode.metrics?.map((m) => (
-                      <div key={m.label} className="rounded-lg border p-2 text-[11px]" style={{ borderColor: "var(--cg-edge)", color: "var(--cg-ink-soft)" }}>
-                        <span style={{ color: "var(--cg-amber)" }}>{m.value}</span> — {m.label} [{m.source.name}, {m.source.date}]
+                      <div key={m.label} className="cg-panel-2 rounded-xl p-2.5 text-[11.5px]" style={{ color: "var(--cg-ink-soft)" }}>
+                        <span className="font-mono text-[13px] font-bold" style={{ color: "var(--cg-amber)" }}>{m.value}</span> — {m.label} [{m.source.name}, {m.source.date}]
                       </div>
                     ))}
                     {selectedNode.evidence.map((e, idx) => (
-                      <div key={`${e.statement}-${idx}`} className="rounded-lg border p-2" style={{ borderColor: "var(--cg-edge)", background: "var(--cg-panel-2)" }}>
-                        <div className="flex items-center gap-1.5">{statusChip(e.kind)}</div>
-                        <p className="mt-1 text-[11px]" style={{ color: "var(--cg-ink)" }}>{e.statement}</p>
-                        <a className="mt-1 block truncate text-[10px] underline" style={{ color: "var(--cg-ink-faint)" }} href={e.source.url || undefined} target="_blank" rel="noreferrer">
+                      <div key={`${e.statement}-${idx}`} className="cg-panel-2 rounded-xl p-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">{statusChip(e.kind)}</div>
+                        <p className="mt-1 text-[11.5px] leading-relaxed">{e.statement}</p>
+                        <a className="mt-1 block truncate text-[10.5px] underline decoration-dotted" style={{ color: "var(--cg-ink-faint)" }} href={e.source.url || undefined} target="_blank" rel="noreferrer">
                           {e.source.name}{e.source.date ? ` · ${e.source.date}` : ""}
                         </a>
                       </div>
                     ))}
                     {(selectedNode.assumptions ?? []).map((a) => (
-                      <p key={a} className="text-[11px]" style={{ color: "var(--cg-teal)" }}>assumption: {a}</p>
+                      <p key={a} className="text-[11px] leading-relaxed" style={{ color: "var(--cg-teal)" }}>assumption: {a}</p>
                     ))}
                   </>
                 ) : (
-                  <p className="text-[12px]" style={{ color: "var(--cg-ink-soft)" }}>Select a node on the map to inspect its evidence, provenance and assumptions.</p>
+                  <p className="text-[12px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                    Select a node on the map to inspect its evidence, provenance and assumptions.
+                  </p>
                 )}
-                <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Live specialist receipts (Telegraph-registered miners)</div>
-                {liveLoading && <p className="text-[11px]" style={{ color: "var(--cg-ink-faint)" }}>Reading the affected organisations&apos; own surfaces live…</p>}
+                <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--cg-ink-faint)" }}>
+                  Live specialist receipts (Telegraph-registered miners)
+                </div>
+                {liveLoading && <p className="text-[11.5px]" style={{ color: "var(--cg-ink-faint)" }}>Reading the affected organisations&apos; own surfaces live…</p>}
                 {!liveLoading && incidentReceipts.length === 0 && mode === "live" && (
-                  <p className="text-[11px]" style={{ color: "var(--cg-ink-faint)" }}>No live receipts yet — switch to Live mode for this incident.</p>
+                  <p className="text-[11.5px]" style={{ color: "var(--cg-ink-faint)" }}>No live receipts yet — switch to Live mode for this incident.</p>
                 )}
                 {incidentReceipts.map((r, i) => (
-                  <div key={`${r.endpoint}-${i}`} className="rounded-lg border p-2" style={{ borderColor: "var(--cg-edge)", background: "var(--cg-panel-2)" }}>
+                  <div key={`${r.endpoint}-${i}`} className="cg-panel-2 rounded-xl p-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {r.verified ? <Chip tone="amber">LIVE verified</Chip> : <Chip>live read — not verified</Chip>}
                       <Chip>{r.intent}</Chip>
                     </div>
-                    <p className="mt-1 text-[11px]" style={{ color: "var(--cg-ink)" }}>{r.summary}</p>
-                    <p className="mt-0.5 text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>{r.provider} · {r.retrievedAt} · why: {r.reason}</p>
+                    <p className="mt-1 text-[11.5px] leading-relaxed">{r.summary}</p>
+                    <p className="mt-1 text-[10px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>{r.provider} · {r.retrievedAt} · why: {r.reason}</p>
                   </div>
                 ))}
-                <div className="mt-1 rounded-lg border p-2" style={{ borderColor: "var(--cg-edge)" }}>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Evaluation & historical accuracy (req 4.9)</div>
-                  <p className="mt-1 text-[11px]" style={{ color: "var(--cg-ink-soft)" }}>
-                    Backtest calibration mean Brier: <span className="font-mono" style={{ color: "var(--cg-amber)" }}>{calib.meanBrier ?? "n/a"}</span> over {calib.items.filter((i) => i.brier !== null).length} resolved analogue predictions (unresolved predictions stay unresolved).
+                <div className="cg-panel-2 mt-1 rounded-xl p-2.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--cg-ink-faint)" }}>
+                    Evaluation & historical accuracy (req 4.9)
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                    Backtest calibration mean Brier: <span className="font-mono font-bold" style={{ color: "var(--cg-amber)" }}>{calib.meanBrier ?? "n/a"}</span> over {calib.items.filter((i) => i.brier !== null).length} resolved analogue predictions (unresolved predictions stay unresolved).
                   </p>
-                  <p className="mt-1 text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>{calib.note}</p>
+                  <p className="mt-1 text-[10px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>{calib.note}</p>
                 </div>
               </>
             )}
 
             {tab === "footprint" && (
               <>
-                <div className="text-[12px]" style={{ color: "var(--cg-ink-soft)" }}>
+                <p className="text-[12px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
                   An enterprise footprint: the industries, locations, infrastructure, suppliers and services relevant to your operations (req 4.10). Exposures highlight on the map.
-                </div>
+                </p>
                 <div className="flex flex-wrap gap-1.5">
                   {FOOTPRINT_PRESETS.map((p) => (
                     <button key={p.name} type="button" className={`cg-btn ${profile.name === p.name ? "cg-btn-on" : ""}`} onClick={() => { setProfile(p); setFp(null); }}>
@@ -462,45 +506,35 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     </button>
                   ))}
                 </div>
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Sectors</div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {ALL_SECTORS.map((s) => {
-                      const on = profile.sectors?.includes(s) ?? false;
-                      return (
-                        <button key={s} type="button" className={`cg-chip ${on ? "cg-chip-amber" : ""}`} style={{ cursor: "pointer" }} onClick={() => setProfile({ ...profile, name: profile.name.startsWith("Custom") ? profile.name : `Custom — ${profile.name}`, sectors: on ? (profile.sectors ?? []).filter((x) => x !== s) : [...(profile.sectors ?? []), s] })}>
-                          {s}
-                        </button>
-                      );
-                    })}
+                {([
+                  { title: "Sectors", items: ALL_SECTORS, field: "sectors" as const },
+                  { title: "Dependencies", items: ALL_DEPS, field: "dependencies" as const },
+                  { title: "Regions", items: ALL_REGIONS, field: "regions" as const },
+                ]).map((group) => (
+                  <div key={group.title}>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--cg-ink-faint)" }}>{group.title}</div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {group.items.map((s) => {
+                        const on = profile[group.field]?.includes(s) ?? false;
+                        return (
+                          <button
+                            key={s}
+                            type="button"
+                            className={`cg-chip${on ? " cg-chip-amber" : ""}`}
+                            style={{ cursor: "pointer" }}
+                            onClick={() => setProfile({
+                              ...profile,
+                              name: profile.name.startsWith("Custom") ? profile.name : `Custom — ${profile.name}`,
+                              [group.field]: on ? (profile[group.field] ?? []).filter((x) => x !== s) : [...(profile[group.field] ?? []), s],
+                            })}
+                          >
+                            {s}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Dependencies</div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {ALL_DEPS.map((d) => {
-                      const on = profile.dependencies?.includes(d) ?? false;
-                      return (
-                        <button key={d} type="button" className={`cg-chip ${on ? "cg-chip-amber" : ""}`} style={{ cursor: "pointer" }} onClick={() => setProfile({ ...profile, dependencies: on ? (profile.dependencies ?? []).filter((x) => x !== d) : [...(profile.dependencies ?? []), d] })}>
-                          {d}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--cg-ink-faint)" }}>Regions</div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {ALL_REGIONS.map((r) => {
-                      const on = profile.regions?.includes(r) ?? false;
-                      return (
-                        <button key={r} type="button" className={`cg-chip ${on ? "cg-chip-amber" : ""}`} style={{ cursor: "pointer" }} onClick={() => setProfile({ ...profile, regions: on ? (profile.regions ?? []).filter((x) => x !== r) : [...(profile.regions ?? []), r] })}>
-                          {r}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                ))}
                 <button type="button" className="cg-btn cg-btn-teal-on" onClick={runFootprint} disabled={fpBusy}>
                   {fpBusy ? "matching…" : "Show my exposure"}
                 </button>
@@ -508,15 +542,15 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                   <>
                     <div className="text-[11px]" style={{ color: "var(--cg-ink-faint)" }}>{fp.exposures.length} exposure(s) highlighted on the map.</div>
                     {fp.exposures.map((e) => (
-                      <div key={e.incidentId} className="rounded-lg border p-2" style={{ borderColor: "var(--cg-edge)", background: "var(--cg-panel-2)" }}>
-                        <div className="flex items-center gap-1.5">
+                      <div key={e.incidentId} className="cg-panel-2 rounded-xl p-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {e.level === "direct" ? <Chip tone="risk">direct</Chip> : <Chip tone="violet">indirect</Chip>}
-                          <span className="text-[11px] font-semibold" style={{ color: "var(--cg-ink)" }}>{e.incidentName}</span>
+                          <span className="text-[11.5px] font-semibold">{e.incidentName}</span>
                         </div>
-                        <div className="mt-1 text-[11px]" style={{ color: "var(--cg-ink-soft)" }}>{e.why} via: {e.via.join(" · ")}</div>
-                        <div className="mt-1 text-[11px]" style={{ color: "var(--cg-ink-faint)" }}>what changed: {e.whatChanged}</div>
+                        <div className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>{e.why} via: {e.via.join(" · ")}</div>
+                        <div className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>what changed: {e.whatChanged}</div>
                         {e.needsInvestigation.length > 0 && (
-                          <div className="mt-1 text-[11px]" style={{ color: "var(--cg-teal)" }}>needs investigation: {e.needsInvestigation.join(" · ")}</div>
+                          <div className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-teal)" }}>needs investigation: {e.needsInvestigation.join(" · ")}</div>
                         )}
                       </div>
                     ))}
@@ -524,12 +558,16 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 )}
               </>
             )}
+
+            {/* sticky footer action */}
+            <button type="button" className="cg-btn mt-auto w-full" onClick={exportNow} title="Download the dated evidence brief for this incident">
+              Export Dated Evidence Brief
+            </button>
+            <p className="text-[9.5px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
+              Seed generated {seed.generatedAt}. Confirmed facts carry sources; modelled consequences carry assumptions; open questions are investigations, not answers; simulations are clearly labelled and never alter confirmed history.
+            </p>
           </div>
         </div>
-
-        <p className="text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>
-          Seed generated {seed.generatedAt}. Confirmed facts carry sources; modelled consequences carry assumptions; open questions are investigations, not answers; simulations are clearly labelled and never alter confirmed history.
-        </p>
       </div>
     </div>
   );
