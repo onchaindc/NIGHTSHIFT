@@ -1,5 +1,6 @@
 version: "1"
 kind: "miner"
+id: 0
 slug: nightshift-threat-intel
 protocol: "generic"
 name: Nightshift Threat Intel (GreyNoise community, RDAP, OpenPhish, URLhaus, keyless)

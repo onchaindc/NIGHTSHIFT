@@ -1,5 +1,6 @@
 version: "1"
 kind: "miner"
+id: 0
 slug: nightshift-onchain-state
 protocol: "generic"
 name: Nightshift On-Chain State (public RPC, keyless)
