@@ -90,6 +90,16 @@ function relationFor(child: SimNode): string {
   return byKind[child.kind] ?? "exposed through";
 }
 
+/** Deterministic visual jitter so multiple children sharing one city
+ *  (e.g. banking apps and streaming both at Sydney) don't overlap exactly. */
+function jitterFor(id: string): { dLng: number; dLat: number } {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  const dLng = ((h % 7) - 3) * 0.42;
+  const dLat = ((Math.floor(h / 7) % 7) - 3) * 0.36;
+  return { dLng, dLat };
+}
+
 function buildSimTree(
   originId: string,
   originLabel: string,
@@ -120,14 +130,15 @@ function buildSimTree(
         if (used.has(child.id)) continue;
         used.add(child.id);
         const p = clampP(child.pBase * pMult * (lvl.level >= 2 ? 0.75 : 1));
+        const j = jitterFor(child.id);
         const node: SimNode = {
           id: child.id,
           label: child.label,
           kind: child.kind,
           status: "modelled",
           order: (Math.min(lvl.level, 3)) as 0 | 1 | 2 | 3,
-          lat: child.lat,
-          lng: child.lng,
+          lat: child.lat + j.dLat,
+          lng: child.lng + j.dLng,
           simulation: true,
           probability: p,
           pBasis: child.pBasis,
@@ -151,10 +162,12 @@ function buildSimTree(
           basis: child.pBasis,
         });
         // Second-level propagation: generic knock-on hops keep the cascade
-        // expanding without inventing named entities.
+        // expanding without inventing named entities; spread wider than one
+        // city block so zoomed views stay legible.
         if (lvl.level < depth) {
+          const spread = 1.15 * lvl.level;
           const knockOn: SimChild[] = [
-            { id: `${child.id}-cap`, label: `${child.label} — capacity/demand knock-on`, kind: "industry", lat: child.lat + 0.4, lng: child.lng + 0.6, sensitivity: child.sensitivity * 0.7, pBase: child.pBase * 0.7, pBasis: `Second-order propagation of the ${child.label} disruption (decayed base rate).` },
+            { id: `${child.id}-cap`, label: `${child.label} — capacity/demand knock-on`, kind: "industry", lat: child.lat + (child.lng > 133 ? -0.9 : 0.9) * spread * 0.6, lng: child.lng + (child.id.length % 2 === 0 ? spread : -spread) * 0.8, sensitivity: child.sensitivity * 0.7, pBase: child.pBase * 0.7, pBasis: `Second-order propagation of the ${child.label} disruption (decayed base rate).` },
           ];
           next.push({ parentId: child.id, items: knockOn, level: lvl.level + 1 });
         }
