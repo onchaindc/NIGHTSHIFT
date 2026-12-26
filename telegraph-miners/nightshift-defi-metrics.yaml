@@ -1,0 +1,118 @@
+version: "1"
+kind: "miner"
+slug: "nightshift-defi-metrics"
+protocol: "generic"
+name: "Nightshift DeFi Metrics (DefiLlama TVL, network hashprice, beacon validator, keyless)"
+description: >-
+  Three deterministic DeFi and network metrics, each read live from keyless public sources. Total value locked for one protocol comes from DefiLlama's API (scored field tvl_usd, with the protocol's slug, category and chain list). Bitcoin hashprice — what a unit of hashing power earns per day — is derived live from the network's own block height, difficulty and reward, stated in sats per PH/s per day (scored field hashprice_sats_per_ph_day) and USD. One Ethereum beacon-chain validator's state comes from a public beacon node: status, and the scored field effective_balance in gwei (mirrored under effective_balance_gwei). An unresolvable protocol, unknown network or unknown validator index is answered not_identified, never a guess. Sources: DefiLlama API (keyless); Bitcoin public node APIs (mempool.space); beacon chain public RPC (keyless). Every answer carries verified, confidence, reason and the source; when a source cannot settle the question the scored field is null and verified is false.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/tvl"
+    method: "GET"
+    description: "Total value locked in USD for one DeFi protocol, from DefiLlama."
+    intents:
+      - "TVL_LOOKUP_GENERAL"
+    params:
+      query:
+        required:
+          - name: "protocol"
+            type: "string"
+            description: "DeFi protocol name, e.g. uniswap"
+  - path: "/api/miner/hashprice"
+    method: "GET"
+    description: "What one PH/s of Bitcoin hashing power earns per day, in sats and USD, derived from live network data."
+    intents:
+      - "MINING_HASHPRICE_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "block_height"
+            type: "string"
+            description: "Optional block height; current height when omitted"
+  - path: "/api/miner/validator"
+    method: "GET"
+    description: "One Ethereum beacon validator's status and effective balance in gwei."
+    intents:
+      - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "validator_index"
+            type: "string"
+            description: "Validator index, public key or address"
+output_schema:
+  type: "object"
+  required:
+    - "verified"
+    - "tvl_usd"
+    - "hashprice_sats_per_ph_day"
+    - "effective_balance"
+  properties:
+    tvl_usd:
+      type:
+        - "number"
+        - "null"
+    hashprice_sats_per_ph_day:
+      type:
+        - "number"
+        - "null"
+    effective_balance:
+      type:
+        - "number"
+        - "null"
+    verified:
+      type: "boolean"
+    label:
+      type: "string"
+    confidence:
+      type: "number"
+      minimum: 0
+      maximum: 1
+    reason:
+      type: "string"
+    answer:
+      type:
+        - "string"
+        - "null"
+intent_mapping:
+  TVL_LOOKUP_GENERAL:
+    endpoint: "/api/miner/tvl"
+    input:
+        protocol: { from: protocol }
+    output:
+        tvl_usd: { path: tvl_usd }
+  MINING_HASHPRICE_VERIFY_GENERAL:
+    endpoint: "/api/miner/hashprice"
+    input:
+        block_height: { from: block_height }
+    output:
+        hashprice_sats_per_ph_day: { path: hashprice_sats_per_ph_day }
+  VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
+    endpoint: "/api/miner/validator"
+    input:
+        validator_index: { from: validator_index }
+    output:
+        effective_balance: { path: effective_balance_gwei }
+semantics:
+  supported_intents:
+    - "TVL_LOOKUP_GENERAL"
+    - "MINING_HASHPRICE_VERIFY_GENERAL"
+    - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+  signal_mapping:
+    label_field: "label"
+    confidence_field: "confidence"
+    reason_field: "reason"

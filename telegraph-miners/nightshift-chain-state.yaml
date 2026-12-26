@@ -1,0 +1,72 @@
+version: "1"
+kind: "miner"
+slug: "nightshift-chain-state"
+protocol: "generic"
+name: "Nightshift Chain State (public RPC gas, keyless)"
+description: >-
+  Current gas price on a named blockchain network, read live from the chain's own public RPC endpoints (keyless chainlist catalog, endpoints verified live, two independent RPCs tried so one endpoint's outage never blanks the answer). The scored field is gas_price_gwei, mirrored under gas_gwei; base fee, priority fee and the wei value are returned with it. An unknown chain is answered chain_not_identified, never a guess. Sources: public JSON-RPC endpoints per chain (chainlist.org catalog; keyless). Every answer carries verified, confidence, reason and the source; when no RPC can settle the question the scored field is null and verified is false.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/gas"
+    method: "GET"
+    description: "Current gas price in gwei for one blockchain network, from the chain's public RPCs."
+    intents:
+      - "GAS_PRICE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "chain"
+            type: "string"
+            description: "Blockchain network, e.g. ethereum"
+output_schema:
+  type: "object"
+  required:
+    - "verified"
+    - "gas_price_gwei"
+  properties:
+    gas_price_gwei:
+      type:
+        - "number"
+        - "null"
+    verified:
+      type: "boolean"
+    label:
+      type: "string"
+    confidence:
+      type: "number"
+      minimum: 0
+      maximum: 1
+    reason:
+      type: "string"
+    answer:
+      type:
+        - "string"
+        - "null"
+intent_mapping:
+  GAS_PRICE_GENERAL:
+    endpoint: "/api/miner/gas"
+    input:
+        chain: { from: chain }
+    output:
+        gas_price_gwei: { path: gas_price_gwei }
+semantics:
+  supported_intents:
+    - "GAS_PRICE_GENERAL"
+  signal_mapping:
+    label_field: "label"
+    confidence_field: "confidence"
+    reason_field: "reason"
