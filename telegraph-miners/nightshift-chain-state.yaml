@@ -34,6 +34,14 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Blockchain network, e.g. ethereum"
+input_schema:
+  type: object
+  required:
+  - chain
+  properties:
+    chain:
+      type: string
+      description: Blockchain network, e.g. ethereum
 output_schema:
   type: "object"
   required:

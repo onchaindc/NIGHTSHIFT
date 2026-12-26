@@ -47,6 +47,18 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "The URL or bare domain"
+input_schema:
+  type: object
+  required:
+  - indicator
+  - url
+  properties:
+    indicator:
+      type: string
+      description: IP address or domain name
+    url:
+      type: string
+      description: The URL or bare domain
 output_schema:
   type: "object"
   required:

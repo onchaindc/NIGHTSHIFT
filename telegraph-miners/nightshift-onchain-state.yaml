@@ -66,6 +66,14 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Transaction hash (0x + 64 hex)"
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: The question in plain language, e.g. balance of 0x… on ethereum at block 20000000
 output_schema:
   type: "object"
   required:
