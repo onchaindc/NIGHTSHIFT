@@ -25,6 +25,7 @@ interface ThreatAnswer {
   noise: boolean | null;
   riot: boolean | null;
   classification: string | null;
+  malicious: boolean | null;
   name: string | null;
   tags: string[];
   message: string | null;
@@ -47,6 +48,7 @@ function answer(partial: Partial<ThreatAnswer> & Pick<ThreatAnswer, "verdict" | 
     noise: null,
     riot: null,
     classification: null,
+    malicious: null,
     name: null,
     tags: [],
     message: null,
@@ -152,6 +154,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
             type: "ip",
             noise: false,
             riot: false,
+            malicious: false,
             message: "IP not observed scanning the internet.",
             confidence: 0.9,
             reason: `${ipFound} has no internet-scanning history in GreyNoise and is not on the RIOT known-benign list — reported as observed data, not as a clearance.`,
@@ -170,6 +173,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           type: "ip",
           noise: gn.noise,
           riot: gn.riot,
+          malicious,
           classification: gn.classification ?? null,
           name: gn.name ?? null,
           tags: tagList.slice(0, 12),
