@@ -70,11 +70,11 @@ type Session = "loading" | "anonymous" | "user" | "operator" | "unavailable";
 const TERMINAL = new Set(["completed", "failed", "rejected", "blocked"]);
 
 const REPORT_STATUS_TONE: Record<string, string> = {
-  verified: "border-teal/30 bg-teal/5 text-teal",
-  recorded: "border-amber/40 bg-amber-soft/40 text-amber-deep",
-  unverified: "border-risk/30 bg-risk/5 text-risk",
-  routable_unverified: "border-edge bg-panel-2 text-ink-faint",
-  gap: "border-edge bg-panel-2 text-ink-faint",
+  verified: "x-tag x-tag-teal",
+  recorded: "x-tag x-tag-amber",
+  unverified: "x-tag x-tag-risk",
+  routable_unverified: "x-tag x-tag-muted",
+  gap: "x-tag x-tag-muted",
 };
 
 /** Reader-facing status words; the machine label stays in the evidence drawer. */
@@ -406,7 +406,7 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
   return (
     <div className="mt-8 space-y-5">
       {/* The run console */}
-      <section ref={topRef} className="overflow-hidden rounded-xl border border-edge bg-panel" aria-labelledby="cap-console">
+      <section ref={topRef} className="x-card overflow-hidden" aria-labelledby="cap-console">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-3 sm:px-5">
           <p className="x-label !mt-0" id="cap-console">Run an investigation</p>
           <span className="text-[11px] text-ink-faint">
@@ -432,7 +432,7 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
                         }
                         placeholder={p.description}
                         aria-label={`${d.label}: ${p.description}`}
-                        className="h-10 w-full rounded-lg border border-edge bg-panel-2 px-3 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-edge"
+                        className="x-input"
                       />
                     ))}
                   </div>
@@ -448,7 +448,7 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
             </p>
           )}
 
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Run mode">
             {[
               {
                 value: "free" as const,
@@ -460,23 +460,36 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
                 title: `Paid answers — up to ${fmtUsd(ceilingUsdCents / 100)}`,
                 body: "Waits for your approval; a failed route is re-routed once automatically.",
               },
-            ].map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setMode(opt.value)}
-                aria-pressed={mode === opt.value}
-                className={`rounded-lg border p-3 text-left transition-colors ${
-                  mode === opt.value ? "border-teal/50 bg-teal/5" : "border-edge bg-panel-2 hover:border-ink-faint/50"
-                }`}
-              >
-                <span className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
-                  {opt.value === "free" ? <Radio size={13} aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
-                  {opt.title}
-                </span>
-                <span className="mt-1 block text-[11.5px] leading-relaxed text-ink-soft">{opt.body}</span>
-              </button>
-            ))}
+            ].map((opt) => {
+              const on = mode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setMode(opt.value)}
+                  aria-pressed={on}
+                  className={`group relative rounded-[11px] border p-3.5 text-left transition-all ${
+                    on
+                      ? "border-teal/55 bg-teal/[0.04] shadow-[inset_0_0_0_1px_rgba(15,118,110,0.12)]"
+                      : "border-edge bg-panel-2 hover:border-edge-strong hover:bg-panel"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
+                    <span
+                      aria-hidden
+                      className={`grid size-4 place-items-center rounded-full border transition-colors ${
+                        on ? "border-teal bg-teal" : "border-edge-strong bg-panel"
+                      }`}
+                    >
+                      {on && <span className="size-1.5 rounded-full bg-panel" />}
+                    </span>
+                    {opt.value === "free" ? <Radio size={13} aria-hidden className="text-ink-faint" /> : <ShieldCheck size={13} aria-hidden className="text-ink-faint" />}
+                    {opt.title}
+                  </span>
+                  <span className="mt-1.5 block pl-6 text-[11.5px] leading-relaxed text-ink-soft">{opt.body}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 border-t border-edge pt-3.5">
@@ -534,14 +547,14 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
         )}
 
         {!task && !running && (
-          <p className="rounded-xl border border-dashed border-edge bg-panel-2 px-4 py-7 text-center text-[12.5px] leading-relaxed text-ink-faint">
+          <p className="rounded-[14px] border border-dashed border-edge bg-panel-2/60 px-4 py-7 text-center text-[12.5px] leading-relaxed text-ink-faint">
             The report lands here — set the inputs above and run it.
           </p>
         )}
 
         {/* The report — plain language first, evidence collapsed */}
         {!redacted && report && state === "completed" && (
-          <section ref={reportRef} className="overflow-hidden rounded-xl border border-edge bg-panel" aria-labelledby="cap-report">
+          <section ref={reportRef} className="x-card overflow-hidden" aria-labelledby="cap-report">
             <div className="border-b border-edge px-4 py-3 sm:px-5">
               <h2 id="cap-report" className="text-[16px] font-medium tracking-[-0.01em] text-ink">
                 {name} — report
@@ -573,7 +586,8 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
                       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                         <span aria-hidden className={`inline-block size-1.5 rounded-full ${REPORT_STATUS_DOT[d.status]}`} />
                         <span className="text-[13.5px] font-medium text-ink">{d.label}</span>
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${REPORT_STATUS_TONE[d.status]}`}>
+                        <span className={REPORT_STATUS_TONE[d.status] ?? "x-tag x-tag-muted"}>
+                          <span aria-hidden className={`x-dot ${REPORT_STATUS_DOT[d.status] ?? "bg-ink-faint/40"}`} />
                           {REPORT_STATUS_LABEL[d.status]}
                         </span>
                       </p>
@@ -628,7 +642,7 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
         )}
       </div>
 
-      <details ref={opsRef} className="overflow-hidden rounded-xl border border-edge bg-panel">
+      <details ref={opsRef} className="x-card overflow-hidden">
         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
           <span className="x-label !mt-0">Operator access</span>
           {signedIn ? (

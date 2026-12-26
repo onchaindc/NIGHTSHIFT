@@ -670,7 +670,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       </div>
 
       {/* Where you are — the same state-first language as the run consoles */}
-      <ol className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-edge bg-panel/60 px-3 py-2 text-[11.5px] text-ink-faint" aria-label="Ask stages">
+      <ol className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[6px] border border-edge bg-panel/60 px-3 py-2 text-[11.5px] text-ink-faint" aria-label="Ask stages">
         {ASK_STAGES.map((s, i) => {
           const active = i === askStageIndex && !askStageFailed;
           const done = i < askStageIndex;
@@ -679,7 +679,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
             <li key={s.key} className="flex items-center gap-2">
               <span
                 aria-current={active ? "step" : undefined}
-                className={`tabular rounded-full px-2 py-0.5 ${
+                className={`tabular rounded-[6px] px-2 py-0.5 ${
                   failed ? "bg-risk/10 text-risk" : active ? "bg-amber-soft text-amber-deep" : done ? "text-teal" : ""
                 }`}
               >

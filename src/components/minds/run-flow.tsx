@@ -259,11 +259,11 @@ export default function RunFlow({
   const earlier = Math.max(task.events.length - tail.length, 0);
 
   return (
-    <section className="overflow-hidden rounded-xl border border-edge bg-panel" aria-label="Run flow">
+    <section className="x-card overflow-hidden" aria-label="Run flow">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-3 sm:px-5">
         <p className="x-label !mt-0">Run flow</p>
         <span className="flex items-center gap-2 text-[11px] text-ink-faint">
-          <span className="rounded-full border border-edge bg-panel-2 px-2 py-0.5 text-[10.5px] text-ink-soft">{stateWord(state)}</span>
+          <span className="x-tag text-ink-soft">{stateWord(state)}</span>
           <span className="tabular">
             {mode === "free" && task.spend.limitUsdCents === 0
               ? "free run · no spend"

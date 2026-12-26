@@ -51,7 +51,7 @@ export default function BitcoinMiningPage() {
       <header className="mt-5 border-b border-edge pb-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="x-tag !mt-0">MINDS · DIGITAL ASSETS · BITCOIN MINING</p>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-teal/25 bg-teal/5 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-teal">
+          <span className="inline-flex items-center gap-1.5 rounded-[6px] border border-teal/25 bg-teal/5 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-teal">
             <span aria-hidden className="size-1 rounded-full bg-teal" /> Operational
           </span>
         </div>

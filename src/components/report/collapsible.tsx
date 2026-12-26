@@ -34,7 +34,7 @@ export function ReportDisclosure({
           <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_DOT[tone] ?? TONE_DOT.neutral}`} />
           <span className="min-w-0 truncate">{title}</span>
           {count !== undefined && (
-            <span className="tabular shrink-0 rounded-full border border-edge bg-panel px-1.5 py-0.5 text-[10.5px] font-semibold text-ink-faint">
+            <span className="tabular shrink-0 rounded-[6px] border border-edge bg-panel px-1.5 py-0.5 text-[10.5px] font-semibold text-ink-faint">
               {count}
             </span>
           )}

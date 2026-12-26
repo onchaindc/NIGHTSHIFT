@@ -37,7 +37,7 @@ const TYPE_ACCENT: Record<string, string> = {
 function TypeCard({ workflow }: { workflow: DeskWorkflowSummary }) {
   return (
     <div className="flex h-full flex-col rounded-2xl border border-edge bg-panel p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]">
-      <span className={`w-fit rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] ${TYPE_ACCENT[workflow.type] ?? "border-edge bg-panel-2 text-ink-faint"}`}>
+      <span className={`w-fit rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] ${TYPE_ACCENT[workflow.type] ?? "border-edge bg-panel-2 text-ink-faint"}`}>
         {workflow.kicker}
       </span>
       <h3 className="mt-3 text-[16px] font-semibold text-ink">{workflow.name}</h3>
@@ -157,11 +157,11 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
                     <div className="flex items-center justify-between gap-3">
                       <span className="tabular text-[12.5px] font-semibold text-ink group-hover:text-teal">{row.reference}</span>
                       {row.confidence ? (
-                        <span className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${CONFIDENCE_TONE[row.confidence] ?? "border-edge bg-panel-3 text-ink-faint"}`}>
+                        <span className={`rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide ${CONFIDENCE_TONE[row.confidence] ?? "border-edge bg-panel-3 text-ink-faint"}`}>
                           {CONFIDENCE_WORD[row.confidence] ?? row.confidence}
                         </span>
                       ) : (
-                        <span className="rounded-full border border-edge bg-panel-3 px-2.5 py-0.5 text-[10.5px] font-semibold text-ink-faint">Draft</span>
+                        <span className="rounded-[6px] border border-edge bg-panel-3 px-2.5 py-0.5 text-[10.5px] font-semibold text-ink-faint">Draft</span>
                       )}
                     </div>
                     <p className="mt-2.5 truncate text-[14px] font-medium text-ink">{row.subject}</p>

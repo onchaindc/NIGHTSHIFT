@@ -599,7 +599,7 @@ export function BuyerDesk() {
             </p>
             {catalogState === "ready" && catalog && (
               <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-ink-faint">
-                <span className={`rounded-full border px-2 py-0.5 ${catalog.provider.live ? "border-teal/30 bg-teal/5 text-teal" : "border-amber/40 bg-amber-soft/40 text-amber-deep"}`}>
+                <span className={`rounded-[6px] border px-2 py-0.5 ${catalog.provider.live ? "border-teal/30 bg-teal/5 text-teal" : "border-amber/40 bg-amber-soft/40 text-amber-deep"}`}>
                   {catalog.provider.live ? "provider live" : `provider ${catalog.provider.mode}`}
                 </span>
                 {providerWallet && (
@@ -607,7 +607,7 @@ export function BuyerDesk() {
                     provider {providerWallet.slice(0, 6)}…{providerWallet.slice(-4)} ↗
                   </a>
                 )}
-                <span className="rounded-full border border-edge bg-panel-2 px-2 py-0.5">Base · USDC · you release the escrow</span>
+                <span className="rounded-[6px] border border-edge bg-panel-2 px-2 py-0.5">Base · USDC · you release the escrow</span>
               </div>
             )}
           </>
