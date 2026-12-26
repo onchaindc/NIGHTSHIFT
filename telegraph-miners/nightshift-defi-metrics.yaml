@@ -1,5 +1,6 @@
 version: "1"
 kind: "miner"
+id: 0
 slug: nightshift-defi-metrics
 protocol: "generic"
 name: Nightshift DeFi Metrics (DefiLlama TVL, network hashprice, beacon validator, keyless)

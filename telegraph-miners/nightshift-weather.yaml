@@ -1,5 +1,6 @@
 version: "1"
 kind: "miner"
+id: 0
 slug: nightshift-weather
 protocol: "generic"
 name: Nightshift Weather (Open-Meteo geocode + forecast, keyless)
