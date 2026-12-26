@@ -131,6 +131,22 @@ describe("ONCHAIN_TX_LOOKUP_GENERAL", () => {
   });
 });
 
+describe("ONCHAIN_TX_LOOKUP_GENERAL", () => {
+  it("dispatches on a structured tx_hash with no intent param (||, not ??, in the dispatch)", async () => {
+    const HASH = "0x" + "ab".repeat(32);
+    const call = vi.fn(async (_url: string, method: string) => {
+      if (method === "eth_getTransactionByHash") return { from: HOLDER, to: "0x" + "cd".repeat(20), blockNumber: "0x10d4f", value: "0xde0b6b3a7640000" };
+      if (method === "eth_getTransactionReceipt") return { status: "0x1" };
+      throw new Error(`unexpected ${method}`);
+    });
+    const out = await f.serve({ ...emptyParams, chain: "ethereum", tx_hash: HASH }, call);
+    expect(out.intent_served).toBe("ONCHAIN_TX_LOOKUP_GENERAL");
+    expect(out.status).toBe("confirmed");
+    expect(out.verified).toBe(true);
+    expect(out.block_number).toBe(68943);
+  });
+});
+
 describe("WALLET_BALANCE_CHECK_GENERAL", () => {
   it("resolves ENS through the mainnet registry, then reads the native balance", async () => {
     const call = vi.fn(async (_url: string, method: string, params: unknown[]) => {
