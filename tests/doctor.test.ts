@@ -405,14 +405,16 @@ describe("limiter scope — /api/miner/* and every other path stay unlimited", (
   const proxyReq = (method: string, path: string): NextRequest =>
     new NextRequest(`https://nightshift-telegraph.vercel.app${path}`, { method });
 
-  it("the edge proxy matches ONLY /api/miner/* and never blocks a request", async () => {
-    expect(proxyConfig.matcher).toEqual(["/api/miner/:path*"]);
-    // Rita's card reads (fingerprint, cve), the node's evaluator reads, and
+  it("the edge proxy matches only the public GET-read surfaces (/api/miner/* + /api/cascade/*) and never blocks a request", async () => {
+    expect(proxyConfig.matcher).toEqual(["/api/miner/:path*", "/api/cascade/:path*"]);
+    // Rita's card reads (fingerprint, cve), the Cascade agent reads, and
     // paths outside the matcher — none may ever be refused by this layer.
     for (const [method, path] of [
       ["GET", "/api/miner/cve?query=CVE-2021-44228"],
       ["GET", "/api/miner/fingerprint?query=github.com"],
       ["GET", "/api/miner/sports?query=score"],
+      ["GET", "/api/cascade/incidents"],
+      ["GET", "/api/cascade/incidents?incidentId=woolworths-2026"],
       ["POST", "/api/miner/cve"],
       ["OPTIONS", "/api/miner/cve"],
       ["GET", "/api/doctor?miner=6227"],
