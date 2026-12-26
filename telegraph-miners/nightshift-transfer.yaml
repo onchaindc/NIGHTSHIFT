@@ -51,13 +51,13 @@ input_schema:
   properties:
     tx_hash:
       type: string
-      description: Transaction hash (0x + 64 hex)
+      description: "Transaction hash (0x + 64 hex)"
     chain:
       type: string
-      description: Chain name: ethereum, polygon, arbitrum, base, bsc or optimism
+      description: "Chain name: ethereum, polygon, arbitrum, base, bsc or optimism"
     query:
       type: string
-      description: The question in plain language; the hash and chain are also read from here
+      description: "The question in plain language; the hash and chain are also read from here"
 output_schema:
   type: "object"
   required:
