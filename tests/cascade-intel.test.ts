@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { incidentById, INCIDENTS, SIM_TARGETS, BACKTEST_PREDICTIONS } from "@/lib/cascade/incidents";
+import { AU_STATES, FIT_VIEWBOX, OCEAN_VIEWBOX } from "@/lib/cascade/australia-geo";
 import {
   calibrationSet,
   detonate,
@@ -11,6 +12,38 @@ import {
   replayAt,
   replaySteps,
 } from "@/lib/cascade/cascade-ui";
+
+describe("cascade map geometry", () => {
+  it("carries real state geometry inside the ocean space", () => {
+    expect(AU_STATES.length).toBeGreaterThanOrEqual(8);
+    const codes = AU_STATES.map((s) => s.code);
+    for (const c of ["WA", "SA", "NSW", "QLD", "VIC", "TAS", "NT"]) expect(codes).toContain(c);
+    for (const s of AU_STATES) {
+      for (const m of s.path.matchAll(/-?\d+\.?\d*,-?\d+\.?\d*/g)) {
+        const [x, y] = m[0].split(",").map(Number);
+        expect(x, s.code).toBeGreaterThan(-60);
+        expect(x, s.code).toBeLessThan(1060);
+        expect(y, s.code).toBeGreaterThan(-60);
+        expect(y, s.code).toBeLessThan(900);
+      }
+    }
+    expect(FIT_VIEWBOX.width).toBeGreaterThan(700);
+    expect(FIT_VIEWBOX.height).toBeGreaterThan(600);
+    expect(OCEAN_VIEWBOX.width).toBe(1000);
+  });
+
+  it("keeps every seeded node on the map canvas", () => {
+    for (const incident of INCIDENTS) {
+      for (const node of incident.nodes) {
+        const p = project(node.lng, node.lat);
+        expect(p.x, `${incident.id}/${node.id}`).toBeGreaterThan(-10);
+        expect(p.x, `${incident.id}/${node.id}`).toBeLessThan(1010);
+        expect(p.y, `${incident.id}/${node.id}`).toBeGreaterThan(-10);
+        expect(p.y, `${incident.id}/${node.id}`).toBeLessThan(940);
+      }
+    }
+  });
+});
 
 describe("cascade projection", () => {
   it("places Sydney right of Perth and below Brisbane", () => {
