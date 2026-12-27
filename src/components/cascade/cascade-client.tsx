@@ -241,9 +241,6 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               Australian cyber-impact intelligence
             </p>
             <div className="cg-title">Telegraph Cascade</div>
-            <p className="cg-note text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
-              Sourced evidence demo — seeded incident history. Every confirmed fact carries its source; probabilities and simulations are labelled modelled estimates.
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="cg-seg cg-seg-modes" role="tablist" aria-label="Operating mode">
