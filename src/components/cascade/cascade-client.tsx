@@ -277,9 +277,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               Australian cyber-impact intelligence
             </p>
             <div className="cg-title">Telegraph Cascade</div>
-            <p className="cg-note text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
-              Sourced evidence demo + discovery pass — seeded incident history, receipted keyless reads, and an append-only findings ledger. Every confirmed fact carries its source; discovered items are dated reports with receipts, not verified claims.
-            </p>
+            {/* The "sourced evidence demo …" masthead label was deliberately removed on user
+                instruction (commits 9a16c97 and this one). Do NOT re-add it in merges —
+                discovery-pass work must not resurrect it. */}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="cg-seg cg-seg-modes" role="tablist" aria-label="Operating mode">
