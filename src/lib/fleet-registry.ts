@@ -62,4 +62,6 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "onchain", dir: "onchain", label: "On-chain state", intent: "ONCHAIN_METRIC_VERIFY_GENERAL, TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL, ONCHAIN_TX_LOOKUP_GENERAL, WALLET_BALANCE_CHECK", probe: { query: "How much native balance does the address 0xd8da6bf26964af9d7eed9e03e53415d37aa96045 hold on ethereum right now?" } },
   { slug: "transfer", dir: "transfer", label: "Transfer verify", intent: "CRYPTO_TRANSFER_VERIFY_GENERAL", probe: { query: "Verify the ethereum transaction 0xe05eecbcc329ecfb5cca0a25250b5fd4d4f3e32aedbe2c2964a5f257479e0d65: did the transfer confirm and what did it cost?" } },
   { slug: "lending", dir: "lending", label: "Lending rates", intent: "LOAN_INTEREST_RATE_QUOTE_GENERAL", probe: { query: "What is the current US prime rate and the 30-year fixed mortgage average?" } },
+  { slug: "newsmonitor", dir: "newsmonitor", label: "AU news monitoring", intent: "NEWS_MONITORING_GENERAL", probe: { query: "What new reporting exists about the Woolworths cyber incident?" } },
+  { slug: "wikiwatch", dir: "wikiwatch", label: "Wikipedia revisions", intent: "WIKI_REVISIONS_GENERAL", probe: { query: "What are the latest revisions of the Wikipedia page '2026 Australian cyberattacks'?" } },
 ];
