@@ -67,7 +67,8 @@ The product is designed around a simple distinction: discovering an answer is no
 - **Enterprise Intelligence** — run structured Decision Assurance reviews and monitor entities and investigations for material evidence changes, contradictions, and stale information.
 - **Agent Commerce** — use the Intent Marketplace, Capacity Exchange, Agent Supply Chain, and Agent Reseller workflows in the Buyer Desk.
 - **ACP** — publish the Deal Desk workflows as Virtuals Agent Commerce Protocol services and track incoming jobs and deliverables.
-- **Telegraph MCP** — connect OpenClaw and Hermes agents to network discovery, investigations, intelligence requests, evidence retrieval, and task verification.
+- **Telegraph Cascade** — Australian cyber-impact intelligence on a sourced evidence map: seeded incident history with citations, live keyless receipts (DNS/TLS/share quotes), and a discovery pass that fires the fleet's news and chronology specialists at each incident's open questions and appends dated findings to an append-only ledger. Findings are receipted reports, never auto-confirmed claims.
+- **Telegraph MCP** — connect OpenClaw and Hermes agents to network discovery, investigations, intelligence requests, evidence retrieval, task verification, and the Cascade discovery surface.
 - **Activity** — inspect task and investigation records according to the caller's access level.
 - **Developers** — inspect the integration surface and API guidance.
 
@@ -343,6 +344,7 @@ In particular:
 
 - The buyer purchasing rail (own-wallet USDC on Base) passed an 11-check live acceptance probe, and every signature is chain-guarded per transaction (network checked before signing, explicit switch requested, signing blocked on mismatch). Provider-side operations should still be confirmed on the ACP status surface before being described as fully exercised in production.
 - Minds outbound delivery depends on valid Builder API credentials and a bound alias.
+- Cascade's seeded graph is curated with citations; its discovery ledger grows only from receipted keyless reads (news monitoring, Wikipedia revisions) and labels its persistence (Postgres ledger, or per-process memory when the database is down). A finding is evidence that reporting exists — never a verified claim.
 - Telegraph answers vary by miner, intent, jurisdiction, and live network availability. A successful request is not a universal reliability guarantee.
 - Reports are evidence-led decision support and do not replace independent legal, financial, compliance, or technical review.
 
