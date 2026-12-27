@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BrainCircuit, CircleDollarSign, FileSearch, Handshake, LayoutGrid, Wallet, type LucideIcon } from "lucide-react";
+import { BrainCircuit, CircleDollarSign, FileSearch, Handshake, LayoutGrid, Radar, Wallet, type LucideIcon } from "lucide-react";
 
 import { PRIMARY_NAV, navItemActive, type NavItem } from "@/lib/explorer/nav";
 
@@ -14,6 +14,7 @@ import { PRIMARY_NAV, navItemActive, type NavItem } from "@/lib/explorer/nav";
  */
 const ICONS: Record<string, LucideIcon> = {
   "/overview": LayoutGrid,
+  "/cascade": Radar,
   "/minds": BrainCircuit,
   "/investigations": FileSearch,
   "/buyer": Handshake,

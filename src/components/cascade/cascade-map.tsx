@@ -339,19 +339,19 @@ export function CascadeMap({
             className="cg-node-label"
             x={x + r + 5} y={y - 2}
             fontSize={11.5} fontWeight={n.order === 0 ? 700 : 550}
-            fill="var(--cg-ink)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke"
+            fill="var(--cg-ink)" stroke="rgba(7,10,16,0.86)" strokeWidth={3} paintOrder="stroke"
             style={{ pointerEvents: "none", transition: "fill 140ms ease" }}
           >
             {n.label.length > maxLabelLen ? `${n.label.slice(0, maxLabelLen - 1)}…` : n.label}
           </text>
         ) : null}
         {isSim && probability !== undefined && (
-          <text x={x + r + 5} y={y + 11} fontSize={10} fill="var(--cg-teal)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
+          <text x={x + r + 5} y={y + 11} fontSize={10} fill="var(--cg-teal)" stroke="rgba(7,10,16,0.86)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
             {`SIM p=${probability.toFixed(2)}`}
           </text>
         )}
         {!isSim && n.status === "modelled" && (
-          <text x={x + r + 5} y={y + 11} fontSize={9.5} fill="var(--cg-teal)" stroke="rgba(4,7,13,0.85)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
+          <text x={x + r + 5} y={y + 11} fontSize={9.5} fill="var(--cg-teal)" stroke="rgba(7,10,16,0.86)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
             modelled
           </text>
         )}
@@ -422,13 +422,13 @@ export function CascadeMap({
           </linearGradient>
           <radialGradient id="cg-vignette" cx="50%" cy="42%" r="75%">
             <stop offset="55%" stopColor="rgba(0,0,0,0)" />
-            <stop offset="100%" stopColor="rgba(0,0,0,0.5)" />
+            <stop offset="100%" stopColor="rgba(0,0,0,0.42)" />
           </radialGradient>
         </defs>
 
         <rect x={0} y={0} width={OCEAN_VIEWBOX.width} height={OCEAN_VIEWBOX.height} fill="url(#cg-ocean)" />
         {/* graticule */}
-        <g opacity={0.5}>
+        <g opacity={0.45}>
           {Array.from({ length: 9 }, (_, i) => (
             <line key={`gx${i}`} x1={(i + 1) * 100} y1={0} x2={(i + 1) * 100} y2={OCEAN_VIEWBOX.height} stroke="var(--cg-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
           ))}
@@ -438,20 +438,21 @@ export function CascadeMap({
         </g>
 
         {/* coast glow + landmass (real geometry) */}
-        <g fill="none" stroke="var(--cg-coast)" strokeWidth={2.4} opacity={0.28} filter="blur(4px)">
+        <g fill="none" stroke="var(--cg-coast)" strokeWidth={5} opacity={0.14} filter="blur(7px)">
           {AU_STATES.map((s) => <path key={`glow-${s.code}`} d={s.path} />)}
         </g>
         <g>
           {AU_STATES.map((s) => (
-            <path key={s.code} d={s.path} fill="url(#cg-land)" stroke="var(--cg-coast)" strokeWidth={0.9} vectorEffect="non-scaling-stroke" />
+            <path key={s.code} d={s.path} fill="url(#cg-land)" stroke="var(--cg-coast)" strokeOpacity={0.42} strokeWidth={1} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           ))}
         </g>
         {AU_STATES.map((s) => (
           <text
             key={`lbl-${s.code}`}
             x={s.labelAt.x} y={s.labelAt.y}
-            textAnchor="middle" fontSize={14} letterSpacing={4}
-            fill="rgba(148,163,184,0.2)" style={{ pointerEvents: "none" }}
+            textAnchor="middle" fontSize={15} letterSpacing={7}
+            fill="rgba(226,220,205,0.15)"
+            style={{ pointerEvents: "none", fontFamily: "var(--font-display), Georgia, serif" }}
           >
             {s.code}
           </text>
@@ -471,11 +472,13 @@ export function CascadeMap({
       </svg>
 
       {/* zoom + fit controls */}
-      <div className="absolute bottom-2.5 right-2.5 z-20 flex flex-col gap-1.5">
-        <button type="button" className="cg-iconbtn" aria-label="Zoom in" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 0.65, true)}>+</button>
-        <button type="button" className="cg-iconbtn" aria-label="Zoom out" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 1.55, true)}>−</button>
-        <button type="button" className="cg-iconbtn" aria-label="Fit map" onClick={() => flyTo({ ...OCEAN_VIEWBOX })}>⤢</button>
-        <span className="cg-chip justify-center" style={{ backdropFilter: "blur(8px)" }}>{zoomPct}%</span>
+      <div className="absolute bottom-3 right-3 z-20 flex flex-col items-end gap-2">
+        <div className="cg-mapctl">
+          <button type="button" className="cg-iconbtn" aria-label="Zoom in" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 0.65, true)}>+</button>
+          <button type="button" className="cg-iconbtn" aria-label="Zoom out" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 1.55, true)}>−</button>
+          <button type="button" className="cg-iconbtn" aria-label="Fit map" onClick={() => flyTo({ ...OCEAN_VIEWBOX })}>⤢</button>
+        </div>
+        <span className="cg-chip cg-zoom">{zoomPct}%</span>
       </div>
 
       {tip && (
