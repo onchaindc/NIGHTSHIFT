@@ -147,14 +147,14 @@ describe("CVE miner — /api/miner/cve", () => {
 });
 
 describe("stock miner — /api/miner/stock", () => {
-  const yahooPayload = (price: number, symbol = "AAPL") => ({
+  const yahooPayload = (price: number, symbol = "AAPL", currency = "USD", exchange = "NasdaqGS") => ({
     chart: {
       result: [
         {
           meta: {
             symbol,
-            currency: "USD",
-            fullExchangeName: "NasdaqGS",
+            currency,
+            fullExchangeName: exchange,
             regularMarketPrice: price,
             chartPreviousClose: price - 1.5,
             regularMarketTime: 1_700_000_000,
@@ -211,5 +211,38 @@ describe("stock miner — /api/miner/stock", () => {
     } finally {
       fallbackMocks.hermetic404 = false;
     }
+  });
+
+  it("quotes exchange-suffixed ASX symbols live with the listing's own currency (WOW.AX → AUD/ASX)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(yahooPayload(27.11, "WOW.AX", "AUD", "ASX"))));
+    const res = await stockGET(req("/api/miner/stock?symbol=WOW.AX"));
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.available).toBe(true);
+    expect(body.verdict).toBe("quoted");
+    expect(body.symbol).toBe("WOW.AX");
+    expect(body.price).toBe(27.11);
+    expect(body.regular_market_price).toBe(27.11);
+    expect(body.currency).toBe("AUD");
+    expect(body.exchange).toBe("ASX");
+    // Honest aliasing: the AUD price is NOT a USD figure.
+    expect(body.price_usd).toBeNull();
+    expect(String(body.reason)).toContain("AUD 27.11");
+  });
+
+  it("recovers an exchange-suffixed ticker from a verbatim question (MPL.AX)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes(yahooPayload(5.43, "MPL.AX", "AUD", "ASX"))));
+    const body = (await stockGET(req("/api/miner/stock?query=What%20is%20MPL.AX%20trading%20at%3F")).then((r) => r.json())) as Record<string, unknown>;
+    expect(body.symbol).toBe("MPL.AX");
+    expect(body.price).toBe(5.43);
+    expect(body.currency).toBe("AUD");
+  });
+
+  it("treats a Yahoo 404 on a suffixed symbol as definitive and honestly skips the US-only ladder", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ chart: { result: [] } }, 404)));
+    const body = (await stockGET(req("/api/miner/stock?symbol=WOW.AX")).then((r) => r.json())) as Record<string, unknown>;
+    expect(body.verdict).toBe("not_found_on_yahoo");
+    expect(body.price).toBeNull();
+    expect(String(body.reason)).toContain("not attempted");
+    expect(String(body.reason)).toContain("exchange-suffixed");
   });
 });
