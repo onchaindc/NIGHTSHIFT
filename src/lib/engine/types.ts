@@ -50,6 +50,10 @@ export type ExecutionEventType =
   | "task_completed"
   | "task_failed"
   | "task_blocked"
+  // The req 4.6 follow-up loop: recorded on the parent when its report's open
+  // points were fired back at the fleet's keyless desks (or proposed as paid
+  // asks for the operator).
+  | "followups_fired"
   // Protocol Watch lifecycle events
   | "watch_source_checked"
   | "watch_baseline"
@@ -127,6 +131,13 @@ export interface VerificationCriteria {
   freeChainRead?: string;
   /** Free plan requirement: a real public-source price lookup for this asset must exist. */
   freeAssetLookup?: string;
+  /**
+   * Free plan requirement (req 4.6 follow-up loop): the plan's free_miner_ask
+   * step must record at least one real miner-endpoint outcome. Verification
+   * passes on the EVIDENCE of the asks (each outcome carries the honest
+   * verdict or refusal) — never on every ask having succeeded.
+   */
+  freeMinerAsk?: boolean;
   /**
    * True when the goal requires evidence of an actual external action
    * (transaction receipt plus an independent outcome check). An inference
@@ -246,6 +257,24 @@ export type Evidence =
     }
   | {
       /**
+       * Free miner-ask evidence (the req 4.6 follow-up loop): what the
+       * deployment's own keyless specialist miner endpoint actually answered.
+       * The honest verdict and refusal text are carried verbatim — a refusal
+       * is evidence of the ask, never a fabricated number.
+       */
+      kind: "free_miner_ask";
+      dimension: string;
+      minerSlug: string;
+      intent: string | null;
+      endpoint: string;
+      httpStatus: number | null;
+      available: boolean;
+      verdict: string | null;
+      answer: string | null;
+      fetchedAt: string;
+    }
+  | {
+      /**
        * Mind investigation evidence: restates what the investigation actually
        * established — the unpaid probe verdict and, when a purchase ran and
        * verified, the hash-committed facts with their verification status.
@@ -293,6 +322,10 @@ export type PlanStepKind =
   // Free research steps: public sources + read-only chain RPC, no payments
   | "free_chain_read"
   | "free_public_lookup"
+  // Free miner ask (the req 4.6 follow-up loop): fire the investigation's own
+  // open questions at the deployment's keyless specialist miner endpoints —
+  // $0 by construction, honest refusals recorded as outcomes
+  | "free_miner_ask"
   // Protocol Watch steps
   | "watch_check"
   | "watch_corroborate"
@@ -329,6 +362,44 @@ export interface PlanStep {
   maxCostUsdCents?: number;
   /** Free-step parameter: the lookup target (e.g. a public price-source id). */
   target?: string;
+}
+
+/** Label marking engine-created followup children (the req 4.6 loop). The
+ *  stall reaper deliberately skips these — the daily tick re-runs them — and
+ *  a followup task never fires followups of its own (one hop deep). */
+export const FOLLOWUP_LABEL = "followup";
+export function followUpParentLabel(parentId: string): string {
+  return `${FOLLOWUP_LABEL}:${parentId}`;
+}
+
+/** One planned ask of the req 4.6 follow-up loop: a follow-up question
+ *  derived from a finished investigation, aimed at one of the fleet's own
+ *  keyless specialist miner endpoints. Carried in the free_miner_ask step
+ *  target as JSON. */
+export interface FreeMinerAskSpec {
+  dimension: string;
+  label: string;
+  minerSlug: string;
+  intent: string | null;
+  endpoint: string;
+  /** Structured params for the miner route (e.g. package, domain, symbol). */
+  params: Record<string, string>;
+  /** The follow-up question as natural language (the query fallback). */
+  question: string;
+}
+
+/** What one miner endpoint actually answered. A refusal or a failed read is
+ *  recorded honestly — never guessed around. */
+export interface FreeMinerAskOutcome {
+  dimension: string;
+  minerSlug: string;
+  intent: string | null;
+  endpoint: string;
+  httpStatus: number | null;
+  available: boolean;
+  verdict: string | null;
+  answer: string | null;
+  fetchedAt: string;
 }
 
 /**
