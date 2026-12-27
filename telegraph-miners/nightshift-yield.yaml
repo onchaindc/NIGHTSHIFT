@@ -47,7 +47,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Protocol or project name (lido, aave, curve); overrides the question"
-        optional:
           - name: "chain"
             type: "string"
             intents: ['*']

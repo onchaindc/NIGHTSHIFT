@@ -49,7 +49,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Indicator name or World Bank code; overrides the question"
-        optional:
           - name: "country"
             type: "string"
             intents: ['*']
