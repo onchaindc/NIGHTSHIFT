@@ -147,13 +147,25 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   let lastUpdated: string | null = null;
   try {
     const body = await cached(`wb-${indicator.code}-${country.iso}`, 30 * 60_000, async () => {
-      const res = await fetch(
-        `https://api.worldbank.org/v2/country/${country.iso}/indicator/${indicator.code}?format=json&per_page=8&mrnev=1`,
-        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12_000) },
-      );
-      if (!res.ok) throw new Error(`World Bank HTTP ${res.status}`);
-      const json = (await res.json()) as [unknown, Row[]];
-      return { rows: Array.isArray(json?.[1]) ? json[1] : null, meta: json?.[0] as { lastupdated?: string } | null };
+      // One bounded retry: the World Bank API occasionally hangs on a cold
+      // lambda (observed live 2026-12-27 — a 12s timeout then a clean read),
+      // and a failed first read must not print as a permanent upstream_error.
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch(
+            `https://api.worldbank.org/v2/country/${country.iso}/indicator/${indicator.code}?format=json&per_page=8`,
+            { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12_000) },
+          );
+          if (!res.ok) throw new Error(`World Bank HTTP ${res.status}`);
+          const json = (await res.json()) as [unknown, Row[]];
+          return { rows: Array.isArray(json?.[1]) ? json[1] : null, meta: json?.[0] as { lastupdated?: string } | null };
+        } catch (err) {
+          lastErr = err;
+          if (attempt === 0) await new Promise((r) => setTimeout(r, 900));
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error("World Bank read failed twice");
     });
     rows = body.rows;
     lastUpdated = body.meta?.lastupdated ?? null;

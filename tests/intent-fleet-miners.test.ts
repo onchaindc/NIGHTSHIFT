@@ -256,10 +256,10 @@ describe("macro — MACRO_ECONOMIC_INDICATOR_GENERAL", () => {
 
 describe("marketdata — FINANCIAL_DATA_GENERAL", () => {
   it("answers market cap and volume for a US ticker with the exchange stated", async () => {
-    stubFetch((url) => (url.includes("nasdaq-AAPL") ? json(200, { data: { ...SA_BHP.data, p: 254.3, cp: -0.4, mc: 3_820_000_000_000, v: 41_903_200 } }) : url.includes("stockanalysis.com") ? json(404, { status: 404 }) : null));
+    stubFetch((url) => (url.includes("/api/quotes/s/aapl") ? json(200, { data: { ...SA_BHP.data, p: 254.3, cp: -0.4, mc: 3_820_000_000_000, v: 41_903_200 } }) : url.includes("stockanalysis.com") ? json(404, { status: 404 }) : null));
     const { body } = await call("marketdata", `query=${encodeURIComponent("What is the market cap and volume of AAPL right now?")}`);
     expect(body.verdict).toBe("quoted");
-    expect(body.exchange).toBe("Nasdaq");
+    expect(body.exchange).toBe("US");
     expect(body.currency).toBe("USD");
     expect(body.market_cap).toBe(3_820_000_000_000);
     expect(body.volume).toBe(41_903_200);

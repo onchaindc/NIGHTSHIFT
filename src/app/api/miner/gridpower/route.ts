@@ -113,13 +113,20 @@ interface Row { HourUTC: string; HourDK: string; PriceArea: string; SpotPriceEUR
 
 async function readRows(): Promise<Row[]> {
   return cached("energinet-elspot", 10 * 60_000, async () => {
+    // Explicit 3-day window instead of a sort parameter: the API's default
+    // ordering returned the OLDEST rows in the table (a year-old hour was
+    // served as 'latest' — observed live 2026-12-27). A windowed read plus
+    // client-side sort is order-independent and always current.
+    const now = new Date();
+    const start = new Date(now.getTime() - 3 * 86_400_000).toISOString().slice(0, 19);
+    const end = now.toISOString().slice(0, 19);
     const res = await fetch(
-      "https://api.energidataservice.dk/dataset/Elspotprices?limit=100&sort=HourUTC%20desc",
+      `https://api.energidataservice.dk/dataset/Elspotprices?limit=500&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
       { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15_000) },
     );
     if (!res.ok) throw new Error(`Energinet HTTP ${res.status}`);
     const json = (await res.json()) as { records?: Row[] };
-    return json.records ?? [];
+    return (json.records ?? []).sort((a, b) => b.HourUTC.localeCompare(a.HourUTC));
   });
 }
 

@@ -113,24 +113,47 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
 ];
 
+/** The catalog may be a bare array or an object envelope (data/miners/intents
+ *  keys) depending on the node's response shape at this vantage — unwrap before
+ *  counting, and never crash on an unexpected shape. */
+function asList(body: unknown): unknown[] | null {
+  if (Array.isArray(body)) return body;
+  if (body && typeof body === "object") {
+    const envelope = body as Record<string, unknown>;
+    for (const key of ["data", "miners", "intents", "records", "items"]) {
+      const v = envelope[key];
+      if (Array.isArray(v)) return v;
+      if (v && typeof v === "object") {
+        const inner = Object.values(v as Record<string, unknown>).find(Array.isArray);
+        if (Array.isArray(inner)) return inner;
+      }
+    }
+    const values = Object.values(envelope);
+    if (values.length > 0 && values.every((x) => x && typeof x === "object" && !Array.isArray(x))) return values;
+  }
+  return null;
+}
+
 async function loadLive(): Promise<{ miners: number | null; intents: number | null; ns: number | null; err: string | null }> {
   return cached("tgn-node-catalogs", 10 * 60_000, async () => {
     const out = { miners: null as number | null, intents: null as number | null, ns: null as number | null, err: null as string | null };
     try {
-      const m = await fetch(`${NODE}/engine/v1/miners`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+      const m = await fetch(`${NODE}/engine/v1/miners`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
       if (m.ok) {
-        const list = (await m.json()) as unknown[];
-        out.miners = list.length;
-        out.ns = list.filter((x) => JSON.stringify(x).toLowerCase().includes("nightshift")).length;
+        const list = asList(await m.json());
+        if (list) {
+          out.miners = list.length;
+          out.ns = list.filter((x) => JSON.stringify(x).toLowerCase().includes("nightshift")).length;
+        }
       }
     } catch (e) {
       out.err = e instanceof Error ? e.message : String(e);
     }
     try {
-      const i = await fetch(`${NODE}/engine/v1/intents`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+      const i = await fetch(`${NODE}/engine/v1/intents`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
       if (i.ok) {
-        const list = (await i.json()) as unknown[];
-        out.intents = list.length;
+        const list = asList(await i.json());
+        if (list) out.intents = list.length;
       }
     } catch (e) {
       out.err = out.err ?? (e instanceof Error ? e.message : String(e));
