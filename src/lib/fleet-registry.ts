@@ -67,4 +67,12 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "lending", dir: "lending", label: "Lending rates", intent: "LOAN_INTEREST_RATE_QUOTE_GENERAL", probe: { query: "What is the current US prime rate and the 30-year fixed mortgage average?" } },
   { slug: "newsmonitor", dir: "newsmonitor", label: "AU news monitoring", intent: "NEWS_MONITORING_GENERAL", probe: { query: "What new reporting exists about the Woolworths cyber incident?" } },
   { slug: "wikiwatch", dir: "wikiwatch", label: "Wikipedia revisions", intent: "WIKI_REVISIONS_GENERAL", probe: { query: "What are the latest revisions of the Wikipedia page '2026 Australian cyberattacks'?" } },
+  { slug: "asx", dir: "asx", label: "ASX equity price", intent: "STOCK_PRICE_ASX_EQUITY", probe: { query: "What is the current share price of BHP on the ASX in AUD?" } },
+  { slug: "sentiment", dir: "sentiment", label: "Sentiment analysis", intent: "SENTIMENT_ANALYSIS_GENERAL", probe: { query: "What is the sentiment of this text?", text: "The product broke after one day, terrible quality and support refused the refund." } },
+  { slug: "yield", dir: "yield", label: "DeFi yield rates", intent: "CRYPTO_YIELD_RATE_GENERAL", probe: { query: "What is the current APY of Lido stETH on ethereum?" } },
+  { slug: "macro", dir: "macro", label: "Macro indicators", intent: "MACRO_ECONOMIC_INDICATOR_GENERAL", probe: { query: "What was the latest CPI inflation print for Australia?" } },
+  { slug: "marketdata", dir: "marketdata", label: "Financial data", intent: "FINANCIAL_DATA_GENERAL", probe: { query: "What is the market cap and volume of AAPL right now?" } },
+  { slug: "tgn", dir: "tgn", label: "Telegraph knowledge", intent: "TELEGRAPH_KNOWLEDGE_GENERAL", probe: { query: "How many miners and intents are live on the Telegraph node right now?" } },
+  { slug: "gridpower", dir: "gridpower", label: "Grid power price", intent: "GRID_POWER_PRICE_GENERAL", probe: { query: "What is the latest day-ahead electricity price for DK1 in EUR?" } },
+  { slug: "storm", dir: "storm", label: "Storm alerts", intent: "STORM_ALERT_GENERAL", probe: { query: "Are there any active storm or flood alerts for Florida right now?" } },
 ];
