@@ -73,6 +73,6 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "macro", dir: "macro", label: "Macro indicators", intent: "MACRO_ECONOMIC_INDICATOR_GENERAL", probe: { query: "What was the latest CPI inflation print for Australia?" } },
   { slug: "marketdata", dir: "marketdata", label: "Financial data", intent: "FINANCIAL_DATA_GENERAL", probe: { query: "What is the market cap and volume of AAPL right now?" } },
   { slug: "tgn", dir: "tgn", label: "Telegraph knowledge", intent: "TELEGRAPH_KNOWLEDGE_GENERAL", probe: { query: "How many miners and intents are live on the Telegraph node right now?" } },
-  { slug: "gridpower", dir: "gridpower", label: "Grid power price", intent: "GRID_POWER_PRICE_GENERAL", probe: { query: "What is the latest day-ahead electricity price for DK1 in EUR?" } },
+  { slug: "gridpower", dir: "gridpower", label: "Grid power price", intent: "GRID_POWER_PRICE_GENERAL", probe: { query: "What is the latest day-ahead electricity price for Finland in EUR?" } },
   { slug: "storm", dir: "storm", label: "Storm alerts", intent: "STORM_ALERT_GENERAL", probe: { query: "Are there any active storm or flood alerts for Florida right now?" } },
 ];
