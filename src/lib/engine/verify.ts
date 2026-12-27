@@ -479,11 +479,44 @@ function verifyFreeResearch(
     }
   }
 
+  const minerAsks = outputs.minerAsks;
+  if (criteria.freeMinerAsk) {
+    if (!minerAsks || minerAsks.length === 0) {
+      fail("the plan requires real miner-endpoint asks (the req 4.6 follow-up loop), but none were recorded");
+    }
+    for (const ask of minerAsks!) {
+      evidence.push({
+        kind: "free_miner_ask",
+        dimension: ask.dimension,
+        minerSlug: ask.minerSlug,
+        intent: ask.intent,
+        endpoint: ask.endpoint,
+        httpStatus: ask.httpStatus,
+        available: ask.available,
+        verdict: ask.verdict,
+        answer: ask.answer,
+        fetchedAt: ask.fetchedAt,
+      });
+    }
+    // Verification passes on the EVIDENCE of the asks, never on every ask
+    // having succeeded: an honest refusal recorded verbatim IS the outcome
+    // the follow-up loop exists to collect.
+    const answered = minerAsks!.filter((a) => a.available).length;
+    task.events.push({
+      id: randomUUID(),
+      ts: deps.now(),
+      type: "criteria_check_passed",
+      message: `Miner asks verified as evidence: ${answered}/${minerAsks!.length} endpoint(s) answered available; ${minerAsks!.length - answered} honest refusal(s)/failure(s) recorded verbatim`,
+    });
+  }
+
   if (
     !criteria.freeChainRead &&
     !criteria.freeAssetLookup &&
+    !criteria.freeMinerAsk &&
     !outputs.freeRead &&
-    !outputs.freeLookup
+    !outputs.freeLookup &&
+    !outputs.minerAsks
   ) {
     fail("the free plan produced no evidence at all: nothing was read publicly, so there is nothing to verify");
   }
@@ -511,10 +544,15 @@ function verifyFreeResearch(
       );
     }
   }
-  task.result = { summary: summarizeFreeResearch(read, lookup, feeUsd), evidence, completedAt: deps.now() };
+  task.result = { summary: summarizeFreeResearch(read, lookup, feeUsd, outputs.minerAsks), evidence, completedAt: deps.now() };
 }
 
-function summarizeFreeResearch(read: ExecutionOutputs["freeRead"], lookup: ExecutionOutputs["freeLookup"], feeUsd: number | null): string {
+function summarizeFreeResearch(
+  read: ExecutionOutputs["freeRead"],
+  lookup: ExecutionOutputs["freeLookup"],
+  feeUsd: number | null,
+  asks?: ExecutionOutputs["minerAsks"],
+): string {
   const lines: string[] = [];
   if (read) {
     lines.push(`${read.chain} gas price: ${read.gasPriceGwei.toFixed(6)} gwei (${read.gasPriceWei} wei), read live from the public RPC ${read.rpcUrl}. Cost: $0.00.`);
@@ -524,6 +562,17 @@ function summarizeFreeResearch(read: ExecutionOutputs["freeRead"], lookup: Execu
   }
   if (feeUsd != null) {
     lines.push(`Computed from free reads only: a 21000-gas transfer costs about $${feeUsd.toFixed(4)}.`);
+  }
+  if (asks?.length) {
+    const answered = asks.filter((a) => a.available).length;
+    lines.push(
+      `Follow-up miner asks (req 4.6 loop): ${answered}/${asks.length} of the fleet's keyless specialists answered; every refusal and failure is recorded verbatim. Cost: $0.00.`,
+    );
+    for (const a of asks) {
+      lines.push(
+        `- ${a.minerSlug}${a.intent ? ` (${a.intent})` : ""}: ${a.available ? `available, verdict "${a.verdict ?? "n/a"}"` : `refused/failed${a.httpStatus ? ` (HTTP ${a.httpStatus})` : ""}`}${a.answer ? ` — ${a.answer}` : ""}`,
+      );
+    }
   }
   return lines.join("\n") || "No free evidence was recorded.";
 }
