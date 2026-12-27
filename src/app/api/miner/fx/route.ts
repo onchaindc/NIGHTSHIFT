@@ -212,7 +212,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       confidence: live ? 0.97 : 0.9,
       reason: `${base}/${asked} read at question time from ${source} (${staleness}): 1 ${base} = ${rate} ${asked}.${errors.length ? ` Fallback chain notes: ${errors.join("; ")}.` : ""}`,
     } satisfies FxAnswer,
-    { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120" } },
+    { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } },
   );
 }
 

@@ -18,8 +18,9 @@ export const maxDuration = 60;
  * What this route is NOT: it never rewrites the seeded graph, never upgrades
  * a claim's evidence kind, and never closes an open question — a receipted
  * report is evidence that reporting exists, not that the claim is true.
- * The honest label stays "sourced evidence demo + discovery pass"; the claim
- * follows the capability.
+ * The masthead "sourced evidence demo …" label was deliberately removed from
+ * the UI on user instruction (commits 9a16c97 + the 2026-12-27 removal) —
+ * keep it out of merges; this route's behavior is unchanged.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const incidentId = req.nextUrl.searchParams.get("incidentId");
