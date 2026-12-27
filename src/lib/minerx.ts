@@ -37,7 +37,6 @@ function coreRequest(
         resolve({ status: hit.status, text: hit.text, headers: {} });
         return;
       }
-      // No match under test: fail fast instead of leaking to the network.
       reject(new Error(`no test transport match for ${urlStr}`));
       return;
     }
@@ -48,10 +47,6 @@ function coreRequest(
       reject(new Error(`invalid URL: ${urlStr}`));
       return;
     }
-    // The socket `timeout` option only fires on an idle OPEN connection — a
-    // blackholed connect (SYN with no answer) never triggers it and the
-    // request would hang for minutes. This wall-clock deadline is the real
-    // budget: whatever the socket state, the read is dead at timeoutMs.
     const hardMs = opts.timeoutMs ?? 12_000;
     const deadline = setTimeout(() => {
       req.destroy(new Error(`upstream timed out after ${hardMs}ms`));
@@ -71,14 +66,11 @@ function coreRequest(
         res.on("end", () => {
           clearTimeout(deadline);
           let body = Buffer.concat(chunks);
-          // Some upstreams refuse identity encoding and REQUIRE gzip; when a
-          // caller opted into gzip, transparently decompress so every reader
-          // below keeps seeing plain text.
           if ((res.headers["content-encoding"] ?? "") === "gzip") {
             try {
               body = zlib.gunzipSync(body);
             } catch {
-              // leave the raw bytes; the JSON/text parse will report honestly
+              // leave raw bytes
             }
           }
           resolve({ status: res.statusCode ?? 0, text: body.toString("utf8"), headers: res.headers });
@@ -97,8 +89,6 @@ function coreRequest(
   });
 }
 
-/** GET that hands the caller the status even on 404 (GreyNoise reports
- *  "unobserved IPs" as 404 + JSON body). */
 export async function getAllow404<T = unknown>(url: string, timeoutMs = 12_000): Promise<{ status: number; body: T | null }> {
   const { status, text } = await coreRequest(url, { timeoutMs, headers: { Accept: "application/json" } });
   let parsed: unknown = null;
@@ -110,18 +100,12 @@ export async function getAllow404<T = unknown>(url: string, timeoutMs = 12_000):
   return { status, body: parsed as T | null };
 }
 
-/** Keyless JSON GET with timeout; non-2xx throws with the upstream's status.
- *  Optional extra headers for upstreams that require a declared caller UA
- *  (SEC EDGAR's access policy) or an API key header. */
 export async function getJson<T = unknown>(url: string, timeoutMs = 12_000, headers?: Record<string, string>): Promise<T> {
   const { status, text } = await coreRequest(url, { timeoutMs, headers: { Accept: "application/json", ...(headers ?? {}) } });
   if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
   return JSON.parse(text) as T;
 }
 
-/** GET that follows up to 4 redirects (RDAP's rdap.org bootstrap always 302s
- *  to the authoritative server) and hands the caller the final status even on
- *  404, with the parsed JSON body when one exists. */
 export async function getAllow404Follow<T = unknown>(url: string, timeoutMs = 15_000): Promise<{ status: number; body: T | null }> {
   let current = url;
   for (let hops = 0; hops < 4; hops++) {
@@ -142,13 +126,9 @@ export async function getAllow404Follow<T = unknown>(url: string, timeoutMs = 15
   return { status: 0, body: null };
 }
 
-/** Keyless GET returning raw text (XML, CSV, plain numbers); follows redirects. */
 export async function getText(url: string, timeoutMs = 12_000): Promise<string> {
   let current = url;
   for (let hops = 0; hops < 4; hops++) {
-    // A browser User-Agent is not cosmetic: empty-UA requests hang (never
-    // resolve, never error) against several official hosts — FRED's
-    // fredgraph CSV is the observed case — so every GET carries one.
     const { status, text, headers } = await coreRequest(current, { timeoutMs, headers: { Accept: "*/*", "User-Agent": UA } });
     if (status >= 300 && status < 400) {
       const loc = Array.isArray(headers.location) ? headers.location[0] : headers.location;
@@ -162,7 +142,6 @@ export async function getText(url: string, timeoutMs = 12_000): Promise<string> 
   throw new Error("too many redirects");
 }
 
-/** Keyless POST with form-encoded body (LanguageTool style). */
 export async function postForm<T = unknown>(
   url: string,
   params: Record<string, string>,
@@ -179,7 +158,6 @@ export async function postForm<T = unknown>(
   return JSON.parse(text) as T;
 }
 
-/** Keyless JSON POST (OSV.dev, JSON APIs that reject form encoding). */
 export async function postJson<T = unknown>(
   url: string,
   payload: unknown,
@@ -195,7 +173,6 @@ export async function postJson<T = unknown>(
   return JSON.parse(text) as T;
 }
 
-/** Keyless JSON-RPC POST (public node RPCs). */
 export async function rpc<T = unknown>(url: string, method: string, params: unknown[], timeoutMs = 10_000): Promise<T> {
   const { status, text } = await coreRequest(url, {
     method: "POST",
@@ -204,9 +181,6 @@ export async function rpc<T = unknown>(url: string, method: string, params: unkn
     timeoutMs,
   });
   if (status < 200 || status >= 300) {
-    // The body usually says WHY (publicnode's "Archive requests require a
-    // personal token" on deep-history reads, rate-limit text, ...); carrying
-    // it lets honest verdicts name the real cause instead of a bare status.
     let detail = "";
     try {
       const parsed = JSON.parse(text) as { error?: { message?: string } };
@@ -221,8 +195,6 @@ export async function rpc<T = unknown>(url: string, method: string, params: unkn
   return body.result as T;
 }
 
-/** Tiny module-scoped TTL cache — keeps heavy list endpoints (9 MB DefiLlama
- *  catalog) off the hot path and safe for upstream rate limits. */
 const cache = new Map<string, { at: number; value: unknown }>();
 export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
@@ -232,14 +204,10 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   return value;
 }
 
-/** Test hook: clears the TTL cache so a hermetic test can install a fresh
- *  canned upstream without a previous test's cached value leaking. Never set
- *  outside vitest. */
 export function __resetMinerxCacheForTests(): void {
   cache.clear();
 }
 
-/** Read the first present search param among aliases. */
 export function param(url: URL, names: string[]): string {
   for (const n of names) {
     const v = url.searchParams.get(n);
@@ -251,14 +219,26 @@ export function param(url: URL, names: string[]): string {
 /** A hostname token inside free text (news.ycombinator.com, example.co.uk…). */
 const HOST_RE = /\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24})\b/i;
 
+/** Drop trailing sentence punctuation (and a bare trailing dot) that sticks
+ *  to a host when the question ends after the URL — Ace report:
+ *  query "… https://immi.homeaffairs.gov.au." kept host "…gov.au." and
+ *  scored a healthy site as down. Strip before DNS. */
+function normalizeHostToken(host: string): string {
+  return host
+    .replace(/[.,;:!?)]+$/g, "")
+    .replace(/:\d+$/, "")
+    .replace(/\.+$/, "")
+    .toLowerCase();
+}
+
 export function extractHost(text: string): string | null {
   const urlMatch = /https?:\/\/([^\s/"'>]+)/i.exec(text);
   if (urlMatch) {
-    const host = urlMatch[1].replace(/:\d+$/, "").toLowerCase();
+    const host = normalizeHostToken(urlMatch[1]);
     if (HOST_RE.test(host)) return host;
   }
   const bare = HOST_RE.exec(text);
-  return bare ? bare[1].toLowerCase() : null;
+  return bare ? normalizeHostToken(bare[1]) : null;
 }
 
 export function extractIp(text: string): string | null {
@@ -269,8 +249,6 @@ export function extractIp(text: string): string | null {
   return null;
 }
 
-/** Pull a place name out of a weather-style question:
- *  "… temperature in Tokyo?", "weather for New York", "is it raining in Paris?" */
 export function extractPlace(text: string): string | null {
   const lower = text.toLowerCase();
   const patterns = [
@@ -284,7 +262,6 @@ export function extractPlace(text: string): string | null {
       if (place.length >= 2) return place;
     }
   }
-  // Fall back to a capitalized proper-noun run in the original text.
   const caps = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,3})\b/g);
   if (caps) {
     const skip = new Set(["What", "Is", "The", "Current", "Temperature", "Weather", "It", "Now", "Today"]);
@@ -294,7 +271,6 @@ export function extractPlace(text: string): string | null {
   return null;
 }
 
-/** Round a numeric answer for the mirrors: keep <=6dp, never lose precision. */
 export function roundNum(n: number): number {
   return Math.abs(n) >= 1 ? Number(n.toFixed(6)) : Number(n.toPrecision(8));
 }
