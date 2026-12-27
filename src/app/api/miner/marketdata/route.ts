@@ -186,7 +186,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       as_of: asOf,
       confidence: stale ? 0.75 : 0.94,
       reason: `stockanalysis.com quote API returned live statistics for ${symbol} under ${usedSlug} (exchange ${exchange}, trade date ${tradeDate ?? "unknown"}).`,
-      answer: `${symbol} (${exchange}, ${currency}): price ${currency === "AUD" ? "A$" : "$"}${price.toFixed(2)}${cp !== null ? ` (${cp >= 0 ? "+" : ""}${cp.toFixed(2)}%)` : ""}, market cap ${fmtBig(mc)}, volume ${fmtBig(vol)}, previous close ${num(data.cl)?.toFixed(2) ?? "?"}, 52-week range ${num(data.l52)?.toFixed(2) ?? "?"}–${num(data.h52)?.toFixed(2) ?? "?"}, trade date ${tradeDate ?? asOf ?? "unknown"}. Source: ${SOURCE}.`,
+      answer: `${symbol} (${exchange}, ${currency}): price ${currency === "AUD" ? "A$" : "$"}${price.toFixed(2)}${cp !== null ? ` (${cp >= 0 ? "+" : ""}${cp.toFixed(2)}%)` : ""}${mc !== null ? `, market cap ${fmtBig(mc)}` : ", market cap not carried by this quote endpoint (no proxy)"}, volume ${fmtBig(vol)}, previous close ${num(data.cl)?.toFixed(2) ?? "?"}, 52-week range ${num(data.l52)?.toFixed(2) ?? "?"}–${num(data.h52)?.toFixed(2) ?? "?"}, trade date ${tradeDate ?? asOf ?? "unknown"}. Source: ${SOURCE}.`,
     }),
     { headers: jsonHeaders(stale ? 900 : 60, stale ? 3600 : 900) },
   );
