@@ -1053,3 +1053,470 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   .cg-seg-modes button { flex: 1; }
   .cg-stat { flex-basis: 30%; padding: 8px 11px 9px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Connect page — an editorial, docs-style layout on the paper theme: serif
+   step titles on a quiet left rail, underline tabs, fixed-dark code sheets
+   and a dark cost strip. Scoped to .cn-* so nothing else changes.
+   --------------------------------------------------------------------------- */
+.cn-hero {
+  display: grid;
+  gap: 22px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--color-edge);
+}
+@media (min-width: 900px) {
+  .cn-hero {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    align-items: end;
+    gap: 32px;
+  }
+}
+.cn-facts {
+  display: grid;
+  border-top: 1px solid var(--color-edge);
+}
+.cn-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-edge);
+}
+.cn-fact dt {
+  flex: none;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+}
+.cn-fact dd {
+  margin: 0;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--color-ink);
+}
+
+/* Tabs — an underline rail, classic segmented header */
+.cn-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-edge);
+}
+.cn-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-faint);
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.cn-tab:hover {
+  color: var(--color-ink);
+}
+.cn-tab[aria-selected="true"] {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.cn-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--color-ink);
+}
+.cn-tab-hint {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--color-ink-faint);
+}
+.cn-tab[aria-selected="true"] .cn-tab-hint {
+  color: var(--color-teal);
+}
+.cn-panel {
+  animation: rise-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Steps — serif title on a left rail, content on the right */
+.cn-steps {
+  border-top: 1px solid var(--color-edge);
+}
+.cn-step {
+  display: grid;
+  gap: 10px 24px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--color-edge);
+}
+@media (min-width: 820px) {
+  .cn-step {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 8px 32px;
+  }
+  .cn-step-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+}
+.cn-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.cn-step-n {
+  flex: none;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--color-amber);
+}
+.cn-step-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 1.08rem;
+  line-height: 1.28;
+  color: var(--color-ink);
+}
+.cn-step-body {
+  min-width: 0;
+}
+.cn-lede {
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--color-ink-soft);
+}
+.cn-caption {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--color-ink-faint);
+}
+.cn-body {
+  max-width: 74ch;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--color-ink-soft);
+}
+.cn-note {
+  max-width: 74ch;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--color-edge);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--color-ink-faint);
+}
+@media (min-width: 820px) {
+  .cn-note {
+    padding-left: 232px;
+  }
+}
+
+/* Copy buttons (tools + prompts) */
+.cn-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--color-edge);
+  border-radius: 7px;
+  background: var(--color-panel);
+  color: var(--color-ink-soft);
+  font-size: 11.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .cn-copy-btn:hover {
+    border-color: var(--color-edge-strong);
+    background: var(--color-panel-2);
+    color: var(--color-ink);
+  }
+}
+@media (pointer: coarse) {
+  .cn-copy-btn,
+  .cn-code-copy {
+    min-height: 40px;
+  }
+}
+
+/* Tool list — every row copies its tool name */
+.cn-tools-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.cn-tools-bar > span {
+  font-size: 12px;
+  color: var(--color-ink-faint);
+}
+.cn-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  border: 1px solid var(--color-edge);
+  border-radius: 12px;
+  background: var(--color-edge);
+}
+@media (min-width: 620px) {
+  .cn-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.cn-tools li {
+  display: flex;
+  min-width: 0;
+  background: var(--color-panel);
+}
+.cn-tool {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 13px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .cn-tool:hover {
+    background: var(--color-panel-2);
+  }
+  .cn-tool:hover .cn-tool-ic {
+    opacity: 1;
+    color: var(--color-ink);
+  }
+}
+.cn-tool-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cn-tool-text code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-teal);
+  overflow-wrap: anywhere;
+}
+.cn-tool-text > span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-ink-soft);
+}
+.cn-tool-ic {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-ink-faint);
+  opacity: 0.55;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+/* Prompt cards */
+.cn-prompts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cn-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--color-edge);
+  border-radius: 12px;
+  background: var(--color-panel);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+@media (hover: hover) {
+  .cn-prompt:hover {
+    border-color: var(--color-edge-strong);
+    box-shadow: 0 10px 24px -20px rgba(22, 24, 29, 0.24);
+  }
+}
+.cn-prompt-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cn-prompt-n {
+  display: block;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  color: var(--color-amber);
+}
+.cn-prompt-title {
+  margin-top: 3px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-ink);
+}
+.cn-prompt-text {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-edge);
+  border-radius: 8px;
+  background: var(--color-panel-2);
+  color: var(--color-ink-soft);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+/* Fixed-dark code sheet (CodeBlock tone="ink") */
+.cn-code {
+  border-color: #262a31;
+  background: #12141a;
+  color: #d9d4c8;
+}
+.cn-code-head {
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+}
+.cn-code-title {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9a968d;
+}
+.cn-code-copy {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #c9c4b8;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .cn-code-copy:hover {
+    border-color: rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.06);
+    color: #ffffff;
+  }
+}
+.cn-code pre.cn-code-pre {
+  color: #d9d4c8;
+}
+
+/* Fixed-dark cost strip */
+.cn-costs {
+  padding: 18px 20px;
+  border: 1px solid #262a31;
+  border-radius: 12px;
+  background: #12141a;
+  color: #cfcabd;
+}
+.cn-costs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.cn-costs-label {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9a968d;
+}
+.cn-costs-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cn-costs-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid rgba(240, 236, 227, 0.16);
+  border-radius: 5px;
+  background: rgba(240, 236, 227, 0.05);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  color: #b8b3a6;
+  white-space: nowrap;
+}
+.cn-costs-text {
+  max-width: 78ch;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #cfcabd;
+}
+.cn-costs a {
+  color: #f0ece3;
+  text-decoration: underline;
+  text-decoration-color: rgba(240, 236, 227, 0.35);
+  text-underline-offset: 3px;
+}
+.cn-costs a:hover {
+  color: #ffffff;
+  text-decoration-color: #ffffff;
+}
+
+@media (max-width: 640px) {
+  .cn-tab {
+    padding: 0 12px;
+    min-height: 48px;
+  }
+  .cn-prompt-head {
+    flex-wrap: nowrap;
+  }
+  .cn-costs {
+    padding: 16px;
+  }
+}
