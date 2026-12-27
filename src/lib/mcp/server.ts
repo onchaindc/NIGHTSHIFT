@@ -107,7 +107,7 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   macro: "macroeconomic indicators, annual World Bank series (MACRO_ECONOMIC_INDICATOR_GENERAL)",
   marketdata: "market cap, volume, 52w range beyond a single price (FINANCIAL_DATA_GENERAL)",
   tgn: "Telegraph network knowledge: live node catalogs + curated facts (TELEGRAPH_KNOWLEDGE_GENERAL)",
-  gridpower: "wholesale electricity day-ahead prices, European bidding zones (GRID_POWER_PRICE_GENERAL)",
+  gridpower: "wholesale electricity day-ahead prices — FI/EE/LV/LT/DE/AT (GRID_POWER_PRICE_GENERAL)",
   storm: "US severe-weather alerts (STORM_ALERT_GENERAL)",
 };
 

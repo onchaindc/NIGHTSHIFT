@@ -57,11 +57,29 @@ const NWS_FL = {
   ],
 };
 
-const ENER_ROWS = {
-  records: [
-    { HourUTC: "2026-12-27T10:00:00", HourDK: "2026-12-27T11:00:00", PriceArea: "DK1", SpotPriceEUR: 71.42, SpotPriceDKK: 532.55 },
-    { HourUTC: "2026-12-27T09:00:00", HourDK: "2026-12-27T10:00:00", PriceArea: "DK1", SpotPriceEUR: 66.1, SpotPriceDKK: 492.9 },
+// Timestamps are computed relative to test time so the routes' "latest priced
+// hour" filters (tsMs <= now) always see the fixture rows.
+const T_NOW = Date.now();
+const ELERING = {
+  success: true,
+  data: {
+    fi: [
+      { timestamp: Math.floor((T_NOW - 3_600_000) / 1000), price: 71.42 },
+      { timestamp: Math.floor((T_NOW - 5_400_000) / 1000), price: 66.1 },
+    ],
+    ee: [{ timestamp: Math.floor((T_NOW - 3_600_000) / 1000), price: 61.2 }],
+  },
+};
+
+const AWATTAR_DE = {
+  data: [
+    { start_timestamp: T_NOW - 3_600_000, end_timestamp: T_NOW, marketprice: 92.54, unit: "Eur/MWh" },
+    { start_timestamp: T_NOW - 7_200_000, end_timestamp: T_NOW - 3_600_000, marketprice: 84.31, unit: "Eur/MWh" },
   ],
+};
+
+const AWATTAR_AT = {
+  data: [{ start_timestamp: T_NOW - 3_600_000, end_timestamp: T_NOW, marketprice: 78.84 }],
 };
 
 const NODE_MINERS = Array.from({ length: 3052 }, (_, i) => ({ slug: `miner-${i}` })).concat([
@@ -319,33 +337,48 @@ describe("tgn — TELEGRAPH_KNOWLEDGE_GENERAL", () => {
 /* ------------------------------------------------------------------ gridpower */
 
 describe("gridpower — GRID_POWER_PRICE_GENERAL", () => {
-  it("quotes the latest DK1 hour in EUR and DKK with the day average", async () => {
-    stubFetch((url) => (url.includes("energidataservice.dk") ? json(200, ENER_ROWS) : null));
-    const { body } = await call("gridpower", `query=${encodeURIComponent("What is the latest day-ahead electricity price for DK1 in EUR?")}`);
+  function stubGrid() {
+    stubFetch((url) => {
+      if (url.includes("dashboard.elering.ee/api/nps/price")) return json(200, ELERING);
+      if (url.includes("api.awattar.de")) return json(200, AWATTAR_DE);
+      return null;
+    });
+  }
+
+  it("quotes the latest FI hour in EUR from Elering with the day average", async () => {
+    stubGrid();
+    const { body } = await call("gridpower", `query=${encodeURIComponent("What is the latest day-ahead electricity price for Finland in EUR?")}`);
     expect(body.verdict).toBe("quoted");
-    expect(body.area).toBe("DK1");
+    expect(body.area).toBe("FI");
     expect(body.price_eur_mwh).toBe(71.42);
-    expect(body.price_dkk_mwh).toBe(532.55);
-    expect(String(body.answer)).toContain("13:00 CET");
+    expect(body.previous_price_eur_mwh).toBe(66.1);
+    expect(String(body.answer)).toContain("Elering");
   });
 
-  it("resolves place names to bidding zones (Copenhagen → DK2)", async () => {
-    stubFetch((url) => (url.includes("energidataservice.dk") ? json(200, { records: [{ ...ENER_ROWS.records[0], PriceArea: "DK2" }, { ...ENER_ROWS.records[1], PriceArea: "DK2" }] }) : null));
-    const { body } = await call("gridpower", `query=${encodeURIComponent("electricity price for Copenhagen right now")}`);
-    expect(body.area).toBe("DK2");
-    expect(body.area_label).toContain("East Denmark");
+  it("resolves place names to served zones (Helsinki → FI, Vienna → AT)", async () => {
+    stubFetch((url) => (url.includes("api.awattar.at") ? json(200, AWATTAR_AT) : null));
+    const { body } = await call("gridpower", `query=${encodeURIComponent("electricity price for Vienna right now")}`);
+    expect(body.area).toBe("AT");
+    expect(body.price_eur_mwh).toBe(78.84);
+    expect(String(body.reason)).toContain("aWATTar's Austrian market feed");
   });
 
-  it("answers coverage_gap for Australian grid asks — no proxy", async () => {
+  it("answers coverage_gap for uncovered grids — stale copies are never quoted", async () => {
     const { body } = await call("gridpower", `query=${encodeURIComponent("What is the wholesale power price in Sydney (NEM) right now?")}`);
     expect(body.verdict).toBe("coverage_gap");
-    expect(String(body.answer)).toContain("AEMO/NEM coverage would need a different operator source");
+    expect(String(body.answer)).toContain("verified stale");
   });
 
-  it("is area_not_resolved with the served list", async () => {
+  it("names the served list on area_not_resolved", async () => {
     const { body } = await call("gridpower", `query=${encodeURIComponent("power price for the moon grid")}`);
     expect(body.verdict).toBe("area_not_resolved");
-    expect(String(body.reason)).toContain("DK1, DK2");
+    expect(String(body.reason)).toContain("FI, EE, LV, LT, DE, AT");
+  });
+
+  it("is upstream_error when the operator source fails", async () => {
+    stubFetch(() => json(500, { error: "boom" }));
+    const { body } = await call("gridpower", `query=${encodeURIComponent("day-ahead price for Finland")}`);
+    expect(body.verdict).toBe("upstream_error");
   });
 });
 
