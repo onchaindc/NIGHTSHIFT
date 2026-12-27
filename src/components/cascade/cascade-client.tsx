@@ -93,9 +93,45 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [liveLoading, setLiveLoading] = useState(false);
   const [changedSince, setChangedSince] = useState<{ count: number; latest: string } | null>(null);
 
+  interface DiscoveryFindingView {
+    id: string;
+    kind: string;
+    headline: string;
+    url: string;
+    source: string;
+    publishedAt: string | null;
+    firstSeenAt: string;
+    question: string;
+  }
+  interface DiscoveryPassView {
+    ranAt: string;
+    persistence: string;
+    note: string;
+    asks: { id: string; intent: string; outcome: string; detail: string }[];
+    newFindings: DiscoveryFindingView[];
+    knownFindings: DiscoveryFindingView[];
+  }
+  const [disc, setDisc] = useState<DiscoveryPassView | null>(null);
+  const [discBusy, setDiscBusy] = useState(false);
+  const [discError, setDiscError] = useState<string | null>(null);
+
   const incident = useMemo(() => seed.incidents.find((i) => i.id === incidentId) ?? seed.incidents[0], [seed.incidents, incidentId]);
   const steps = useMemo(() => (incident ? replaySteps(incident) : []), [incident]);
   const replayStepIso = steps.length ? steps[Math.min(stepIndex, steps.length - 1)].iso : null;
+
+  /** The dynamic half: fire the discovery plan's receipted asks at this
+   *  incident's open questions and render the append-only ledger. Findings
+   *  are dated reports with receipts — never treated as verified claims. */
+  const runDiscovery = useCallback(() => {
+    if (discBusy || !incident) return;
+    setDiscBusy(true);
+    setDiscError(null);
+    fetch(`/api/cascade/discover?incidentId=${incident.id}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((body: DiscoveryPassView) => setDisc(body))
+      .catch(() => setDiscError("Discovery pass failed — receipted reads only; nothing is invented in its place."))
+      .finally(() => setDiscBusy(false));
+  }, [discBusy, incident]);
 
   const graph = useMemo(() => {
     if (!incident) return { nodes: [], edges: [] };
@@ -242,7 +278,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             </p>
             <div className="cg-title">Telegraph Cascade</div>
             <p className="cg-note text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
-              Sourced evidence demo — seeded incident history. Every confirmed fact carries its source; probabilities and simulations are labelled modelled estimates.
+              Sourced evidence demo + discovery pass — seeded incident history, receipted keyless reads, and an append-only findings ledger. Every confirmed fact carries its source; discovered items are dated reports with receipts, not verified claims.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -261,6 +297,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 setSelectedNodeId(null);
                 setStepIndex(Number.MAX_SAFE_INTEGER);
                 setSim(null);
+                setDisc(null);
                 setFocusNonce((n) => n + 1);
               }}
               aria-label="Incident"
@@ -487,6 +524,47 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     <p className="mt-1 text-[10px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>{r.provider} · {r.retrievedAt} · why: {r.reason}</p>
                   </div>
                 ))}
+                <div className="cg-note mt-1">
+                  <div className="cg-label">
+                    Discovery ledger (receipted asks on this incident&apos;s open questions)
+                  </div>
+                  {mode === "live" && (
+                    <button type="button" className="cg-btn mt-2" onClick={runDiscovery} disabled={discBusy}>
+                      {discBusy ? "firing receipted asks…" : "Run discovery pass"}
+                    </button>
+                  )}
+                  {discError && <p className="mt-2 text-[11px]" style={{ color: "var(--cg-risk)" }}>{discError}</p>}
+                  {!disc && !discBusy && !discError && mode === "live" && (
+                    <p className="mt-2 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
+                      The seeded graph does not grow by itself: a pass fires the fleet&apos;s news and chronology specialists at the open questions above and appends dated findings here. Nothing is auto-upgraded to confirmed.
+                    </p>
+                  )}
+                  {disc && (
+                    <>
+                      <p className="mt-2 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>{disc.note}</p>
+                      <p className="mt-1 text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>
+                        pass {disc.ranAt.slice(0, 19).replace("T", " ")} · store: {disc.persistence} · {disc.newFindings.length} new · {disc.knownFindings.length} previously recorded
+                      </p>
+                      {disc.asks.map((a) => (
+                        <p key={a.id} className="mt-1 text-[10.5px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
+                          ask {a.intent}: <span style={{ color: a.outcome === "receipted" ? "var(--cg-teal)" : "var(--cg-ink-faint)" }}>{a.outcome}</span> — {a.detail}
+                        </p>
+                      ))}
+                      {[...disc.newFindings, ...disc.knownFindings].slice(0, 12).map((f) => (
+                        <div key={f.id} className="mt-2 text-[11.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {disc.newFindings.some((n) => n.id === f.id) ? <Chip tone="amber">new this pass</Chip> : <Chip>ledger</Chip>}
+                            <Chip>{f.kind}</Chip>
+                          </div>
+                          <a className="mt-1 block underline decoration-dotted" href={f.url} target="_blank" rel="noreferrer">{f.headline}</a>
+                          <p className="mt-0.5 text-[10px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
+                            {f.source}{f.publishedAt ? ` · ${f.publishedAt.slice(0, 10)}` : ""} · advances: {f.question.length > 110 ? `${f.question.slice(0, 110)}…` : f.question}
+                          </p>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
                 <div className="cg-note mt-1">
                   <div className="cg-label">
                     Evaluation & historical accuracy (req 4.9)
