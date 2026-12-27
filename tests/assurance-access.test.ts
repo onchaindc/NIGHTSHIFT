@@ -139,29 +139,42 @@ describe("assurance live file ownership", () => {
     const created = await createRoute(req("/api/assurance", { method: "POST", body: createBody("mutate"), cookie: userCookie(WALLET_A) }));
     const { investigation } = (await created.json()) as { investigation: { id: string } };
 
-    const anon = await inspectRoute(req(`/api/assurance/${investigation.id}/inspect`, { method: "POST" }), {
-      params: Promise.resolve({ id: investigation.id }),
-    });
-    expect(anon.status).toBe(401);
+    // Hermetic: the owner-pass path performs real Solana RPC reads (12s
+    // internal timeout against the public endpoint). In CI the public RPC's
+    // latency blew the 5s vitest budget three runs running (2026-12-27) even
+    // though the route would eventually answer 502. Stub fetch so the RPC
+    // layer fails fast — the route's 502 path is exactly what the owner
+    // assertion accepts. The gate checks (401/403) run before any RPC, so
+    // the stub cannot mask them.
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("rpc unavailable in test", { status: 500 })) as typeof fetch;
+    try {
+      const anon = await inspectRoute(req(`/api/assurance/${investigation.id}/inspect`, { method: "POST" }), {
+        params: Promise.resolve({ id: investigation.id }),
+      });
+      expect(anon.status).toBe(401);
 
-    const other = await inspectRoute(req(`/api/assurance/${investigation.id}/inspect`, { method: "POST", cookie: userCookie(WALLET_B) }), {
-      params: Promise.resolve({ id: investigation.id }),
-    });
-    expect(other.status).toBe(403);
+      const other = await inspectRoute(req(`/api/assurance/${investigation.id}/inspect`, { method: "POST", cookie: userCookie(WALLET_B) }), {
+        params: Promise.resolve({ id: investigation.id }),
+      });
+      expect(other.status).toBe(403);
 
-    // The owner passes the gate; the route itself then does real Solana reads,
-    // which the fixture wallets cannot satisfy — the point here is the gate,
-    // so accept either a successful inspection or an RPC-level failure.
-    const owner = await inspectRoute(req(`/api/assurance/${investigation.id}/inspect`, { method: "POST", cookie: userCookie(WALLET_A) }), {
-      params: Promise.resolve({ id: investigation.id }),
-    });
-    expect([200, 502]).toContain(owner.status);
+      // The owner passes the gate; with the RPC stubbed the inspection fails
+      // at the transport level, which the route maps to 502 — the point here
+      // is the gate, not the inspection result.
+      const owner = await inspectRoute(req(`/api/assurance/${investigation.id}/inspect`, { method: "POST", cookie: userCookie(WALLET_A) }), {
+        params: Promise.resolve({ id: investigation.id }),
+      });
+      expect([200, 502]).toContain(owner.status);
 
-    const otherIntel = await intelligenceRoute(
-      req(`/api/assurance/${investigation.id}/intelligence`, { method: "POST", cookie: userCookie(WALLET_B), body: { action: "run", mode: "free" } }),
-      { params: Promise.resolve({ id: investigation.id }) },
-    );
-    expect(otherIntel.status).toBe(403);
+      const otherIntel = await intelligenceRoute(
+        req(`/api/assurance/${investigation.id}/intelligence`, { method: "POST", cookie: userCookie(WALLET_B), body: { action: "run", mode: "free" } }),
+        { params: Promise.resolve({ id: investigation.id }) },
+      );
+      expect(otherIntel.status).toBe(403);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   it("stamps the file's owner onto its engine runs", async () => {
