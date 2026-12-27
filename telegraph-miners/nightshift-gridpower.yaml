@@ -1,0 +1,146 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-gridpower
+protocol: "generic"
+name: Nightshift Grid Power Price (Energinet Data Service, keyless)
+description: >-
+    Wholesale day-ahead electricity prices for one European bidding zone, answered from a receipted
+    keyless read of Energinet's own Data Service (the Elspotprices dataset): EUR/MWh and DKK/MWh per
+    hour, with the previous hour and the day average. Served zones are the Danish and bordering
+    European bidding zones the dataset publishes (DK1, DK2, SE3, SE4, FI, DE, NL, BE, FR, AT, NO2).
+    The day-ahead lag is disclosed in every answer — next-day prices publish around 13:00 CET.
+    Australian grids (AEMO/NEM) are NOT covered and an AU ask is answered coverage_gap, never with a
+    proxy; an unresolved zone is area_not_resolved with the served list; a failed read is
+    upstream_error with every scored field null. Sources: Energinet Data Service (keyless). Every
+    answer carries verified, label, confidence, reason and the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/gridpower"
+    external_path: "/api/miner/gridpower"
+    method: "GET"
+    description: "Latest day-ahead wholesale electricity price for one European bidding zone."
+    intents:
+      - "GRID_POWER_PRICE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question in plain language; the bidding zone is also read from here"
+        optional:
+          - name: "area"
+            type: "string"
+            intents: ['*']
+            description: "Bidding zone code (DK1, DK2, SE3, SE4, FI, DE, NL, BE, FR, AT, NO2); overrides the question"
+
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The question in plain language"
+    area:
+      type: string
+      description: "Bidding zone code"
+
+output_schema:
+  type: "object"
+  required:
+    - "verified"
+    - "price_eur_mwh"
+
+  properties:
+    verified:
+      type: "boolean"
+    price_eur_mwh:
+      type:
+        - "number"
+        - "null"
+    price_dkk_mwh:
+      type:
+        - "number"
+        - "null"
+    hour_utc:
+      type:
+        - "string"
+        - "null"
+    hour_dk:
+      type:
+        - "string"
+        - "null"
+    previous_hour_eur:
+      type:
+        - "number"
+        - "null"
+    day_average_eur:
+      type:
+        - "number"
+        - "null"
+    area:
+      type:
+        - "string"
+        - "null"
+    area_label:
+      type:
+        - "string"
+        - "null"
+    currency_note:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "quoted"
+        - "area_not_resolved"
+        - "coverage_gap"
+        - "upstream_error"
+    label:
+      type: "string"
+    confidence:
+      type:
+        - "number"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    answer:
+      type:
+        - "string"
+        - "null"
+
+intent_mapping:
+  GRID_POWER_PRICE_GENERAL:
+    endpoint: "/api/miner/gridpower"
+    input:
+      query: { from: query }
+      area: { from: area }
+    output:
+      price_eur_mwh: { path: price_eur_mwh }
+      hour_dk: { path: hour_dk }
+      day_average_eur: { path: day_average_eur }
+      area: { path: area }
+semantics:
+  supported_intents:
+      - "GRID_POWER_PRICE_GENERAL"
