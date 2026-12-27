@@ -82,17 +82,21 @@ function answer(partial: Partial<SanctionsAnswer> & Pick<SanctionsAnswer, "verdi
   return out;
 }
 
-interface SdnEntry {
-  name: string;
+interface SdnName {
+  raw: string;
+  kind: "primary" | "alias";
   program: string;
+  /** Every screening variant: the name as listed, the comma-reordered
+   *  "First Middle LAST" form OFAC implies, and any parenthetical spans. */
+  variants: Array<{ tokens: string[]; joined: string }>;
 }
 
 interface SdnSnapshot {
   /** Lower-cased hex addresses extracted from SDN entries (remarks carry the
    *  digital-currency identifiers for sanctioned persons and entities). */
   addresses: Set<string>;
-  /** Primary entry names plus known aliases, ready for normalized screening. */
-  names: SdnEntry[];
+  /** Primary entries plus known aliases, pre-tokenized for screening. */
+  names: SdnName[];
   entryCount: number;
   checkedAt: number;
 }
@@ -121,13 +125,40 @@ function splitCsvLine(line: string): string[] {
   return out;
 }
 
-function normalizeName(value: string): string {
-  return value
+/** Articles carry no screening weight; keep them out of token sets so
+ *  "THE Wagner Group" and "Wagner Group" land on the same tokens. */
+const ARTICLES = new Set(["THE", "A", "AN"]);
+
+function tokensOf(value: string): string[] {
+  const norm = value
+    .replace(/\([^)]*\)/g, " ")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, " ")
     .trim();
+  return norm ? norm.split(" ").filter((t) => t && !ARTICLES.has(t)) : [];
+}
+
+/** Screening variants for one listed name:
+ *  - as written ("PUTIN, Vladimir Vladimirovich" → PUTIN VLADIMIR VLADIMIROVICH)
+ *  - comma-reordered ("VLADIMIR VLADIMIROVICH PUTIN") — OFAC lists individuals
+ *    LAST, First; queries arrive First LAST
+ *  - parenthetical spans kept as their own variants (some entries carry a
+ *    compound or transliteration form in parentheses) */
+function variantsFor(raw: string): SdnName["variants"] {
+  const out: SdnName["variants"] = [];
+  const push = (value: string) => {
+    const tokens = tokensOf(value);
+    if (tokens.length && !out.some((v) => v.joined === tokens.join(" "))) {
+      out.push({ tokens, joined: tokens.join(" ") });
+    }
+  };
+  push(raw);
+  const comma = raw.indexOf(",");
+  if (comma > 0 && comma < raw.length - 1) push(`${raw.slice(comma + 1)} ${raw.slice(0, comma)}`);
+  for (const m of raw.matchAll(/\(([^)]{3,})\)/g)) push(m[1]);
+  return out;
 }
 
 function levenshtein(a: string, b: string): number {
@@ -147,14 +178,52 @@ function levenshtein(a: string, b: string): number {
   return prev[b.length];
 }
 
-const NAME_MATCH_THRESHOLD = 0.92;
+/** Tokens shorter than this must match exactly; longer ones tolerate typos. */
+const TOKEN_FUZZY_MIN_LEN = 4;
+const TOKEN_FUZZY_THRESHOLD = 0.8;
+/** Mean of query→entry and entry→query token coverage needed for a hit. */
+const COVER_THRESHOLD = 0.75;
+/** A query fully covered by a longer listed name (or the reverse) — the
+ *  standard "all name parts appear" screening rule. Scores stay below 1 so
+ *  these stay possible_match (review items), never silent exact hits. */
+const SUBSET_SCORE_QUERY = 0.9;
+const SUBSET_SCORE_SINGLE = 0.8;
+
+function tokenMatches(qt: string, et: string): boolean {
+  if (qt === et) return true;
+  if (qt.length < TOKEN_FUZZY_MIN_LEN || et.length < TOKEN_FUZZY_MIN_LEN) return false;
+  if (Math.abs(qt.length - et.length) > 3) return false;
+  return 1 - levenshtein(qt, et) / Math.max(qt.length, et.length) >= TOKEN_FUZZY_THRESHOLD;
+}
+
+/** Best similarity between the query tokens and one entry variant, or null. */
+function scoreVariant(qTokens: string[], qJoined: string, v: { tokens: string[]; joined: string }): number | null {
+  if (qJoined === v.joined) return 1;
+  const qSet = new Set(qTokens);
+  const vSet = new Set(v.tokens);
+  const qCovered = qTokens.every((t) => vSet.has(t) || v.tokens.some((e) => tokenMatches(t, e)));
+  if (qCovered) return qTokens.length >= 2 ? SUBSET_SCORE_QUERY : SUBSET_SCORE_SINGLE;
+  const vCovered = v.tokens.every((t) => qSet.has(t) || qTokens.some((q) => tokenMatches(q, t)));
+  if (vCovered) return v.tokens.length >= 2 ? SUBSET_SCORE_QUERY : SUBSET_SCORE_SINGLE;
+  let qHit = 0;
+  for (const t of qTokens) {
+    if (vSet.has(t) || v.tokens.some((e) => tokenMatches(t, e))) qHit += t.length;
+  }
+  let vHit = 0;
+  for (const t of v.tokens) {
+    if (qSet.has(t) || qTokens.some((q) => tokenMatches(q, t))) vHit += t.length;
+  }
+  const cov = (qHit / Math.max(qJoined.length, 1) + vHit / Math.max(v.joined.length, 1)) / 2;
+  if (cov >= COVER_THRESHOLD) return Math.round(cov * 1000) / 1000;
+  return null;
+}
 
 async function sdnSnapshotRead(): Promise<SdnSnapshot> {
   if (sdnSnapshot && Date.now() - sdnSnapshot.checkedAt < SNAPSHOT_TTL_MS) return sdnSnapshot;
   const text = await getText("https://www.treasury.gov/ofac/downloads/sdn.csv", 25_000);
   const lines = text.split("\n");
   const addresses = new Set<string>();
-  const names: SdnEntry[] = [];
+  const names: SdnName[] = [];
   for (const line of lines) {
     if (!line.trim()) continue;
     for (const m of line.matchAll(ADDR_IN_TEXT_RE)) {
@@ -164,8 +233,8 @@ async function sdnSnapshotRead(): Promise<SdnSnapshot> {
     // SDN.CSV layout: ent_id, SDN_name, SDN_type, SDN_program, …, remarks.
     // The entry name is the SECOND column; column 1 is the record id.
     const entryName = (fields[1] ?? "").trim();
-    if (entryName && entryName !== "-0-") {
-      names.push({ name: entryName, program: (fields[3] ?? "").trim() || "OFAC SDN" });
+    if (entryName && entryName !== "-0-" && entryName.toLowerCase() !== "sdn_name") {
+      names.push({ raw: entryName, kind: "primary", program: (fields[3] ?? "").trim() || "OFAC SDN", variants: variantsFor(entryName) });
     }
   }
   // Aliases are additive: a failed ALT.CSV read still leaves the primary
@@ -175,9 +244,11 @@ async function sdnSnapshotRead(): Promise<SdnSnapshot> {
     for (const line of alt.split("\n")) {
       if (!line.trim()) continue;
       const fields = splitCsvLine(line);
-      const alias = (fields[1] ?? "").trim();
-      if (alias && alias.toLowerCase() !== "alternate name") {
-        names.push({ name: alias, program: (fields[3] ?? "").trim() || "OFAC alias" });
+      // ALT.CSV layout: ent_id, alt_id, alt_type, alt_name, … — the alias
+      // itself is the FOURTH column (fields[1] is just the alias id).
+      const alias = (fields[3] ?? "").trim();
+      if (alias && alias !== "-0-" && alias.toLowerCase() !== "alt_name") {
+        names.push({ raw: alias, kind: "alias", program: (fields[4] ?? "").trim() || "OFAC alias", variants: variantsFor(alias) });
       }
     }
   } catch {
@@ -187,28 +258,28 @@ async function sdnSnapshotRead(): Promise<SdnSnapshot> {
   return sdnSnapshot;
 }
 
-/** Best OFAC list matches for a normalized name: exact hit first, then bounded
- *  fuzzy candidates at or above NAME_MATCH_THRESHOLD. */
+/** Best OFAC list matches for a name: exact normalized hit first, then
+ *  subset/fuzzy candidates via token coverage. */
 function screenName(query: string, snap: SdnSnapshot): { matches: SdnMatch[]; bestScore: number } {
-  const wanted = normalizeName(query);
-  if (!wanted) return { matches: [], bestScore: 0 };
+  const qTokens = tokensOf(query);
+  const qJoined = qTokens.join(" ");
+  if (!qJoined) return { matches: [], bestScore: 0 };
   const matches: SdnMatch[] = [];
   let bestScore = 0;
   for (const entry of snap.names) {
-    const candidate = normalizeName(entry.name);
-    if (!candidate) continue;
-    if (Math.abs(candidate.length - wanted.length) > 8) continue;
-    if (candidate === wanted) {
-      matches.push({ name: entry.name, kind: "primary", program: entry.program, similarity: 1 });
-      bestScore = Math.max(bestScore, 1);
-      continue;
+    let best: { similarity: number; joined: string } | null = null;
+    for (const v of entry.variants) {
+      const s = scoreVariant(qTokens, qJoined, v);
+      if (s !== null && (best === null || s > best.similarity)) best = { similarity: s, joined: v.joined };
     }
-    const dist = levenshtein(wanted, candidate);
-    const ratio = 1 - dist / Math.max(wanted.length, candidate.length);
-    if (ratio >= NAME_MATCH_THRESHOLD) {
-      matches.push({ name: entry.name, kind: "alias", program: entry.program, similarity: Math.round(ratio * 1000) / 1000 });
-      bestScore = Math.max(bestScore, ratio);
-    }
+    if (best === null) continue;
+    matches.push({
+      name: entry.raw,
+      kind: entry.kind,
+      program: entry.program,
+      similarity: best.similarity,
+    });
+    bestScore = Math.max(bestScore, best.similarity);
     if (matches.length >= 10) break;
   }
   matches.sort((a, b) => b.similarity - a.similarity);
@@ -220,20 +291,31 @@ const REVIEW_NOTE =
 
 /**
  * Extracts the name to screen from a prose question — a quoted span first,
- * then "name X against/on", then "screen/check X against". When none
- * matches, the question is NOT screened as if it were a name: null comes
- * back and the route refuses instead of screening its own sentence.
+ * then "is X sanctioned/listed/on the list", then "name X against/on", then
+ * "screen/check X against". When none matches AND the query is short enough
+ * to plausibly be a name, the query itself is screened (bare-name probes like
+ * ?query=Vladimir%20Putin are the expected caller form); long or interrogative
+ * prose without a recognized cue is NOT screened as if it were a name: null
+ * comes back and the route refuses instead of screening its own sentence.
  */
 function nameFromQuestion(q: string | null): string | null {
   const text = (q ?? "").trim();
   if (!text) return null;
   const quoted = text.match(/["'\u201c\u201d\u2018\u2019]([^"'\u201c\u201d\u2018\u2019]{2,120})["'\u201c\u201d\u2018\u2019]/);
   if (quoted?.[1]?.trim()) return quoted[1].trim();
+  const isListed = text.match(/\bis\s+(?:the\s+)?([^?!.,;]{2,120}?)\s+(?:still\s+)?(?:sanctioned|listed|designated|on\s+(?:the\s+)?(?:ofac\s+|sanctions?\s+)?list)/i);
+  if (isListed?.[1]?.trim()) return isListed[1].trim().replace(/[\s,.]+$/, "");
   const afterName = text.match(/\bname\s+(?:is\s+)?([^?!.,;]{2,120}?)(?:\s+(?:against|on|for|in)\b|[?!.]|$)/i);
   if (afterName?.[1]?.trim()) return afterName[1].trim().replace(/[\s,.]+$/, "");
   const afterVerb = text.match(/\b(?:screen|check|vet)\s+(?:the\s+)?(?:name\s+)?([^?!.,;]{2,120}?)(?:\s+(?:against|on|for)\b|[?!.]|$)/i);
   if (afterVerb?.[1]?.trim()) return afterVerb[1].trim().replace(/[\s,.]+$/, "");
-  return null;
+  // Bare-name fallback: a short query with no interrogative or screening verbs
+  // is treated as the name itself ("Vladimir Putin", "Wagner Group").
+  const looksLikeBareName =
+    text.length <= 60 &&
+    text.split(/\s+/).length <= 4 &&
+    !/\b(?:is|are|was|were|do|does|did|can|could|should|would|will|what|who|where|when|why|how|screen|check|vet|list|sanctioned|designated|match|of)\b/i.test(text);
+  return looksLikeBareName ? text : null;
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
