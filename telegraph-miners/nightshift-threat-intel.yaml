@@ -50,16 +50,16 @@ endpoints:
             description: "The URL or bare domain"
 input_schema:
   type: object
-  required:
-  - indicator
-  - url
   properties:
     indicator:
       type: string
-      description: IP address or domain name
+      description: IP address or domain name (required for THREAT_INTELLIGENCE_INDICATOR via endpoint params)
     url:
       type: string
-      description: The URL or bare domain
+      description: The URL or bare domain (required for URL_SAFE_GENERAL via endpoint params)
+    query:
+      type: string
+      description: Full question text; the endpoint recovers indicator or url from it when needed
 output_schema:
   type: "object"
   required:
