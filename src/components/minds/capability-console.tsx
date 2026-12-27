@@ -238,7 +238,7 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
     (id: string) => {
       stopPolling();
       void load(id);
-      pollRef.current = setInterval(() => void load(id), 3000);
+      pollRef.current = setInterval(() => void load(id), 5000);
     },
     [load, stopPolling],
   );

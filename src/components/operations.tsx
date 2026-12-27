@@ -369,7 +369,9 @@ function OperationMonitor({
       }
     };
     void poll();
-    const id = setInterval(poll, 2000);
+    // 5s while a run is active: still reads as live, but a 2s cadence over
+    // runs that last minutes was ~150 function invocations per task.
+    const id = setInterval(poll, 5000);
     return () => {
       cancelled = true;
       clearInterval(id);
@@ -528,7 +530,7 @@ export default function Operations() {
 
   useEffect(() => {
     void refresh();
-    const id = setInterval(refresh, 2500);
+    const id = setInterval(refresh, 10000);
     return () => clearInterval(id);
   }, [refresh]);
 
