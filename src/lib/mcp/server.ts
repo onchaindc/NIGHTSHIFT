@@ -101,6 +101,14 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   onchain: "on-chain state: wallet balance/count at a block, token total supply, transaction lookup, ENS or address balance (ONCHAIN_METRIC_VERIFY_GENERAL, TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL, ONCHAIN_TX_LOOKUP_GENERAL, WALLET_BALANCE_CHECK)",
   newsmonitor: "AU news monitoring: receipted keyless reads of public reporting for a topic (NEWS_MONITORING_GENERAL)",
   wikiwatch: "Wikipedia revisions: dated, linked receipts of a page's recent edits (WIKI_REVISIONS_GENERAL)",
+  asx: "ASX equity quote in AUD (STOCK_PRICE_ASX_EQUITY)",
+  sentiment: "deterministic lexicon sentiment scoring (SENTIMENT_ANALYSIS_GENERAL)",
+  yield: "DeFi APY/yield rates (CRYPTO_YIELD_RATE_GENERAL)",
+  macro: "macroeconomic indicators, annual World Bank series (MACRO_ECONOMIC_INDICATOR_GENERAL)",
+  marketdata: "market cap, volume, 52w range beyond a single price (FINANCIAL_DATA_GENERAL)",
+  tgn: "Telegraph network knowledge: live node catalogs + curated facts (TELEGRAPH_KNOWLEDGE_GENERAL)",
+  gridpower: "wholesale electricity day-ahead prices, European bidding zones (GRID_POWER_PRICE_GENERAL)",
+  storm: "US severe-weather alerts (STORM_ALERT_GENERAL)",
 };
 
 const SPECIALIST_SLUG_LIST = Object.keys(SPECIALIST_SLUGS).join(", ");

@@ -1,0 +1,158 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-marketdata
+protocol: "generic"
+name: Nightshift Financial Data (stockanalysis.com, keyless)
+description: >-
+    Financial statistics beyond a single quoted price — market cap, volume, previous close and the
+    52-week range for one equity, answered from a receipted keyless read of stockanalysis.com's
+    quote API. ASX codes read under the asx- slug (AUD); US equities try the nasdaq- and nyse- slugs
+    (USD); the currency is stated per exchange rather than guessed from the number. No ticker in the
+    question is symbol_not_identified; a ticker that fails every covered exchange slug is
+    not_listed; a failed read is upstream_error with every scored field null. Sources:
+    stockanalysis.com quote API (keyless). Every answer carries verified, label, confidence, reason
+    and the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/marketdata"
+    external_path: "/api/miner/marketdata"
+    method: "GET"
+    description: "Market cap, volume and 52-week range for one equity (ASX/Nasdaq/NYSE)."
+    intents:
+      - "FINANCIAL_DATA_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question in plain language; the ticker is also read from here"
+        optional:
+          - name: "symbol"
+            type: "string"
+            intents: ['*']
+            description: "Ticker symbol; overrides the question"
+
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The question in plain language"
+    symbol:
+      type: string
+      description: "Ticker symbol"
+
+output_schema:
+  type: "object"
+  required:
+    - "verified"
+    - "market_cap"
+
+  properties:
+    verified:
+      type: "boolean"
+    market_cap:
+      type:
+        - "number"
+        - "null"
+    volume:
+      type:
+        - "number"
+        - "null"
+    price:
+      type:
+        - "number"
+        - "null"
+    previous_close:
+      type:
+        - "number"
+        - "null"
+    week52_high:
+      type:
+        - "number"
+        - "null"
+    week52_low:
+      type:
+        - "number"
+        - "null"
+    change_pct:
+      type:
+        - "number"
+        - "null"
+    symbol:
+      type:
+        - "string"
+        - "null"
+    exchange:
+      type:
+        - "string"
+        - "null"
+    currency:
+      type:
+        - "string"
+        - "null"
+    trade_date:
+      type:
+        - "string"
+        - "null"
+    as_of:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "quoted"
+        - "stale_quote"
+        - "symbol_not_identified"
+        - "not_listed"
+        - "upstream_error"
+    label:
+      type: "string"
+    confidence:
+      type:
+        - "number"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    answer:
+      type:
+        - "string"
+        - "null"
+
+intent_mapping:
+  FINANCIAL_DATA_GENERAL:
+    endpoint: "/api/miner/marketdata"
+    input:
+      query: { from: query }
+      symbol: { from: symbol }
+    output:
+      market_cap: { path: market_cap }
+      volume: { path: volume }
+      price: { path: price }
+      exchange: { path: exchange }
+semantics:
+  supported_intents:
+      - "FINANCIAL_DATA_GENERAL"
