@@ -12,6 +12,7 @@ import { callerRequest, defaultMcpDeps, type McpCaller, type McpDeps } from "./d
 import { defaultVerifyTaskDeps, independentlyVerifyTask } from "./verify-task";
 import { INCIDENTS } from "@/lib/cascade/incidents";
 import { replayAt } from "@/lib/cascade/cascade-ui";
+import { listLedgerFindings, runDiscoveryPass } from "@/lib/cascade/discovery";
 
 /**
  * The NIGHTSHIFT MCP server (founder mission #19 — Native Telegraph
@@ -95,6 +96,8 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   review: "app review signals (APP_REVIEW_SIGNAL_CHECK)",
   research: "research synthesis across the scientific literature (RESEARCH_QUERY_GENERAL, RESEARCH_SYNTHESIS_GENERAL)",
   onchain: "on-chain state: wallet balance/count at a block, token total supply, transaction lookup, ENS or address balance (ONCHAIN_METRIC_VERIFY_GENERAL, TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL, ONCHAIN_TX_LOOKUP_GENERAL, WALLET_BALANCE_CHECK)",
+  newsmonitor: "AU news monitoring: receipted keyless reads of public reporting for a topic (NEWS_MONITORING_GENERAL)",
+  wikiwatch: "Wikipedia revisions: dated, linked receipts of a page's recent edits (WIKI_REVISIONS_GENERAL)",
 };
 
 const SPECIALIST_SLUG_LIST = Object.keys(SPECIALIST_SLUGS).join(", ");
@@ -798,6 +801,87 @@ export function createNightshiftMcpServer(caller: McpCaller = {}, deps: McpDeps 
         });
       } catch (err) {
         return fail(`cascade intelligence read failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  );
+
+  server.registerTool(
+    "cascade_get_discoveries",
+    {
+      title: "Get Cascade discovery findings",
+      description:
+        "Returns the append-only ledger of findings Cascade's discovery passes have recorded: dated, linked public reports and Wikipedia revisions receipted by the newsmonitor/wikiwatch specialists against each incident's open questions. " +
+        "A finding is evidence that reporting exists — never a verified claim; discovery never rewrites seeded evidence or closes an open question by itself. Free and keyless.",
+      inputSchema: {
+        incidentId: z.string().max(80).optional().describe("One incident id (e.g. woolworths-2026). Omit to read every incident's findings."),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ incidentId }) => {
+      try {
+        if (incidentId && !INCIDENTS.find((i) => i.id === incidentId)) {
+          return fail(`unknown incident id '${incidentId}'. Known: ${INCIDENTS.map((i) => i.id).join(", ")}`);
+        }
+        const findings = await listLedgerFindings(incidentId);
+        return ok({
+          incidentId: incidentId ?? null,
+          count: findings.length,
+          findings: findings.slice(0, MAX_DIMENSIONS).map((f) => ({
+            id: f.id,
+            incidentId: f.incidentId,
+            kind: f.kind,
+            headline: clip(f.headline, 300),
+            url: f.url,
+            source: f.source,
+            publishedAt: f.publishedAt,
+            firstSeenAt: f.firstSeenAt,
+            question: clip(f.question, 240),
+            receipt: f.receipt,
+          })),
+          note: "Append-only ledger: findings carry receipts; nothing here upgrades seeded evidence or closes an open question by itself.",
+        });
+      } catch (err) {
+        return fail(`cascade discovery ledger read failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  );
+
+  server.registerTool(
+    "cascade_run_discovery",
+    {
+      title: "Run a Cascade discovery pass",
+      description:
+        "Fires the discovery plan: receipted keyless asks (news monitoring + Wikipedia revisions) at each incident's open questions, appends new findings to the ledger and returns the pass with per-ask outcomes. " +
+        "Needs the deployment origin (the pass reads the fleet's own miner endpoints); when omitted, NIGHTSHIFT_PUBLIC_BASE_URL is used. Free — keyless reads only.",
+      inputSchema: {
+        origin: z.string().url().max(200).optional().describe("Deployment origin to fire the miner asks against (e.g. https://nightshift-telegraph.vercel.app). Defaults to NIGHTSHIFT_PUBLIC_BASE_URL when set."),
+        incidentId: z.string().max(80).optional().describe("One incident id to scope the pass; omit for all planned asks."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ origin, incidentId }) => {
+      try {
+        const base = (origin ?? process.env.NIGHTSHIFT_PUBLIC_BASE_URL ?? "").replace(/\/$/, "");
+        if (!base) {
+          return fail("No origin available: pass an explicit 'origin' or set NIGHTSHIFT_PUBLIC_BASE_URL on the deployment — a pass fires real asks, it does not pretend to.");
+        }
+        if (incidentId && !INCIDENTS.find((i) => i.id === incidentId)) {
+          return fail(`unknown incident id '${incidentId}'. Known: ${INCIDENTS.map((i) => i.id).join(", ")}`);
+        }
+        const pass = await runDiscoveryPass(base, { incidentId });
+        return ok({
+          passId: pass.passId,
+          ranAt: pass.ranAt,
+          incidentIds: pass.incidentIds,
+          persistence: pass.persistence,
+          asks: pass.asks.map((a) => ({ id: a.id, intent: a.intent, outcome: a.outcome, detail: clip(a.detail, 200) })),
+          newFindings: pass.newFindings.slice(0, 20).map((f) => ({ id: f.id, kind: f.kind, headline: clip(f.headline, 200), url: f.url, source: f.source, publishedAt: f.publishedAt })),
+          newCount: pass.newFindings.length,
+          knownCount: pass.knownFindings.length,
+          note: clip(pass.note, MAX_TEXT),
+        });
+      } catch (err) {
+        return fail(`cascade discovery pass failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
   );

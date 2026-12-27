@@ -108,13 +108,15 @@ describe("MCP initialization and tool discovery", () => {
     expect(client.getServerCapabilities()).toBeTruthy();
   });
 
-  it("exposes exactly the thirteen documented tools", async () => {
+  it("exposes exactly the fifteen documented tools", async () => {
     const client = await connect();
     const tools = await client.listTools();
     const names = tools.tools.map((t: { name: string }) => t.name).sort();
     expect(names).toEqual(
       [
+        "cascade_get_discoveries",
         "cascade_get_incidents",
+        "cascade_run_discovery",
         "nightshift_ask_specialist",
         "nightshift_compare_specialists",
         "nightshift_create_free_investigation",
