@@ -49,7 +49,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "ASX code (BHP) or exchange-suffixed ticker (BHP.AX); overrides the question"
-        optional:
           - name: "mode"
             type: "string"
             intents: ['*']

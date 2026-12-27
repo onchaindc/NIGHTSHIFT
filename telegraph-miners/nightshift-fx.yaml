@@ -50,12 +50,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Base currency ISO code (default USD)"
-        optional:
           - name: "symbols"
             type: "string"
             intents: ['*']
             description: "Comma-separated quote currencies (default EUR,CAD,SEK)"
-        optional:
           - name: "amount"
             type: "string"
             intents: ['*']
