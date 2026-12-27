@@ -102,7 +102,7 @@ export function CascadeMap({
   const vbRef = useRef(vb);
   vbRef.current = vb;
   const rafRef = useRef<number | null>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pointers = useRef(new Map<number, { x: number; y: number; t: string }>());
   const panRef = useRef<{ px: number; py: number; vb: ViewBox } | null>(null);
   const pinchRef = useRef<{ dist: number; vb: ViewBox } | null>(null);
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
@@ -190,30 +190,39 @@ export function CascadeMap({
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     stopFly();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.pointerType });
     if (pointers.current.size === 1) {
+      if (e.pointerType !== "mouse") {
+        // One-finger touch belongs to the page (touch-action: pan-y — vertical
+        // swipe scrolls the site). No capture, no pan; the map pans lazily on
+        // a genuinely horizontal move, and a quick second tap dives in.
+        const now = performance.now();
+        const prev = lastTap.current;
+        if (prev && now - prev.t < 300 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 24) {
+          zoomAt(toSvg(e.clientX, e.clientY), 0.55, true);
+          lastTap.current = null;
+        } else {
+          lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+        }
+        return;
+      }
+      (e.target as Element).setPointerCapture?.(e.pointerId);
       panRef.current = { px: e.clientX, py: e.clientY, vb: { ...vbRef.current } };
       setGrabbing(true);
-      // double-tap detection (touch)
-      const now = performance.now();
-      const prev = lastTap.current;
-      if (e.pointerType !== "mouse" && prev && now - prev.t < 300 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 24) {
-        zoomAt(toSvg(e.clientX, e.clientY), 0.55, true);
-        lastTap.current = null;
-      } else {
-        lastTap.current = { t: now, x: e.clientX, y: e.clientY };
-      }
     } else if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       pinchRef.current = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), vb: { ...vbRef.current } };
       panRef.current = null;
+      lastTap.current = null;
+      // Capture the incoming pointer so the pinch survives fingers drifting
+      // across the map edge mid-gesture.
+      (e.target as Element).setPointerCapture?.(e.pointerId);
     }
   };
 
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!pointers.current.has(e.pointerId)) return;
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.pointerType });
     if (pointers.current.size === 2 && pinchRef.current) {
       const [a, b] = [...pointers.current.values()];
       const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
@@ -236,6 +245,11 @@ export function CascadeMap({
       const dx = (e.clientX - panRef.current.px) * unitsPerPx;
       const dy = (e.clientY - panRef.current.py) * unitsPerPx;
       setVb(clampVb({ ...panRef.current.vb, x: panRef.current.vb.x - dx, y: panRef.current.vb.y - dy }));
+    } else if (pointers.current.size === 1 && e.pointerType !== "mouse") {
+      // Touch pan starts lazily: with touch-action pan-y the browser owns
+      // vertical swipes (and fires pointercancel), so any move that reaches
+      // us is a horizontal gesture — claim it only from here, at zero offset.
+      panRef.current = { px: e.clientX, py: e.clientY, vb: { ...vbRef.current } };
     }
   };
 
@@ -243,8 +257,10 @@ export function CascadeMap({
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinchRef.current = null;
     if (pointers.current.size === 1) {
-      const [p] = pointers.current.values();
-      panRef.current = { px: p.x, py: p.y, vb: { ...vbRef.current } };
+      const [p] = [...pointers.current.values()];
+      // After a pinch, only a mouse resumes instant panning; a remaining
+      // touch finger goes back to the page and re-pans lazily if horizontal.
+      panRef.current = p.t === "mouse" ? { px: p.x, py: p.y, vb: { ...vbRef.current } } : null;
     } else if (pointers.current.size === 0) {
       panRef.current = null;
       setGrabbing(false);
