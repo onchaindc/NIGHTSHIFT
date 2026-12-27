@@ -457,7 +457,10 @@ export default function Overview() {
 
   useEffect(() => {
     void refresh();
-    const id = setInterval(refresh, 2500);
+    // 10s: task lists are long-lived state (investigations run for minutes),
+    // not tickers. Sub-3s polling here burned Vercel invocations and Neon
+    // reads around the clock for no visible freshness gain.
+    const id = setInterval(refresh, 10000);
     return () => clearInterval(id);
   }, [refresh]);
 
@@ -486,27 +489,15 @@ export default function Overview() {
   // Watch findings and alerts are counted from real task events: every
   // detected change is recorded as an event; a settled change carries
   // evidence in its task record. Only what the store shows is displayed.
+  // Derived from the same poll as the task list — a second /api/tasks fetch
+  // per tab only doubled Vercel invocations and Neon reads for identical data.
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      try {
-        const res = await fetch("/api/tasks", { cache: "no-store" });
-        const body = (await res.json()) as { tasks: Array<{ events: Array<{ type: string }>; jobType?: string }> };
-        if (cancelled) return;
-        const events = body.tasks ?? [];
-        const findings = events.reduce((n, t) => n + t.events.filter((e) => e.type === "watch_change_detected").length, 0);
-        setWatchAlerts(findings);
-      } catch {
-        /* keep the previous count; the poll refreshes shortly */
-      }
-    }
-    void load();
-    const id = setInterval(load, 10000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, []);
+    const findings = (tasks ?? []).reduce(
+      (n, t) => n + t.events.filter((e) => e.type === "watch_change_detected").length,
+      0,
+    );
+    setWatchAlerts(findings);
+  }, [tasks]);
 
   async function act(id: string, action: "approve" | "reject") {
     if (activating) return;
