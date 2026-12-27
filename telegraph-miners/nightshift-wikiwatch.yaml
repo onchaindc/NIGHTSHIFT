@@ -48,7 +48,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "The exact Wikipedia page title; overrides the question"
-        optional:
           - name: "limit"
             type: "string"
             intents: ['*']
