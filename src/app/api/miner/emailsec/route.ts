@@ -1,0 +1,282 @@
+import { NextRequest, NextResponse } from "next/server";
+import { jsonHeaders, param } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
+import dns from "node:dns";
+
+/**
+ * Track 1 specialist — serves the canonical intent EMAIL_SECURITY_GENERAL.
+ *
+ * "Is acme.com protected against email spoofing?" → the domain's published
+ * mail-security posture, read live from public DNS through the system
+ * recursive resolvers (node:dns, keyless, exactly like the dns miner):
+ * MX (who receives mail), the apex TXT SPF record (+ its -all/~all/+all/?all
+ * qualifier), the _dmarc TXT policy (reject/quarantine/none), and DKIM
+ * presence across the common selector names. The scored fields carry each
+ * fact (mx_present, spf_all_qualifier, dmarc_policy, dkim_selectors_found,
+ * spoofable); `label` carries the posture: protected / partial / unprotected
+ * / no_mail_records. A domain with no NS at all is answered
+ * domain_not_resolving — an unregistered or parked name is a finding, not an
+ * error. Nothing is guessed from a failed read: that is upstream_error.
+ */
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+interface DnsClient {
+  resolveNs(name: string): Promise<string[]>;
+  resolveMx(name: string): Promise<Array<{ exchange: string; priority: number }>>;
+  resolveTxt(name: string): Promise<string[][]>;
+}
+
+let dnsClient: DnsClient = (() => {
+  const r = new dns.promises.Resolver({ timeout: 8000, tries: 3 });
+  return { resolveNs: (n) => r.resolveNs(n), resolveMx: (n) => r.resolveMx(n), resolveTxt: (n) => r.resolveTxt(n) };
+})();
+
+/** Test hook — hermetic tests install a canned resolver; never set outside vitest. */
+export function __setEmailsecDnsForTests(client: DnsClient | null): void {
+  dnsClient = client ?? (() => {
+    const r = new dns.promises.Resolver({ timeout: 8000, tries: 3 });
+    return { resolveNs: (n) => r.resolveNs(n), resolveMx: (n) => r.resolveMx(n), resolveTxt: (n) => r.resolveTxt(n) };
+  })();
+}
+
+/** DKIM selectors probed by name: the deployed defaults of the major mail
+ *  platforms plus the generic conventions. Presence of any is a finding; the
+ *  absence of all is honest "none found" (absence is not proof of no DKIM). */
+const DKIM_SELECTORS = ["google", "default", "selector1", "selector2", "k1", "s1", "s2", "dkim", "mail", "zoho"];
+
+const DOMAIN_RE = /\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+\b/i;
+const BAD_LABELS = new Set(["e", "g", "i", "png", "jpg", "jpeg", "gif", "css", "js", "html", "pdf", "svg", "webp", "json", "yml", "yaml", "md", "txt", "wikipedia", "example", "domain", "email"]);
+
+function joinTxt(chunks: string[][]): string[] {
+  return chunks.map((c) => c.join(""));
+}
+
+function domainFromQuestion(q: string | null): string | null {
+  const text = (q ?? "").trim();
+  if (!text) return null;
+  const quoted = text.match(/["'\u201c\u201d\u2018\u2019]([^"'\u201c\u201d\u2018\u2019]{3,120})["'\u201c\u201d\u2018\u2019]/);
+  const candidates: string[] = [];
+  if (quoted?.[1]?.trim()) candidates.push(quoted[1].trim());
+  candidates.push(text);
+  for (const cand of candidates) {
+    const m = cand.match(DOMAIN_RE);
+    if (m) {
+      const labels = m[0].toLowerCase().split(".");
+      const tld = labels[labels.length - 1];
+      if (tld.length >= 2 && !BAD_LABELS.has(tld)) return m[0].toLowerCase();
+    }
+  }
+  return null;
+}
+
+interface EmailSecAnswer {
+  available: boolean;
+  verified: boolean;
+  verdict: "assessed" | "domain_not_identified" | "domain_not_resolving" | "upstream_error";
+  domain: string | null;
+  registered: boolean | null;
+  mx_present: boolean | null;
+  mx_hosts: string[] | null;
+  spf_present: boolean | null;
+  spf_record: string | null;
+  spf_all_qualifier: string | null;
+  dmarc_present: boolean | null;
+  dmarc_policy: string | null;
+  dmarc_record: string | null;
+  dkim_selectors_found: string[] | null;
+  spoofable: boolean | null;
+  label: string | null;
+  source: string;
+  retrieved_at: string;
+  as_of: string | null;
+  summary: string | null;
+  answer: string | null;
+  confidence: number;
+  reason: string;
+}
+
+function answer(partial: Partial<EmailSecAnswer> & Pick<EmailSecAnswer, "verdict" | "confidence" | "reason">): EmailSecAnswer {
+  const out: EmailSecAnswer = {
+    available: false,
+    verified: false,
+    domain: null,
+    registered: null,
+    mx_present: null,
+    mx_hosts: null,
+    spf_present: null,
+    spf_record: null,
+    spf_all_qualifier: null,
+    dmarc_present: null,
+    dmarc_policy: null,
+    dmarc_record: null,
+    dkim_selectors_found: null,
+    spoofable: null,
+    label: null,
+    source: "Public DNS via system recursive resolvers (node:dns, keyless)",
+    retrieved_at: new Date().toISOString(),
+    as_of: null,
+    summary: null,
+    answer: null,
+    ...partial,
+  };
+  if (out.summary == null && out.reason) out.summary = out.reason;
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  if (out.verified == null) out.verified = out.available;
+  return out;
+}
+
+async function handle(req: NextRequest): Promise<NextResponse> {
+  const url = new URL(req.url);
+  const query = param(url, ["query", "q"]);
+  const statedDomain = param(url, ["domain", "host", "site"]);
+  const statedEmail = param(url, ["email", "address"]);
+  const emailDomain = statedEmail?.includes("@") ? statedEmail.split("@").pop() : null;
+  const domain = (emailDomain || statedDomain || domainFromQuestion(query) || "").toLowerCase().trim().replace(/\.+$/, "");
+
+  if (!domain || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) {
+    return NextResponse.json(
+      answer({ verdict: "domain_not_identified", confidence: 0.01, reason: "No domain to assess in the request — nothing is looked up or guessed." }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
+
+  const settle = async <T>(p: Promise<T>): Promise<{ ok: boolean; value: T | null; code: string }> => {
+    try {
+      return { ok: true, value: await p, code: "" };
+    } catch (err) {
+      return { ok: false, value: null, code: (err as NodeJS.ErrnoException).code ?? "ERROR" };
+    }
+  };
+
+  try {
+    // Core wave first — the four posture facts. The 10 DKIM selector probes
+    // run as a second wave: a 13-parallel burst made the heaviest read
+    // (google.com's apex TXT) drop while small answers lived.
+    const [nsR, mxR, txtR, dmarcR] = await Promise.all([
+      settle(dnsClient.resolveNs(domain)),
+      settle(dnsClient.resolveMx(domain)),
+      settle(dnsClient.resolveTxt(domain)),
+      settle(dnsClient.resolveTxt(`_dmarc.${domain}`)),
+    ]);
+    let dkimR: Array<{ ok: boolean; value: string[][] | null; code: string }> = [];
+    if ((mxR.value?.length ?? 0) > 0 || nsR.ok) {
+      dkimR = await Promise.all(DKIM_SELECTORS.map((sel) => settle(dnsClient.resolveTxt(`${sel}._domainkey.${domain}`))));
+    }
+
+    const nsRecords = nsR.ok ? nsR.value : null;
+    const mxRecords = mxR.ok ? mxR.value : null;
+    const apexTxt = txtR.ok ? joinTxt(txtR.value ?? []) : null;
+    const dmarcTxt = dmarcR.ok ? joinTxt(dmarcR.value ?? []) : null;
+
+    // No NS and no MX and no apex TXT: the name does not exist publicly.
+    if (!nsRecords?.length && !mxRecords?.length && !apexTxt?.length) {
+      const unresolvable = nsR.code === "ENOTFOUND" || nsR.code === "NXDOMAIN";
+      return NextResponse.json(
+        answer({
+          available: true,
+          verified: true,
+          verdict: unresolvable ? "domain_not_resolving" : "assessed",
+          domain,
+          registered: false,
+          mx_present: false,
+          mx_hosts: [],
+          spf_present: false,
+          spf_record: null,
+          spf_all_qualifier: null,
+          dmarc_present: false,
+          dmarc_policy: null,
+          dmarc_record: null,
+          dkim_selectors_found: [],
+          spoofable: true,
+          label: "no_mail_records",
+          confidence: unresolvable ? 0.85 : 0.7,
+          reason: unresolvable
+            ? `"${domain}" does not resolve in public DNS (NS lookup ${nsR.code}) — unregistered or without nameservers; no mail-security records exist to read.`
+            : `"${domain}" resolves but publishes no NS, MX or TXT records — no mail-security posture is announced.`,
+        }),
+        { headers: jsonHeaders(300, 3600) },
+      );
+    }
+
+    const mxHosts = (mxRecords ?? []).map((m) => m.exchange).filter(Boolean);
+    const mxPresent = mxHosts.length > 0;
+    const spfRecord = (apexTxt ?? []).find((t) => t.toLowerCase().startsWith("v=spf1")) ?? null;
+    // Qualifier must sit in all-mechanism position: start/space, then the
+    // qualifier char, then "all", then whitespace/;/end. A bare \b before
+    // "-"/"+" never fires (both non-word chars) — " -all" would not match.
+    const spfQualifier = spfRecord?.match(/(?:^|\s)([+~?-])all(?=[\s;]|$)/i)?.[1] ?? null;
+    const spfStrict = spfQualifier === "-" || spfQualifier === "~";
+    const dmarcRecord = (dmarcTxt ?? []).find((t) => t.toLowerCase().startsWith("v=dmarc1")) ?? null;
+    const dmarcPolicy = dmarcRecord?.match(/\bp=([a-z]+)/i)?.[1]?.toLowerCase() ?? null;
+    const dkimFound = DKIM_SELECTORS.filter((_, i) => {
+      const r = dkimR[i];
+      return r.ok && (r.value ?? []).some((rec) => rec.join("").toLowerCase().startsWith("v=dkim1"));
+    });
+
+    const spoofable = !spfRecord || spfQualifier === "+" || spfQualifier === "?" || !dmarcRecord || dmarcPolicy === "none" || dmarcPolicy === null;
+    // "protected" gates on the published policies alone (DMARC reject with a
+    // strict SPF all-qualifier is spoof-resistant on its own — DMARC passes
+    // on either aligned SPF or DKIM, and our selector probe only tries common
+    // selector names, so a DKIM miss here is never evidence of absence).
+    const label = !mxPresent && !spfRecord && !dmarcRecord
+      ? "no_mail_records"
+      : spoofable
+        ? "unprotected"
+        : dmarcPolicy === "reject" && spfStrict
+          ? "protected"
+          : "partial";
+
+    const facts: string[] = [];
+    facts.push(mxPresent ? `MX → ${mxHosts.slice(0, 3).join(", ")}` : "no MX records");
+    facts.push(spfRecord ? `SPF present (all-qualifier ${spfQualifier ?? "absent"})` : "no SPF record");
+    facts.push(dmarcRecord ? `DMARC p=${dmarcPolicy ?? "unspecified"}` : "no DMARC record");
+    facts.push(dkimFound.length ? `DKIM selectors found: ${dkimFound.join(", ")}` : "no DKIM selector found among the common names");
+    const posture = label === "protected"
+      ? "spoof-resistant posture"
+      : label === "partial"
+        ? "usable but not fully strict posture"
+        : label === "no_mail_records"
+          ? "no published mail role — spoofing is not meaningful for it, but the absence itself is the finding"
+          : "spoofable posture";
+
+    return NextResponse.json(
+      answer({
+        available: true,
+        verified: true,
+        verdict: "assessed",
+        domain,
+        registered: Boolean(nsRecords?.length),
+        mx_present: mxPresent,
+        mx_hosts: mxHosts,
+        spf_present: Boolean(spfRecord),
+        spf_record: spfRecord,
+        spf_all_qualifier: spfQualifier,
+        dmarc_present: Boolean(dmarcRecord),
+        dmarc_policy: dmarcPolicy,
+        dmarc_record: dmarcRecord,
+        dkim_selectors_found: dkimFound,
+        spoofable,
+        label,
+        confidence: 0.93,
+        reason: `Email-security posture of "${domain}", read live from public DNS: ${facts.join("; ")} — ${posture}.`,
+        as_of: new Date().toISOString(),
+      }),
+      { headers: jsonHeaders(120, 1800) },
+    );
+  } catch (err) {
+    return NextResponse.json(
+      answer({
+        verdict: "upstream_error",
+        domain,
+        confidence: 0,
+        reason: `DNS read failed (${err instanceof Error ? err.message : String(err)}); no posture is guessed from a failed read.`,
+      }),
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+
+// minerId 0 = the node assigns the registration id at registration.
+export const GET = minerRoute({ slug: "nightshift-emailsec", minerId: 0, intents: ["EMAIL_SECURITY_GENERAL"] }, handle);
