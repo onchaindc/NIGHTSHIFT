@@ -89,7 +89,7 @@ function resolveSymbol(query: string, stated: string): string | null {
 type QuoteBody = { data?: Record<string, unknown> };
 
 async function readSlug(slug: string): Promise<{ status: number; data: Record<string, unknown> | null }> {
-  const res = await fetch(`https://stockanalysis.com/api/quotes/a/${slug}`, {
+  const res = await fetch(`https://stockanalysis.com/api/quotes/${slug}`, {
     headers: { "User-Agent": UA, Accept: "application/json" },
     signal: AbortSignal.timeout(12_000),
   });
@@ -119,7 +119,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   const isAsx = /(\.AX\b|asx)/i.test(`${stated} ${query}`);
-  const slugs = isAsx ? [`asx-${symbol}`] : [`nasdaq-${symbol}`, `nyse-${symbol}`];
+  // stockanalysis slugs verified live 2026-12-27: ASX quotes under a/asx-CODE,
+  // US equities under s/<lowercase ticker> (nasdaq-/nyse- slugs are 404).
+  const slugs = isAsx ? [`a/asx-${symbol}`] : [`s/${symbol.toLowerCase()}`];
 
   let data: Record<string, unknown> | null = null;
   let usedSlug: string | null = null;
@@ -155,7 +157,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const exchange = usedSlug?.startsWith("asx-") ? "ASX" : usedSlug?.startsWith("nasdaq-") ? "Nasdaq" : "NYSE";
+  const exchange = usedSlug?.startsWith("a/") ? "ASX" : "US";
   const currency = exchange === "ASX" ? "AUD" : "USD";
   const tradeDate = typeof data.td === "string" ? (data.td as string) : null;
   const asOf = typeof data.u === "string" ? (data.u as string) : null;
