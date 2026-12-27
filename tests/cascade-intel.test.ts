@@ -160,12 +160,23 @@ describe("calibration (req 4.9) — Brier over the backtest set", () => {
   it("scores the documented outcomes correctly", () => {
     const calib = calibrationSet();
     expect(calib.items).toHaveLength(BACKTEST_PREDICTIONS.length);
-    expect(calib.items[0].brier).toBeCloseTo(0.16, 4); // p=0.6, correct
+    // items[0]: p=0.6 on "settle by end-2026" — the widely-reported "settled
+    // A$250M (Apr 2026)" claim was debunked (that figure is APRA's capital
+    // requirement; the consolidated actions remain before the Supreme Court
+    // of Victoria), so the outcome is INCORRECT: (0.6 − 0)² = 0.36.
+    expect(calib.items[0].brier).toBeCloseTo(0.36, 4);
     expect(calib.items[2].brier).toBeCloseTo(0.2025, 4); // p=0.55, correct
     expect(calib.meanBrier).not.toBeNull();
     expect(calib.meanBrier!).toBeGreaterThanOrEqual(0);
     expect(calib.meanBrier!).toBeLessThanOrEqual(1);
     expect(calib.note).toContain("NOT predictions the live system issued");
+  });
+
+  it("the Medibank settlement record reflects the verified court status, not the debunked claim", () => {
+    const settlement = incidentById("medibank-2022")!.nodes.find((n) => n.id === "mb-settlement")!;
+    expect(settlement.label).toContain("NO settlement");
+    expect(settlement.evidence.some((e) => e.source.url.includes("supremecourt.vic.gov.au"))).toBe(true);
+    expect(BACKTEST_PREDICTIONS[0].outcome).toBe("incorrect");
   });
 });
 
