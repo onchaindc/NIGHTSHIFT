@@ -3,7 +3,7 @@ import { getTask, listTasks, saveTask } from "./store";
 import { planForGoal, describeCriteria } from "./planner";
 import { verifyTask, VerificationFailure } from "./verify";
 import { extractGasGwei, extractUsdCost } from "./planner";
-import { canTransition, type ActionId, type ExecutionEvent, type ExecutionEventType, type TaskRecord, type TaskState, type TelegraphAnswer, type Evidence, type PlanStep, type VerificationCriteria, type JobType, type WatchRef } from "./types";
+import { canTransition, FOLLOWUP_LABEL, type ActionId, type ExecutionEvent, type ExecutionEventType, type TaskRecord, type TaskState, type TelegraphAnswer, type Evidence, type PlanStep, type VerificationCriteria, type JobType, type WatchRef, type FreeMinerAskOutcome, type FreeMinerAskSpec } from "./types";
 import * as telegraph from "@/lib/telegraph/client";
 import { executeWatchCheck, executeWatchCorroborate, executeWatchRepoInvestigate, executeWatchInvestigate, executeWatchDeliver, executeWatchReport } from "@/lib/watch/execute";
 import {
@@ -63,6 +63,9 @@ export interface ExecutionOutputs {
   freeRead?: { chain: string; gasPriceWei: number; gasPriceGwei: number; rpcUrl: string };
   /** Free research evidence: a real public-source price lookup. */
   freeLookup?: { url: string; asset: string; priceUsd: number; fetchedAt: string };
+  /** Free miner asks (req 4.6 follow-up loop): what the fleet's own keyless
+   *  specialist endpoints actually answered, refusals included. */
+  minerAsks?: FreeMinerAskOutcome[];
   /** Mind investigation: the unpaid, without-intelligence dossier. */
   mindBaseline?: MindBaseline;
   /** Mind investigation: the purchased specialist intelligence (when approved). */
@@ -558,6 +561,11 @@ export async function reapStalledTasks(now: number): Promise<number> {
 
 /** Fail one task in place if it is stuck mid-run; returns the possibly updated record. */
 export async function reapIfStalled(task: TaskRecord, now: number): Promise<TaskRecord> {
+  // Followup children (req 4.6 loop) are owned by the loop machinery: an
+  // orphaned one looks stalled but is expected — the daily tick re-runs it
+  // via recoverStaleFollowUps. Reaping it here would kill the loop's
+  // backstop, so they are skipped deliberately.
+  if (task.labels?.includes(FOLLOWUP_LABEL)) return task;
   if (task.state !== "created" && task.state !== "planning" && task.state !== "executing" && task.state !== "verifying") {
     return task;
   }
@@ -575,6 +583,23 @@ export async function reapIfStalled(task: TaskRecord, now: number): Promise<Task
   task.updatedAt = now;
   await saveTask(task);
   return task;
+}
+
+/**
+ * The req 4.6 follow-up loop hook: when a plan completes, the report's own
+ * open points (failed reads, unverified answers, missing fields) are derived
+ * as questions and fired back at the fleet's keyless desks as free child
+ * tasks. Loaded dynamically so the engine module never statically imports
+ * the loop (no import cycle); every failure is swallowed — the loop is
+ * bookkeeping on top of a finished run and must never break a completion.
+ */
+async function maybeFireFollowUps(task: TaskRecord, deps: EngineDeps): Promise<void> {
+  try {
+    const { fireFollowUpsQuietly } = await import("@/lib/mind/followups");
+    await fireFollowUpsQuietly(task, deps);
+  } catch (err) {
+    console.error("followup hook failed (completion unaffected):", err);
+  }
 }
 
 async function runPlan(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> {
@@ -660,6 +685,7 @@ async function runPlan(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> 
       } else if (step.kind === "index_report") {
         // Completes the task itself (verification invariants run inside).
         await executeIndexReport(task, step.target, outputs);
+        await maybeFireFollowUps(task, deps);
         return task;
       } else if (step.kind === "capability_baseline") {
         await executeCapabilityBaseline(task, step.target, outputs);
@@ -672,6 +698,7 @@ async function runPlan(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> 
       } else if (step.kind === "capability_report") {
         // Completes the task itself (verification invariants run inside).
         await executeCapabilityReport(task, step.target, outputs);
+        await maybeFireFollowUps(task, deps);
         return task;
       } else if (step.kind === "assurance_baseline") {
         await executeAssuranceBaseline(task, step.target, outputs);
@@ -692,6 +719,7 @@ async function runPlan(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> 
       } else if (step.kind === "desk_report") {
         // Completes the task itself after assembling the verified ledger.
         await executeDeskReport(task, step.target, outputs);
+        await maybeFireFollowUps(task, deps);
         return task;
       } else if (step.kind === "free_chain_read") {
         outputs.freeRead = await executeFreeChainRead(task, deps);
@@ -699,6 +727,10 @@ async function runPlan(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> 
       await markCheckpoint(task, stepIndex, outputs);
       } else if (step.kind === "free_public_lookup") {
         outputs.freeLookup = await executeFreePublicLookup(task, deps, step);
+        if (task.state !== "executing") return task;
+      await markCheckpoint(task, stepIndex, outputs);
+      } else if (step.kind === "free_miner_ask") {
+        outputs.minerAsks = await executeFreeMinerAsk(task, deps, step);
         if (task.state !== "executing") return task;
       await markCheckpoint(task, stepIndex, outputs);
       } else if (step.kind === "cross_check") {
@@ -720,6 +752,7 @@ async function runPlan(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> 
           evidence: task.result?.evidence,
         });
         await saveTask(task);
+        await maybeFireFollowUps(task, deps);
         return task;
       }
     } catch (err) {
@@ -1092,6 +1125,87 @@ async function executeFreePublicLookup(
     priceUsd: price,
   });
   return { url, asset: step.target, priceUsd: price, fetchedAt };
+}
+
+/** Free action (req 4.6 follow-up loop): fire the investigation's own open
+ *  questions at the deployment's keyless specialist miner endpoints. Every
+ *  outcome is recorded verbatim — an honest refusal or a failed read is an
+ *  outcome like any other, never guessed around. No permission gate: these
+ *  are the deployment's own read-only public endpoints, same as the free
+ *  public price lookup. */
+async function executeFreeMinerAsk(
+  task: TaskRecord,
+  deps: EngineDeps,
+  step: PlanStep,
+): Promise<ExecutionOutputs["minerAsks"]> {
+  const now = deps.now;
+  if (!step.target) {
+    // A malformed plan is an engine bug, not a transient failure: never guess targets.
+    throw new EngineError("free miner ask step carries no ask list; refusing to guess targets");
+  }
+  let asks: FreeMinerAskSpec[];
+  try {
+    const parsed: unknown = JSON.parse(step.target);
+    if (!Array.isArray(parsed) || parsed.length === 0) throw new Error("empty ask list");
+    asks = parsed as FreeMinerAskSpec[];
+  } catch (err) {
+    throw new EngineError(`free miner ask step target is not a valid ask list: ${messageOf(err)}`);
+  }
+  event(task, "step_started", `Free miner asks: firing ${asks.length} follow-up question(s) at the deployment's own keyless specialist miners ($0, read-only)`, now);
+  // Self-calls follow the fleet-status warm pattern: the deployment's own URL
+  // when running on Vercel, localhost in local runtimes.
+  const origin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://127.0.0.1:3000";
+  const outcomes: FreeMinerAskOutcome[] = [];
+  for (const ask of asks) {
+    const url = new URL(ask.endpoint, origin);
+    for (const [key, value] of Object.entries(ask.params ?? {})) {
+      if (value !== undefined && value !== null && String(value).length > 0) url.searchParams.set(key, String(value));
+    }
+    const hasSelector = ["query", "q", "symbol", "ticker", "domain", "package", "name", "indicator"].some((k) => url.searchParams.has(k));
+    if (!hasSelector && ask.question) url.searchParams.set("query", ask.question);
+    const fetchedAt = new Date(now()).toISOString();
+    try {
+      const res = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+        headers: { "User-Agent": "nightshift-followup-loop/1.0" },
+      });
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const answer = String(body.answer ?? body.reason ?? body.label ?? "").slice(0, 400);
+      outcomes.push({
+        dimension: ask.dimension,
+        minerSlug: ask.minerSlug,
+        intent: ask.intent,
+        endpoint: `${url.pathname}?${url.searchParams.toString()}`,
+        httpStatus: res.status,
+        available: body.available === true,
+        verdict: typeof body.verdict === "string" ? body.verdict : null,
+        answer: answer || null,
+        fetchedAt,
+      });
+    } catch (err) {
+      outcomes.push({
+        dimension: ask.dimension,
+        minerSlug: ask.minerSlug,
+        intent: ask.intent,
+        endpoint: ask.endpoint,
+        httpStatus: null,
+        available: false,
+        verdict: null,
+        answer: `the miner endpoint did not answer: ${messageOf(err)}`,
+        fetchedAt,
+      });
+    }
+  }
+  const answered = outcomes.filter((o) => o.available).length;
+  event(
+    task,
+    "step_succeeded",
+    `Free miner asks complete: ${answered}/${outcomes.length} endpoint(s) answered with an available verdict; refusals and failures are recorded as the honest outcomes they are`,
+    now,
+    { answered, total: outcomes.length },
+  );
+  return outcomes;
 }
 
 async function retryRead<T>(task: TaskRecord, deps: EngineDeps, name: string, op: () => Promise<T>): Promise<T> {
