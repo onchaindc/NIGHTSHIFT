@@ -241,6 +241,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               Australian cyber-impact intelligence
             </p>
             <div className="cg-title">Telegraph Cascade</div>
+            <p className="cg-note text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+              Sourced evidence demo — seeded incident history. Every confirmed fact carries its source; probabilities and simulations are labelled modelled estimates.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="cg-seg cg-seg-modes" role="tablist" aria-label="Operating mode">
@@ -489,7 +492,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     Evaluation & historical accuracy (req 4.9)
                   </div>
                   <p className="mt-1.5 text-[11.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
-                    Backtest calibration mean Brier: <span className="font-mono font-bold" style={{ color: "var(--cg-amber)" }}>{calib.meanBrier ?? "n/a"}</span> over {calib.items.filter((i) => i.brier !== null).length} resolved analogue predictions (unresolved predictions stay unresolved).
+                    Backtest calibration mean Brier: <span className="font-mono font-bold" style={{ color: "var(--cg-amber)" }}>{calib.meanBrier ?? "n/a"}</span> — method: (p − outcome)² with outcome ∈ {"{0,1}"}; n = {calib.items.filter((i) => i.brier !== null).length}/{calib.items.length} resolved analogue predictions (unresolved stay unresolved).
                   </p>
                   <p className="mt-1 text-[10px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>{calib.note}</p>
                 </div>
