@@ -1125,3 +1125,14 @@ export const LIVE_READ_TARGETS: { incidentId: string; nodeId: string; domain: st
   { incidentId: "optus-2022", nodeId: "opt-origin", domain: "optus.com.au", reason: "Post-incident infrastructure health of the affected organisation." },
   { incidentId: "dpworld-2023", nodeId: "dpw-origin", domain: "dpworld.com.au", reason: "Post-incident infrastructure health of the affected operator." },
 ];
+
+/** The live share-reaction targets: ASX-listed organisations whose ticker
+ *  the Evidence tab quotes live through the stock specialist (keyless Yahoo
+ *  chart read, exchange-suffixed symbols). Only certain listings — WOW.AX
+ *  and MPL.AX verified live on Yahoo (currency AUD, exchange ASX) on
+ *  2026-12-27; DP World Australia is delisted and Yotpo is private, so no
+ *  ticker is invented for them. */
+export const STOCK_READ_TARGETS: { incidentId: string; nodeId: string; ticker: string; reason: string }[] = [
+  { incidentId: "woolworths-2026", nodeId: "ww-origin", ticker: "WOW.AX", reason: "Group share reaction while the outage and recovery continue." },
+  { incidentId: "medibank-2022", nodeId: "mb-origin", ticker: "MPL.AX", reason: "Share reaction around the breach disclosure and since." },
+];
