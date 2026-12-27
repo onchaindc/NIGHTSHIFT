@@ -227,10 +227,55 @@ const SRC = {
     url: "https://www.qld.gov.au/community/your-home-community/cyber-security/cyber-security-for-queenslanders/case-studies/medibank-private-cyber-incident",
     date: "2022-10",
   },
-  cybersecAuSettlement: {
-    name: "CyberSec.au",
-    url: "https://cybersec.au/medibank-class-action-settlement-2026",
-    date: "2026-04-03",
+  asxWwsDec14: {
+    name: "Woolworths Group — ASX statement (14 Dec 2026)",
+    url: "https://announcements.asx.com.au/asxpdf/20261214/pdf/077t1md67r9rgq.pdf",
+    date: "2026-12-14",
+  },
+  guardianWwsHit: {
+    name: "The Guardian",
+    url: "https://www.theguardian.com/business/2026/dec/14/woolworths-suffers-180m-hit-after-cyber-attack-as-supermarket-warns-of-further-losses",
+    date: "2026-12-14",
+  },
+  reutersColes: {
+    name: "Reuters",
+    url: "https://www.reuters.com/markets/asia/australias-coles-sees-higher-first-half-supermarkets-earnings-2026-12-22",
+    date: "2026-12-22",
+  },
+  afrMedibank: {
+    name: "Australian Financial Review",
+    url: "https://www.afr.com/companies/financial-services/medibank-breach-to-hit-substantially-more-customers-20221026-p5bsxs",
+    date: "2022-10-26",
+  },
+  supremeCourtMedibank: {
+    name: "Supreme Court of Victoria — group proceedings (Medibank)",
+    url: "https://supremecourt.vic.gov.au/areas/group-proceedings/medibank-private",
+    date: "2025-03",
+  },
+  capitalBriefMedibank: {
+    name: "Capital Brief",
+    url: "https://capitalbrief.com/briefing/privacy-regulator-takes-medibank-to-court-over-data-breach-c17a1872-fac0-4d76-811f-d02bfc64180d",
+    date: "2024-11-18",
+  },
+  cyberdailyMedibank: {
+    name: "Cyber Daily",
+    url: "https://cyberdaily.au/security/9253-medibank-hit-with-yet-another-class-action",
+    date: "2023-10-03",
+  },
+  guardianYotpo: {
+    name: "The Guardian",
+    url: "https://www.theguardian.com/technology/2026/dec/22/yotpo-cyber-attack-email-notice-online-shopping",
+    date: "2026-12-22",
+  },
+  sbsYotpo: {
+    name: "SBS News",
+    url: "https://www.sbs.com.au/news/article/what-is-yotpo-australia-data-breaches/l9n34vacd",
+    date: "2026-12",
+  },
+  wwGroupMydeal: {
+    name: "Woolworths Group media release",
+    url: "https://woolworthsgroup.com.au/au/en/our-newsroom/media-releases/latest-news/2022/mydeal-data-breach-notification.html",
+    date: "2022-10-14",
   },
   asdActr: {
     name: "ASD Annual Cyber Threat Report 2024–25",
@@ -307,7 +352,7 @@ export const INCIDENTS: Incident[] = [
     status: "active",
     startedAt: "2026-12-04",
     summary:
-      "Woolworths disclosed on 4 December 2026 that criminals accessed a customer database holding roughly 14 million Australian member records (names, contact details, dates of birth, Everyday Rewards card numbers). Online shopping was suspended, Everyday Rewards access restricted, and the group later estimated a ~A$180M sales impact for 8–13 December. Displaced demand measurably moved to Coles. The originating vendor is NOT confirmed: a separate Yotpo vendor breach hit a dozen+ other brands in the same window, but no technical link to the Woolworths database has been established — carried as an open question, not an edge.",
+      "Three distinct events, kept separate: (1) 4 December 2026 — Woolworths disclosed a cyber security incident; ~14 million customer records (including Everyday Rewards members) belong to an EARLIER, separate breach — the two are not the same event and no count of affected people is published (under assessment). (2) 8 December — a second criminal incident took systems offline: online shopping suspended (into 2027), Everyday Rewards restricted. (3) 14 December — the ASX statement: group sales negatively impacted by approximately $180 million across the six days to 13 December, ≈A$140M of it Australian supermarkets. Displaced demand measurably moved to Coles (Coles' own guidance, 22 Dec). The originating vendor is NOT confirmed: a separate Yotpo vendor breach hit a dozen+ other brands in the same window, but no technical link to the Woolworths database has been established — carried as an open question, not an edge.",
     location: { city: "Bella Vista, NSW", state: "NSW", lat: -33.73, lng: 150.95 },
     dependencies: ["supermarket supply chain", "loyalty / Everyday Rewards", "online retail", "marketplace sellers"],
     nodes: [
@@ -322,11 +367,12 @@ export const INCIDENTS: Incident[] = [
         sectors: ["retail"],
         regions: ["national"],
         evidence: [
-          { statement: "Woolworths disclosed a cyber incident exposing a database of ~14 million Australian member records without authorisation.", kind: "confirmed", source: SRC.reutersWws },
-          { statement: "Woolworths restricted access to the Everyday Rewards app and website after the disclosure.", kind: "confirmed", source: SRC.malloryWws },
+          { statement: "Woolworths disclosed a cyber security incident in a 4 December ASX announcement (\"investigating a cyber security incident\").", kind: "confirmed", source: SRC.reutersWws },
+          { statement: "The ~14 million customer records (including Everyday Rewards members) belong to an earlier, separate breach — reporting explicitly separates them from the 8 December criminal incident that took systems offline.", kind: "reported", source: SRC.guardianWwsHit },
         ],
         metrics: [
-          { label: "Member records in the accessed database", value: "≈14,000,000", source: SRC.reutersWws },
+          { label: "Customer records (earlier, separate breach; incl. Everyday Rewards)", value: "≈14,000,000", source: SRC.guardianWwsHit },
+          { label: "People affected", value: "Under assessment — no confirmed count published as of 27 Dec 2026", source: SRC.guardianWwsHit },
         ],
       },
       {
@@ -361,7 +407,7 @@ export const INCIDENTS: Incident[] = [
       },
       {
         id: "ww-sales-loss",
-        label: "Group sales impact ≈ A$180M (8–13 Dec)",
+        label: "Group sales impact ≈ A$180M (six days to 13 Dec, ASX 14 Dec)",
         kind: "money",
         status: "confirmed",
         order: 2,
@@ -369,22 +415,25 @@ export const INCIDENTS: Incident[] = [
         lng: 150.95,
         sectors: ["retail"],
         evidence: [
-          { statement: "In a 14 December update, Woolworths estimated the disruption from 8–13 December reduced group sales by about A$180 million.", kind: "confirmed", source: SRC.watchdogWws },
+          { statement: "Woolworths' 14 December ASX statement, verbatim: \"Group sales to 13 December have been negatively impacted by approximately $180 million\" — the six trading days 8–13 December, stemming from the 8 December criminal incident.", kind: "confirmed", source: SRC.asxWwsDec14 },
+          { statement: "Of that ≈A$180M group impact, approximately A$140 million fell on Australian food supermarkets (same statement).", kind: "confirmed", source: SRC.asxWwsDec14 },
         ],
         metrics: [
-          { label: "Estimated group sales reduction (6 days)", value: "≈A$180M", source: SRC.watchdogWws },
+          { label: "Group sales reduction, six days to 13 December (ASX 14 Dec)", value: "≈A$180M", source: SRC.asxWwsDec14 },
+          { label: "of which Australian supermarkets (same statement)", value: "≈A$140M", source: SRC.asxWwsDec14 },
         ],
       },
       {
         id: "ww-darkweb",
-        label: "Records advertised for sale (10.3M claimed)",
+        label: "Records advertised for sale (10.3M claimed — unverified seller claim)",
         kind: "money",
         status: "unknown",
         order: 2,
         lat: -37.0,
         lng: 152.0,
         evidence: [
-          { statement: "Hackers claimed to have obtained personal information of 10.3 million customers and advertised records for sale; seller claims are unverified by Woolworths.", kind: "reported", source: SRC.acsmagWws },
+          { statement: "A seller advertised 10.3 million records for sale and claimed they came from Woolworths; the claim is unverified by Woolworths and the figure appears in no independent source (checked 27 Dec 2026).", kind: "reported", source: SRC.acsmagWws },
+          { statement: "Press coverage of data offered for sale in this window centres on Australia Post customer/employee data — not confirmed to be Woolworths' accessed database.", kind: "reported", source: SRC.guardianWwsHit },
         ],
         openQuestions: [
           "Is the advertised 10.3M-record dataset authentic, and does it match the database Woolworths says was accessed?",
@@ -392,7 +441,7 @@ export const INCIDENTS: Incident[] = [
       },
       {
         id: "ww-coles-shift",
-        label: "Coles — displaced demand ≈ +A$234M",
+        label: "Coles — guided sales uplift ≈ A$360M (8–22 Dec; US$234M)",
         kind: "money",
         status: "confirmed",
         order: 2,
@@ -400,11 +449,13 @@ export const INCIDENTS: Incident[] = [
         lng: 144.95,
         sectors: ["retail"],
         evidence: [
-          { statement: "Coles saw an estimated A$234 million sales boost as demand shifted from Woolworths during the disruption; analysts expect Coles to outgrow Woolworths in Q2 FY2027.", kind: "confirmed", source: SRC.bloombergColes },
+          { statement: "Coles' own guidance (announced 22 December): a supermarket sales revenue jump of nearly A$360 million ($234.07 million) across 8–22 December — the uplift is Coles' own estimate, in Coles' own window (the fortnight), not a measured Woolworths-to-Coles transfer.", kind: "confirmed", source: SRC.reutersColes },
+          { statement: "Bloomberg's headline carried the USD conversion of the same single estimate: \"Coles sees $234 million sales boost from hacks\" — one guidance statement, two currencies, not two independent records.", kind: "reported", source: SRC.bloombergColes },
           { statement: "Coles urged customers to shop early for Christmas while Woolworths' online channel was down.", kind: "reported", source: SRC.guardianWws },
         ],
         metrics: [
-          { label: "Estimated displaced demand captured", value: "≈A$234M", source: SRC.bloombergColes },
+          { label: "Additional supermarket sales, 8–22 Dec (Coles guidance, 22 Dec 2026)", value: "≈A$360M", source: SRC.reutersColes },
+          { label: "Same estimate — Bloomberg headline (USD conversion)", value: "US$234M", source: SRC.bloombergColes },
         ],
       },
       {
@@ -461,19 +512,19 @@ export const INCIDENTS: Incident[] = [
       { from: "ww-origin", to: "ww-er-db", relation: "database of", basis: "Woolworths' own disclosure of the accessed member database.", status: "confirmed", source: SRC.reutersWws },
       { from: "ww-er-db", to: "ww-online-down", relation: "forced suspension of", basis: "Online channel suspended as a containment/response measure.", status: "confirmed", source: SRC.afpWws },
       { from: "ww-online-down", to: "ww-sales-loss", relation: "sales impact of", basis: "Woolworths' own 14 December trading update.", status: "confirmed", source: SRC.watchdogWws },
-      { from: "ww-sales-loss", to: "ww-coles-shift", relation: "demand displaced to", basis: "Measured competitor sales lift during the same window (Bloomberg). A financial loss for one organisation is not automatically a gain for another — here the gain is itself documented.", status: "confirmed", source: SRC.bloombergColes },
+      { from: "ww-sales-loss", to: "ww-coles-shift", relation: "demand displaced to", basis: "Measured competitor sales lift during the disruption (Coles guidance; Reuters/Bloomberg). A financial loss for one organisation is not automatically a gain for another — and the two figures use different windows and measures (Woolworths' six days to 13 Dec vs Coles' fortnight 8–22 Dec), so this is not a zero-sum transfer.", status: "confirmed", source: SRC.reutersColes },
       { from: "ww-er-db", to: "ww-darkweb", relation: "claimed sale of", basis: "Seller claims only; authenticity unverified — kept as unknown, never as a confirmed consequence.", status: "open" },
       { from: "ww-er-db", to: "ww-nz-q", relation: "possible exposure of", basis: "Question raised by customer reports; unconfirmed.", status: "open" },
       { from: "ww-wave-ctx", to: "ww-origin", relation: "part of", basis: "Independent chronologies place the breach inside the Nov–Dec 2026 wave.", status: "reported", source: SRC.wikiWave },
       { from: "ww-wave-ctx", to: "ww-auspost-q", relation: "adjacent report about", basis: "Reported forum listing; not confirmed as the same origin.", status: "open" },
     ],
     timeline: [
-      { at: "2026-12-04", headline: "Woolworths discloses ~14M member-record database breach", detail: "Criminals accessed a customer database holding ~14 million Australian member records; Everyday Rewards access restricted.", impact: "new-finding", source: SRC.reutersWws },
-      { at: "2026-12-08", headline: "Hackers advertise 10.3M records for sale", detail: "Seller claims published on a cybercrime forum; authenticity unverified.", impact: "new-finding", source: SRC.acsmagWws },
-      { at: "2026-12-14", headline: "Woolworths estimates ≈A$180M sales impact for 8–13 Dec", detail: "Group sales reduced by about A$180 million across the six disruption days.", impact: "confirmation", source: SRC.watchdogWws },
+      { at: "2026-12-04", headline: "Woolworths discloses a cyber security incident (ASX)", detail: "First disclosure. The ~14M customer records reported in the same window belong to an earlier, separate breach — kept separate here.", impact: "new-finding", source: SRC.reutersWws },
+      { at: "2026-12-08", headline: "Second incident takes systems offline; 10.3M records advertised for sale", detail: "Seller claims published on a cybercrime forum; authenticity unverified — and mid-December for-sale reports referenced Australia Post, not Woolworths' database.", impact: "new-finding", source: SRC.acsmagWws },
+      { at: "2026-12-14", headline: "ASX statement: ≈A$180M group sales impact, six days to 13 December", detail: "Verbatim: \"Group sales to 13 December have been negatively impacted by approximately $180 million\"; ≈A$140M of it Australian supermarkets.", impact: "confirmation", source: SRC.asxWwsDec14 },
       { at: "2026-12-16", headline: "Online shopping down until 2027", detail: "Woolworths says the online channel will remain suspended into 2027.", impact: "confirmation", source: SRC.afpWws },
       { at: "2026-12-17", headline: "Vendor trace reports: a dozen+ brand breaches traced to Yotpo Ltd", detail: "Bloomberg and ABC report a growing brand list (Kathmandu, Rip Curl, Bonds, David Jones) traced to the third-party platform. No technical link to the Woolworths database has been established — open question.", impact: "new-finding", source: SRC.bloombergYotpo },
-      { at: "2026-12-22", headline: "Coles ≈+A$234M displaced demand", detail: "Measured competitor sales lift during the disruption window.", impact: "confirmation", source: SRC.bloombergColes },
+      { at: "2026-12-22", headline: "Coles guides ≈A$360M (US$234M) uplift for 8–22 Dec", detail: "Coles' own estimate in its own window — Bloomberg's US$234M headline is the USD conversion of the same guidance, not a second record.", impact: "confirmation", source: SRC.reutersColes },
     ],
     detonatable: {
       origin: "ww-origin",
@@ -482,7 +533,7 @@ export const INCIDENTS: Incident[] = [
         { id: "sim-ww-online", label: "Online order fulfilment", kind: "org", lat: -33.87, lng: 151.21, sensitivity: 0.85, pBase: 0.8, pBasis: "Documented: online shopping suspended after the December 2026 incident (AFP).", regions: ["national"], sectors: ["retail"] },
         { id: "sim-ww-loyalty", label: "Everyday Rewards loyalty platform", kind: "infrastructure", lat: -33.8, lng: 151.1, sensitivity: 0.8, pBase: 0.75, pBasis: "Documented: loyalty access restricted since disclosure (Mallory/Reuters).", regions: ["national"], sectors: ["retail"] },
         { id: "sim-ww-marketplace", label: "MyDeal marketplace sellers", kind: "org", lat: -37.81, lng: 144.96, sensitivity: 0.55, pBase: 0.5, pBasis: "Precedent: MyDeal credential compromise exposed ~2.2M users (Reuters, Oct 2022).", sectors: ["retail"], dependencies: ["marketplace sellers"] },
-        { id: "sim-ww-coles", label: "Competitor demand capture (Coles)", kind: "money", lat: -37.82, lng: 144.95, sensitivity: 0.9, pBase: 0.85, pBasis: "Documented analogue: Coles captured ≈A$234M during the Dec 2026 disruption (Bloomberg).", sectors: ["retail"] },
+        { id: "sim-ww-coles", label: "Competitor demand capture (Coles)", kind: "money", lat: -37.82, lng: 144.95, sensitivity: 0.9, pBase: 0.85, pBasis: "Documented analogue: Coles guided ≈A$360M (US$234M) additional supermarket sales across 8–22 Dec 2026 (Coles guidance per Reuters; Bloomberg headline) — different window and measure from Woolworths' six-day loss, not a zero-sum transfer.", sectors: ["retail"] },
         { id: "sim-ww-produce", label: "Fresh-produce suppliers via group DCs", kind: "org", lat: -36.9, lng: 145.4, sensitivity: 0.5, pBase: 0.45, pBasis: "Modelled: order flows through group distribution centres; sensitivity judgment, not measured coupling.", regions: ["VIC"], sectors: ["retail", "agriculture"], dependencies: ["supermarket supply chain"] },
       ],
     },
@@ -495,7 +546,7 @@ export const INCIDENTS: Incident[] = [
     status: "active",
     startedAt: "2026-12-16",
     summary:
-      "A cyber attack involving the third-party loyalty/marketing platform Yotpo Ltd affected a growing list of Australian brands — Kathmandu, Rip Curl, Bonds, David Jones reported among them, with more than a dozen brands traced to the vendor (Bloomberg, ABC). This is the shared-infrastructure pattern: one vendor, many otherwise unrelated businesses. Each brand's affected status is listed per its own disclosure or the vendor trace; simultaneity is NOT treated as evidence of one shared attack beyond what the trace itself establishes.",
+      "A cyber attack involving the third-party loyalty/marketing platform Yotpo Ltd affected a growing list of Australian brands — Kathmandu, Rip Curl and David Jones confirmed affected via their own alerts; Bonds remains unconfirmed; more than a dozen brands traced to the vendor (Bloomberg, ABC). Vendor timeline (Bazaarvoice notice via the Guardian): unauthorised access 15–22 October 2026, business customers notified 10–11 December, access and extraction confirmed 13 December, contained 14 December; passwords and payment data were not exposed. This is the shared-infrastructure pattern: one vendor, many otherwise unrelated businesses. Each brand's affected status is listed per its own disclosure or the vendor trace; simultaneity is NOT treated as evidence of one shared attack beyond what the trace itself establishes.",
     location: { city: "Multiple brands", state: "national", lat: -47.5, lng: 118 },
     dependencies: ["loyalty marketing platforms", "ecommerce third-party vendors"],
     nodes: [
@@ -511,6 +562,7 @@ export const INCIDENTS: Incident[] = [
         evidence: [
           { statement: "Hacks of more than a dozen Australian businesses traced to third-party service provider Yotpo Ltd.", kind: "reported", source: SRC.bloombergYotpo },
           { statement: "ABC: a cyber attack involving the third-party marketing platform affected a growing list of brands.", kind: "reported", source: SRC.abcYotpo },
+          { statement: "Bazaarvoice's notice (via the Guardian): unauthorised access to the Yotpo environment between 15–22 October 2026; business customers notified 10–11 December; access and extraction confirmed 13 December; contained 14 December. Passwords and payment data were not exposed.", kind: "reported", source: SRC.guardianYotpo },
         ],
         openQuestions: [
           "Which specific data sets did the vendor hold per brand, and what was exfiltrated per brand?",
@@ -520,31 +572,31 @@ export const INCIDENTS: Incident[] = [
         id: "yotpo-kathmandu",
         label: "Kathmandu",
         kind: "org",
-        status: "unknown",
+        status: "confirmed",
         order: 1,
         lat: -37.81,
         lng: 144.96,
         sectors: ["retail"],
         evidence: [
-          { statement: "Named by ABC among the brands affected by the Yotpo platform attack.", kind: "reported", source: SRC.abcYotpo },
+          { statement: "Named by ABC among the brands affected by the Yotpo platform attack; the brand's own statement says card/banking details and shipping/billing addresses were NOT accessed.", kind: "reported", source: SRC.abcYotpo },
         ],
       },
       {
         id: "yotpo-ripcurl",
         label: "Rip Curl",
         kind: "org",
-        status: "unknown",
+        status: "confirmed",
         order: 1,
         lat: -38.34,
         lng: 144.32,
         sectors: ["retail"],
         evidence: [
-          { statement: "Named by ABC among the brands affected by the Yotpo platform attack.", kind: "reported", source: SRC.abcYotpo },
+          { statement: "Named by ABC among the brands affected by the Yotpo platform attack; the brand's own statement says card/banking details and shipping/billing addresses were NOT accessed.", kind: "reported", source: SRC.abcYotpo },
         ],
       },
       {
         id: "yotpo-bonds",
-        label: "Bonds",
+        label: "Bonds — unconfirmed",
         kind: "org",
         status: "unknown",
         order: 1,
@@ -552,32 +604,36 @@ export const INCIDENTS: Incident[] = [
         lng: 151.21,
         sectors: ["retail"],
         evidence: [
-          { statement: "Named by ABC among the brands affected by the Yotpo platform attack.", kind: "reported", source: SRC.abcYotpo },
+          { statement: "Bonds has been referenced in social-media discussion of the vendor breach, but no reachable outlet, brand statement or vendor notice confirms it is affected as of 27 December 2026.", kind: "open-question", source: { name: "Unresolved — monitoring", url: "", date: "2026-12-27" } },
+        ],
+        openQuestions: [
+          "Is Bonds actually affected by the Yotpo vendor breach, and on what evidence?",
         ],
       },
       {
         id: "yotpo-dj",
         label: "David Jones",
         kind: "org",
-        status: "unknown",
+        status: "confirmed",
         order: 1,
         lat: -37.81,
         lng: 144.96,
         sectors: ["retail"],
         evidence: [
-          { statement: "Named in reports of brands affected via the vendor.", kind: "reported", source: SRC.bloombergYotpo },
+          { statement: "David Jones is among the Australian retailers that named Yotpo in customer alerts about the breach.", kind: "reported", source: SRC.sbsYotpo },
         ],
       },
     ],
     edges: [
-      { from: "yotpo-origin", to: "yotpo-kathmandu", relation: "vendor data of", basis: "Brand named in the vendor-trace reporting.", status: "reported", source: SRC.abcYotpo },
-      { from: "yotpo-origin", to: "yotpo-ripcurl", relation: "vendor data of", basis: "Brand named in the vendor-trace reporting.", status: "reported", source: SRC.abcYotpo },
-      { from: "yotpo-origin", to: "yotpo-bonds", relation: "vendor data of", basis: "Brand named in the vendor-trace reporting.", status: "reported", source: SRC.abcYotpo },
-      { from: "yotpo-origin", to: "yotpo-dj", relation: "vendor data of", basis: "Brand named in the vendor-trace reporting.", status: "reported", source: SRC.bloombergYotpo },
+      { from: "yotpo-origin", to: "yotpo-kathmandu", relation: "vendor data of", basis: "Brand named as affected; brand statement on what was not accessed (ABC).", status: "reported", source: SRC.abcYotpo },
+      { from: "yotpo-origin", to: "yotpo-ripcurl", relation: "vendor data of", basis: "Brand named as affected; brand statement on what was not accessed (ABC).", status: "reported", source: SRC.abcYotpo },
+      { from: "yotpo-origin", to: "yotpo-bonds", relation: "vendor data of?", basis: "Referenced in discussion of the vendor trace; no brand-side or independent confirmation as of 27 Dec 2026 — kept as an open question, not a fact.", status: "open" },
+      { from: "yotpo-origin", to: "yotpo-dj", relation: "vendor data of", basis: "Among the retailers naming Yotpo in customer alerts (SBS).", status: "reported", source: SRC.sbsYotpo },
       { from: "yotpo-origin", to: "ww-er-db", relation: "same vendor? UNSHOWN LINK — investigated, not established", basis: "Evidence gate: Woolworths has not named the vendor for its database breach; the vendor trace covers a dozen+ OTHER brands. No technical evidence of a link exists yet — carried as an open question, never as an edge of fact.", status: "open" },
     ],
     timeline: [
-      { at: "2026-12-16", headline: "ABC: Yotpo platform attack hits major retailers", detail: "Growing brand list including Kathmandu, Rip Curl, Bonds.", impact: "new-finding", source: SRC.abcYotpo },
+      { at: "2026-12-16", headline: "ABC: Yotpo platform attack hits major retailers", detail: "Growing brand list — Kathmandu and Rip Curl confirmed affected; Bonds remains unconfirmed.", impact: "new-finding", source: SRC.abcYotpo },
+      { at: "2026-12-22", headline: "Vendor timeline established: access 15–22 October 2026", detail: "Bazaarvoice notice via the Guardian: unauthorised access window, notification 10–11 Dec, extraction confirmed 13 Dec, contained 14 Dec; passwords/payment data not exposed.", impact: "confirmation", source: SRC.guardianYotpo },
       { at: "2026-12-17", headline: "Bloomberg: more than a dozen brands traced to Yotpo Ltd", detail: "Hacks traced to the obscure third-party service provider.", impact: "confirmation", source: SRC.bloombergYotpo },
       { at: "2026-12-25", headline: "Wave retrospectives describe vendor blast radius", detail: "Analyses describe one vendor breach reaching dozens of retailers.", impact: "confirmation", source: SRC.picusWave },
     ],
@@ -598,7 +654,7 @@ export const INCIDENTS: Incident[] = [
     status: "resolving",
     startedAt: "2022-10-12",
     summary:
-      "Ransomware attack detected 12 October 2022; sensitive health records of 9.7 million current and former customers stolen and later published in instalments on the dark web after the ransom was refused. Share price fell 18.1% intraday within a fortnight (~A$1.6B of market value in one week). Consequences kept resolving for years: OAIC civil penalty proceedings (June 2024), ASD sanctions on the associated bulletproof-hosting operator (2025), and Australia's largest data-breach class action settling for A$250M (April 2026).",
+      "Ransomware attack detected 12 October 2022; sensitive health records of 9.7 million current and former customers stolen and later published in instalments on the dark web after the ransom was refused. Share price fell 18.1% intraday (≈A$1.8B of market value shed on the disclosure per the AFR; ABC measured ≈A$1.6B across the first week). Consequences kept resolving for years: APRA's A$250M additional capital requirement (Oct 2023), OAIC civil penalty proceedings (June 2024), ASD sanctions on the associated bulletproof-hosting operator (2025) — and consolidated class actions remain before the Supreme Court of Victoria with NO settlement as of 27 December 2026.",
     location: { city: "Melbourne, VIC", state: "VIC", lat: -37.84, lng: 144.95 },
     soci: "Regulatory context: the breach drove enforcement under the Privacy Act; SOCI-level obligations for critical data holders are statutory context, not a finding.",
     dependencies: ["health insurance", "customer data trust"],
@@ -647,7 +703,7 @@ export const INCIDENTS: Incident[] = [
       },
       {
         id: "mb-shares",
-        label: "Share price −18.1% intraday; ≈A$1.6B in one week",
+        label: "Share price −18.1% intraday; ≈A$1.8B shed on the disclosure",
         kind: "money",
         status: "confirmed",
         order: 1,
@@ -655,11 +711,13 @@ export const INCIDENTS: Incident[] = [
         lng: 144.95,
         sectors: ["health"],
         evidence: [
-          { statement: "Share price dropped 18.1% on Wednesday afternoon to $2.87, its lowest since April 2021; market value dropped A$1.6B in one week.", kind: "confirmed", source: SRC.abcMedibank },
+          { statement: "Share price dropped 18.1% on Wednesday afternoon to $2.87, its lowest since April 2021 (26 October 2022).", kind: "confirmed", source: SRC.abcMedibank },
+          { statement: "AFR, same day: \"Medibank sheds $1.8b as every member's data accessed\" — the insurer's shares sank more than 18 per cent to close at $2.87.", kind: "reported", source: SRC.afrMedibank },
         ],
         metrics: [
           { label: "Intraday fall (26 Oct 2022)", value: "−18.1%", source: SRC.abcMedibank },
-          { label: "Market value lost in one week", value: "≈A$1.6B", source: SRC.abcMedibank },
+          { label: "Market value shed on the data-access disclosure (AFR)", value: "≈A$1.8B", source: SRC.afrMedibank },
+          { label: "Market value drop across the first week (ABC)", value: "≈A$1.6B", source: SRC.abcMedibank },
         ],
       },
       {
@@ -676,7 +734,7 @@ export const INCIDENTS: Incident[] = [
       },
       {
         id: "mb-settlement",
-        label: "Class action settled A$250M (Apr 2026)",
+        label: "Class actions before the courts — NO settlement as of 27 Dec 2026",
         kind: "money",
         status: "confirmed",
         order: 2,
@@ -684,9 +742,13 @@ export const INCIDENTS: Incident[] = [
         lng: 144.95,
         sectors: ["health"],
         evidence: [
-          { statement: "Australia's largest data-breach class action settled for A$250 million.", kind: "reported", source: SRC.cybersecAuSettlement },
+          { statement: "Consolidated shareholder and consumer representative actions against Medibank are before the Supreme Court of Victoria (mediation was ordered, Medibank is defending); no settlement has been reached.", kind: "confirmed", source: SRC.supremeCourtMedibank },
+          { statement: "The OAIC civil penalty proceeding continues separately; as of late 2026 there is no settlement and no claims process.", kind: "reported", source: SRC.capitalBriefMedibank },
         ],
-        metrics: [{ label: "Class action settlement", value: "A$250M", source: SRC.cybersecAuSettlement }],
+        metrics: [
+          { label: "Class action settlement", value: "None — before the courts as of 27 Dec 2026", source: SRC.supremeCourtMedibank },
+          { label: "APRA additional capital requirement (Oct 2023) — not a settlement", value: "A$250M", source: SRC.cyberdailyMedibank },
+        ],
       },
       {
         id: "mb-sanctions",
@@ -706,23 +768,24 @@ export const INCIDENTS: Incident[] = [
       { from: "mb-origin", to: "mb-darkweb", relation: "data published from", basis: "OAIC timeline; publication followed refused ransom.", status: "confirmed", source: SRC.oaicMedibankTimeline },
       { from: "mb-origin", to: "mb-shares", relation: "market reaction to", basis: "ASX trading in the fortnight after disclosure.", status: "confirmed", source: SRC.abcMedibank },
       { from: "mb-9m7", to: "mb-oaic", relation: "regulatory response to", basis: "OAIC proceedings rest on the alleged privacy interference.", status: "confirmed", source: SRC.oaicMedibank },
-      { from: "mb-9m7", to: "mb-settlement", relation: "litigation over", basis: "The class action is the private-law consequence of the same interference.", status: "reported", source: SRC.cybersecAuSettlement },
+      { from: "mb-9m7", to: "mb-settlement", relation: "litigation over", basis: "The consolidated class actions are the private-law consequence of the same privacy interference — still before the courts, no settlement as of 27 Dec 2026.", status: "reported", source: SRC.supremeCourtMedibank },
       { from: "mb-oaic", to: "mb-sanctions", relation: "attribution → sanctions", basis: "Government sanctions target the operator associated with the breach.", status: "reported", source: SRC.asdActr },
     ],
     timeline: [
       { at: "2022-10-12", headline: "Suspicious activity detected", detail: "Suspicious activity detected and reported to Medibank's CEO.", impact: "new-finding", source: SRC.upguardMedibank },
-      { at: "2022-10-25", headline: "Shares fall 18.1%; ≈A$1.6B in a week", detail: "Trading in the fortnight after disclosure.", impact: "confirmation", source: SRC.abcMedibank },
+      { at: "2022-10-25", headline: "Shares fall 18.1%; ≈A$1.8B shed on the disclosure", detail: "AFR: market value sheds $1.8b as every member's data accessed; ABC measures ≈A$1.6B across the first week.", impact: "confirmation", source: SRC.afrMedibank },
       { at: "2022-11-09", headline: "Dark-web publication begins", detail: "First segment of customer data published after the ransom was refused.", impact: "new-finding", source: SRC.upguardMedibank },
       { at: "2022-12-01", headline: "Publication window closes", detail: "OAIC timeline: data published on dark-web sites 9 November – 1 December 2022.", impact: "confirmation", source: SRC.oaicMedibankTimeline },
+      { at: "2023-10-03", headline: "APRA imposes A$250M additional capital requirement", detail: "Prudential response to the breach — a capital requirement, not a settlement.", impact: "new-finding", source: SRC.cyberdailyMedibank },
       { at: "2024-06-05", headline: "OAIC commences civil penalty proceedings", detail: "Federal Court proceedings alleging serious privacy interference for 9.7M Australians.", impact: "new-finding", source: SRC.oaicMedibank },
+      { at: "2025-03", headline: "Consolidated class actions proceed; mediation ordered", detail: "Supreme Court of Victoria group proceedings: mediation ordered by 31 March 2025; Medibank defending. No settlement as of 27 December 2026.", impact: "correction", source: SRC.supremeCourtMedibank },
       { at: "2025-10-14", headline: "Sanctions on ZServers reported", detail: "ASD annual report records sanctions for the role in the breach.", impact: "confirmation", source: SRC.asdActr },
-      { at: "2026-04-03", headline: "Class action settles for A$250M", detail: "Australia's largest data-breach class action settlement.", impact: "confirmation", source: SRC.cybersecAuSettlement },
     ],
     detonatable: {
       origin: "mb-origin",
       originLabel: "Health insurer claims & member data stack",
       children: [
-        { id: "sim-mb-members", label: "Member trust & retention", kind: "money", lat: -37.84, lng: 144.95, sensitivity: 0.75, pBase: 0.65, pBasis: "Documented analogue: share fall of 18.1% and A$1.6B weekly loss followed disclosure (ABC).", sectors: ["health"] },
+        { id: "sim-mb-members", label: "Member trust & retention", kind: "money", lat: -37.84, lng: 144.95, sensitivity: 0.75, pBase: 0.65, pBasis: "Documented analogue: share fall of 18.1% and ≈A$1.8B shed on the disclosure followed (AFR/ABC).", sectors: ["health"] },
         { id: "sim-mb-health-sector", label: "Health-sector data handling review", kind: "regulator", lat: -35.28, lng: 149.13, sensitivity: 0.6, pBase: 0.5, pBasis: "Documented analogue: OAIC penalty proceedings followed (OAIC, Jun 2024).", sectors: ["health"] },
       ],
     },
@@ -970,6 +1033,7 @@ export const INCIDENTS: Incident[] = [
         dependencies: ["marketplace sellers", "online retail"],
         evidence: [
           { statement: "A compromised user credential was used to access MyDeal systems, exposing data of nearly 2.2 million users.", kind: "confirmed", source: SRC.reutersMydeal },
+          { statement: "Woolworths Group's own media release confirms the credential compromise and the exposure scope.", kind: "confirmed", source: SRC.wwGroupMydeal },
           { statement: "No payment details, account passwords, or passport/driver's licence IDs were exposed, according to MyDeal.", kind: "reported", source: SRC.bitdefenderMydeal },
         ],
         metrics: [{ label: "Users exposed", value: "≈2,200,000", source: SRC.reutersMydeal }],
@@ -1023,8 +1087,8 @@ export const BACKTEST_PREDICTIONS: BacktestPrediction[] = [
     issuedAt: "2023-06-01",
     horizon: "3.5 years",
     basis: "Analogue base rate: large Australian data-breach class actions have historically settled rather than run to judgment.",
-    outcome: "correct",
-    outcomeSource: SRC.cybersecAuSettlement,
+    outcome: "incorrect",
+    outcomeSource: SRC.supremeCourtMedibank,
   },
   {
     incidentId: "optus-2022",

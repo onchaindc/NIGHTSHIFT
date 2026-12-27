@@ -71,7 +71,7 @@ export interface Detonation {
 }
 
 export const DETONATE_DISCLAIMER =
-  "SIMULATION — hypothetical disruption, clearly distinguishable from real incidents. Probabilities are analogue-derived modelled estimates with explicit assumptions, not measurements. Confirmed historical facts are never altered by a simulation.";
+  "SIMULATION — hypothetical disruption, clearly distinguishable from real incidents. Probabilities are analogue-derived modelled estimates with explicit assumptions, not measurements. Method: each probability is a single point estimate — analogue base rate × scenario multiplier (best 0.6 / baseline 1 / worst 1.5) × depth decay (×0.75 from level 2), clamped to [0.02, 0.97] — no sampling, no trials, one point estimate per node. Confirmed historical facts are never altered by a simulation.";
 
 function clampP(p: number): number {
   return Math.min(0.97, Math.max(0.02, Math.round(p * 100) / 100));
