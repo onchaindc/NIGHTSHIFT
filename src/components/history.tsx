@@ -71,7 +71,7 @@ export default function HistoryView() {
 
   useEffect(() => {
     void refresh();
-    const id = setInterval(refresh, 2500);
+    const id = setInterval(refresh, 10000);
     return () => clearInterval(id);
   }, [refresh]);
 
