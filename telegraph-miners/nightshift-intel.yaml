@@ -215,19 +215,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Topic or question to synthesise"
-  - path: "/api/miner/sports"
-    external_path: "/api/miner/sports"
-    method: "GET"
-    description: "Score and status for a named fixture."
-    intents:
-      - "SPORTS_SCORE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "game"
-            type: "string"
-            intents: ['*']
-            description: "Teams or fixture, e.g. Lakers vs Celtics"
 input_schema:
   type: object
   properties:
@@ -495,17 +482,6 @@ intent_mapping:
       source_count: { path: source_count }
       sources: { path: sources }
       brief: { path: brief }
-  SPORTS_SCORE_GENERAL:
-    endpoint: "/api/miner/sports"
-    input:
-      game: { from: game }
-    output:
-      home_team: { path: home_team }
-      away_team: { path: away_team }
-      home_score: { path: home_score }
-      away_score: { path: away_score }
-      status: { path: status }
-      date: { path: date }
 semantics:
   supported_intents:
       - "THREAT_INTELLIGENCE_INDICATOR"
@@ -522,7 +498,6 @@ semantics:
       - "ACADEMIC_SEARCH_GENERAL"
       - "RESEARCH_QUERY_GENERAL"
       - "RESEARCH_SYNTHESIS_GENERAL"
-      - "SPORTS_SCORE_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"
