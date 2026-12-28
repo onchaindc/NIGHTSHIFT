@@ -87,7 +87,7 @@ export const COMMON_PORT_SERVICES: [number, string][] = [
   [80, "http"], [110, "pop3"], [143, "imap"], [443, "https"], [465, "smtps"],
   [587, "submission"], [993, "imaps"], [995, "pop3s"], [1433, "ms-sql"],
   [1723, "pptp"], [3306, "mysql"], [3389, "ms-rdp"], [5432, "postgres"],
-  [6379, "redis"], [8080, "http-alt"], [8443, "https-alt"], [8880, "http-alt"],
+  [6379, "redis"], [123, "ntp"], [8080, "http-alt"], [8443, "https-alt"], [8880, "http-alt"],
   [27017, "mongod"], [25565, "minecraft"],
 ];
 
@@ -97,7 +97,7 @@ const SERVICE_BY_PORT = new Map<number, string>(COMMON_PORT_SERVICES);
 const BANNER_PORTS = new Set([21, 22, 23, 25, 110, 143, 587, 3389, 6379, 25565]);
 
 const SCAN_NOTE =
-  "bounded connect-scan — one TCP connect per listed port with a banner read only; no service brute-force, no vulnerability probing; the scan list is the 24 common service ports unioned with the public Shodan InternetDB record for the IP";
+  `bounded connect-scan — one TCP connect per listed port with a banner read only; no service brute-force, no vulnerability probing; the scan list is the ${COMMON_PORT_SERVICES.length} common service ports unioned with the public Shodan InternetDB record for the IP`;
 
 export interface TcpProbeResult {
   port: number;
@@ -699,7 +699,7 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
   // judgment evaluator anchors on exactly that statement.
   const portBits = openPorts.map((o) => {
     const svc = `${o.port}/tcp (${o.service}`;
-    if (!o.live) return `${svc} — reported by Shodan InternetDB, not confirmed live from this vantage))`.replace("))", ")");
+    if (!o.live) return `${svc} — open per Shodan's public scan record of this IP; the live connect was not answered from this vantage))`.replace("))", ")");
     const bits: string[] = [];
     if (o.banner) bits.push(`banner "${o.banner}"`);
     if (o.port === 443) {

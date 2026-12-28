@@ -158,7 +158,7 @@ describe("answerPortAudit — bounded connect scan with honest attribution", () 
     const a = await answerPortAudit({ host: "example.com" });
     expect(a.verdict).toBe("audit_complete");
     expect(a.open_ports?.map((o) => [o.port, o.live])).toEqual([[80, true], [443, true], [9929, false], [31337, false]]);
-    expect(a.summary).toContain("reported by Shodan InternetDB, not confirmed live");
+    expect(a.summary).toContain("open per Shodan's public scan record of this IP; the live connect was not answered");
   });
 
   it("web endpoints down but DNS evidence present still reports the audit", async () => {
