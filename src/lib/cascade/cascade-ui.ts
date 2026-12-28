@@ -25,6 +25,14 @@ export function project(lng: number, lat: number): { x: number; y: number } {
   return { x: (lng - 112) * 23.81, y: (-lat - 10.5) * 24 };
 }
 
+/** Plain words for where a node sits in the chain. */
+export function orderLabel(order: number): string {
+  if (order <= 0) return "Starting point";
+  if (order === 1) return "One step away";
+  if (order === 2) return "Two steps away";
+  return "Three steps away";
+}
+
 /* ------------------------------------------------------------------ */
 /* Detonate — hypothetical disruption propagation                      */
 /* ------------------------------------------------------------------ */
