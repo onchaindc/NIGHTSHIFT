@@ -52,6 +52,7 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "verify", dir: "verify", label: "Claim verifier", intent: "*_VERIFY family (cross-miner claim re-check)", probe: { query: "Verify the claim that BTC trades at 100000 dollars" } },
   { slug: "asof", dir: "asof", label: "As-of guard", intent: "freshness/replay guard (no canonical intent)", probe: { query: "Is this crypto receipt from 2026-12-22T11:59:00Z still fresh" } },
   { slug: "filing", dir: "filing", label: "SEC filings", intent: "REGULATORY_FILING_MONITOR_GENERAL", probe: { query: "What are the latest SEC filings for Amazon?" } },
+  { slug: "counterparty", dir: "counterparty", label: "Disclosed counterparties", intent: "B2B_IDENTITY_ENRICHMENT_GENERAL", probe: { query: "Who are Inghams' disclosed counterparties?" } },
   { slug: "event", dir: "event", label: "Event hazards", intent: "EVENT_HAZARD_VERIFY", probe: { query: "Is there any severe weather hazard for a concert in Miami this weekend?" } },
   { slug: "fleet", dir: "fleet", label: "Aircraft movement", intent: "AIRCRAFT_MOVEMENT_CHECK", probe: { query: "Where is the aircraft with ICAO hex 4CA2B6 right now?" } },
   { slug: "fingerprint", dir: "fingerprint", label: "Infrastructure fingerprint", intent: "DNS_RECORD_LOOKUP_GENERAL + SSL_VERIFICATION_CERT + IP_GEOLOCATION_GENERAL (composite)", probe: { query: "Fingerprint the infrastructure behind example.com" } },

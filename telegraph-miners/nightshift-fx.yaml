@@ -58,6 +58,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Amount to convert (optional)"
+          - name: "currency"
+            type: "string"
+            intents: ['*']
+            description: "Currency code quoted per US dollar, e.g. CAD"
 
 input_schema:
   type: object
@@ -83,6 +87,10 @@ output_schema:
     - "available"
 
   properties:
+    rate:
+      type: [number, "null"]
+    currency:
+      type: [string, "null"]
     available:
       type: "boolean"
     rates:
@@ -137,33 +145,24 @@ output_schema:
         - "null"
 
 intent_mapping:
-  FX_NOW_EUR:
-    endpoint: "/api/miner/fx"
-    input:
-      query: { from: query }
-      base: { from: base }
-      symbols: { from: symbols }
-    output:
-      rates: { path: rates }
-      rate_date: { path: rate_date }
   FX_NOW_CAD:
     endpoint: "/api/miner/fx"
     input:
-      query: { from: query }
-      base: { from: base }
-      symbols: { from: symbols }
+      currency: { from: currency }
     output:
-      rates: { path: rates }
-      rate_date: { path: rate_date }
+      rate: { path: rate }
+  FX_NOW_EUR:
+    endpoint: "/api/miner/fx"
+    input:
+      currency: { from: currency }
+    output:
+      rate: { path: rate }
   FX_NOW_SEK:
     endpoint: "/api/miner/fx"
     input:
-      query: { from: query }
-      base: { from: base }
-      symbols: { from: symbols }
+      currency: { from: currency }
     output:
-      rates: { path: rates }
-      rate_date: { path: rate_date }
+      rate: { path: rate }
 semantics:
   supported_intents:
       - "FX_NOW_EUR"

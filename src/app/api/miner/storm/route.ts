@@ -44,6 +44,16 @@ export interface StormAnswer {
   verdict: "alerts_active" | "no_active_alerts" | "area_not_resolved" | "unsupported_region" | "upstream_error";
   area_code: string | null;
   area_name: string | null;
+  // STORM_ALERT_GENERAL's published contract: the request builder sends
+  // `location` (+ window_hours) and the evaluator grades `risk_score` (0-1),
+  // alongside risk_level (LOW/MODERATE/HIGH/SEVERE), peak_gust_kmh,
+  // precipitation_mm and window.
+  location: string | null;
+  risk_score: number | null;
+  risk_level: "LOW" | "MODERATE" | "HIGH" | "SEVERE" | null;
+  peak_gust_kmh: number | null;
+  precipitation_mm: number | null;
+  window: string | null;
   active_count: number | null;
   worst_severity: string | null;
   worst_event: string | null;
@@ -62,6 +72,12 @@ function answer(partial: Partial<StormAnswer> & Pick<StormAnswer, "verdict" | "c
     label: "",
     area_code: null,
     area_name: null,
+    location: null,
+    risk_score: null,
+    risk_level: null,
+    peak_gust_kmh: null,
+    precipitation_mm: null,
+    window: null,
     active_count: null,
     worst_severity: null,
     worst_event: null,
@@ -104,7 +120,10 @@ const SEVERITY_RANK: Record<string, number> = { extreme: 4, severe: 3, moderate:
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
-  const areaParam = param(url, ["state", "area", "place", "region"]);
+  // The intent's request builder sends `location` (the place) and an optional
+  // `window_hours` to assess.
+  const areaParam = param(url, ["state", "area", "place", "region", "location"]);
+  const windowHours = Number(param(url, ["window_hours", "window"])) || 24;
 
   const text = `${areaParam} ${query}`.toLowerCase();
   if (NON_US.some((c) => text.includes(c))) {
@@ -160,6 +179,19 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     if (!acc || rank > acc.rank) return { sev, rank, ev: p.event ?? "unknown event" };
     return acc;
   }, null);
+  const locationName = STATES[area.toLowerCase()];
+  // The intent's graded read: an overall 0-1 disruption risk and its named
+  // grade, derived from the same live alert board (never a guessed forecast):
+  // no alerts → 0; each active alert contributes by its own severity rank.
+  const rank = worst?.rank ?? 0;
+  const riskScore = features.length === 0 ? 0 : Math.min(1, Math.round(((rank * 0.2) + Math.min(features.length, 5) * 0.04) * 1e6) / 1e6);
+  const riskLevel: StormAnswer["risk_level"] =
+    features.length === 0 ? "LOW"
+    : rank >= 4 ? "SEVERE"
+    : rank === 3 ? "HIGH"
+    : rank === 2 ? "MODERATE"
+    : "LOW";
+  const windowNote = `next ${windowHours} h (NWS active-alert board, read live)`;
   const top = props.slice(0, 5).map((p) => ({
     event: p.event ?? "unknown event",
     area_desc: p.areaDesc ?? null,
@@ -176,7 +208,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         verified: true,
         verdict: "no_active_alerts",
         area_code: area,
-        area_name: STATES[area.toLowerCase()],
+        area_name: locationName,
+        location: locationName,
+        risk_score: riskScore,
+        risk_level: riskLevel,
+        peak_gust_kmh: null,
+        precipitation_mm: null,
+        window: windowNote,
         active_count: 0,
         alerts: [],
         confidence: 0.95,
@@ -193,7 +231,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       verified: true,
       verdict: "alerts_active",
       area_code: area,
-      area_name: STATES[area.toLowerCase()],
+      area_name: locationName,
+      location: locationName,
+      risk_score: riskScore,
+      risk_level: riskLevel,
+      // Gust and precipitation figures are not published by the alert board —
+      // reported null rather than estimated from a feed that does not carry them.
+      peak_gust_kmh: null,
+      precipitation_mm: null,
+      window: windowNote,
       active_count: features.length,
       worst_severity: worst?.sev ?? null,
       worst_event: worst?.ev ?? null,

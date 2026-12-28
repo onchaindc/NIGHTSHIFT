@@ -144,12 +144,11 @@ intent_mapping:
   SENTIMENT_ANALYSIS_GENERAL:
     endpoint: "/api/miner/sentiment"
     input:
-      query: { from: query }
       text: { from: text }
     output:
       sentiment: { path: sentiment }
-      score: { path: score_normalized }
-      matched_terms: { path: matched_terms }
+      score: { path: score }
+      reason: { path: reason }
 semantics:
   supported_intents:
       - "SENTIMENT_ANALYSIS_GENERAL"
