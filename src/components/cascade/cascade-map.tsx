@@ -1064,7 +1064,7 @@ export function CascadeMap({
             <button
               type="button"
               className="cg-popcard-cta"
-              onClick={(e) => { e.stopPropagation(); pop.state.seed.onCta?.(); }}
+              onClick={(e) => { e.stopPropagation(); pop.state.seed.onCta?.(); setPinnedCard(null); }}
             >
               {pop.state.seed.cta ?? "Open details"}
             </button>
