@@ -48,6 +48,14 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "US state or territory code (FL, TX, ...); overrides the question"
+          - name: "location"
+            type: "string"
+            intents: ['*']
+            description: "The place to assess storm risk for"
+          - name: "window_hours"
+            type: "integer"
+            intents: ['*']
+            description: "Window to assess, in hours (default 24)"
 
 input_schema:
   type: object
@@ -68,6 +76,18 @@ output_schema:
     - "verified"
 
   properties:
+    location:
+      type: [string, "null"]
+    risk_score:
+      type: [number, "null"]
+    risk_level:
+      type: [string, "null"]
+    peak_gust_kmh:
+      type: [number, "null"]
+    precipitation_mm:
+      type: [number, "null"]
+    window:
+      type: [string, "null"]
     verified:
       type: "boolean"
     active_count:
@@ -134,13 +154,15 @@ intent_mapping:
   STORM_ALERT_GENERAL:
     endpoint: "/api/miner/storm"
     input:
-      query: { from: query }
-      state: { from: state }
+      location: { from: location }
+      window_hours: { from: window_hours }
     output:
-      active_count: { path: active_count }
-      worst_severity: { path: worst_severity }
-      worst_event: { path: worst_event }
-      area_code: { path: area_code }
+      location: { path: location }
+      risk_score: { path: risk_score }
+      risk_level: { path: risk_level }
+      peak_gust_kmh: { path: peak_gust_kmh }
+      precipitation_mm: { path: precipitation_mm }
+      window: { path: window }
 semantics:
   supported_intents:
       - "STORM_ALERT_GENERAL"

@@ -137,12 +137,11 @@ intent_mapping:
     endpoint: "/api/miner/tgn"
     input:
       question: { from: question }
-      query: { from: query }
-      topic: { from: topic }
     output:
-      topic: { path: topic }
-      facts: { path: facts }
-      live_counts: { path: live_counts }
+      answer: { path: answer }
+      knowledge_topic: { path: knowledge_topic }
+      sources: { path: sources }
+      brief: { path: brief }
 semantics:
   supported_intents:
       - "TELEGRAPH_KNOWLEDGE_GENERAL"

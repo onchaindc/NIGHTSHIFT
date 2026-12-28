@@ -44,6 +44,11 @@ export interface WikiWatchAnswer {
   revisions: WikiRevision[];
   latestRevision: string | null;
   pageUrl: string | null;
+  // RESEARCH_QUERY_GENERAL's published field list (answer, source_count,
+  // sources, brief) — the watched Wikipedia page is the source of record.
+  source_count: number | null;
+  sources: string[];
+  brief: string | null;
   retrieved_at: string;
   answer: string | null;
   confidence: number;
@@ -61,17 +66,31 @@ export function extractPageTitle(query: string, explicit?: string | null): strin
 }
 
 async function watchPage(page: string, limit: number): Promise<WikiWatchAnswer> {
-  const envelope = (partial: Partial<WikiWatchAnswer> & Pick<WikiWatchAnswer, "verdict" | "confidence" | "reason">): WikiWatchAnswer => ({
-    available: false,
-    page,
-    canonicalPage: null,
-    revisions: [],
-    latestRevision: null,
-    pageUrl: null,
-    retrieved_at: new Date().toISOString(),
-    answer: null,
-    ...partial,
-  });
+  const envelope = (partial: Partial<WikiWatchAnswer> & Pick<WikiWatchAnswer, "verdict" | "confidence" | "reason">): WikiWatchAnswer => {
+    const out: WikiWatchAnswer = {
+      available: false,
+      page,
+      canonicalPage: null,
+      revisions: [],
+      latestRevision: null,
+      pageUrl: null,
+      source_count: null,
+      sources: [],
+      brief: null,
+      retrieved_at: new Date().toISOString(),
+      answer: null,
+      ...partial,
+    };
+    // The intent's published fields, derived from the same page read. The
+    // canonical Wikipedia page (and its revision permalinks once read) are
+    // the sources; the brief is the answer in one line.
+    if (out.pageUrl) {
+      out.sources = [out.pageUrl, ...out.revisions.slice(0, 3).map((r) => r.url)];
+      out.source_count = out.sources.length;
+    }
+    if (out.answer && out.brief == null) out.brief = out.answer.replace(/\s+/g, " ").trim().slice(0, 160);
+    return out;
+  };
 
   const apiUrl =
     `${WIKI_API}?action=query&prop=revisions&titles=${encodeURIComponent(page)}` +
@@ -144,7 +163,9 @@ async function watchPage(page: string, limit: number): Promise<WikiWatchAnswer> 
 // stubbed global fetch); the served route is the minerRoute-wrapped GET.
 export async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = (url.searchParams.get("query") ?? "").trim();
+  // RESEARCH_QUERY_GENERAL's request builder sends `question`; the `query`
+  // alias is kept for existing callers.
+  const query = (url.searchParams.get("query") ?? url.searchParams.get("question") ?? url.searchParams.get("q") ?? "").trim();
   const explicit = url.searchParams.get("page");
   const limitRaw = Number(url.searchParams.get("limit") ?? "10");
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 25) : 10;
@@ -159,6 +180,9 @@ export async function handle(req: NextRequest): Promise<NextResponse> {
         revisions: [],
         latestRevision: null,
         pageUrl: null,
+        source_count: null,
+        sources: [],
+        brief: null,
         retrieved_at: new Date().toISOString(),
         answer: null,
         confidence: 0,

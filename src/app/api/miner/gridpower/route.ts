@@ -57,6 +57,14 @@ export interface GridAnswer {
   area: string | null;
   area_label: string | null;
   price_eur_mwh: number | null;
+  // GRID_POWER_PRICE_GENERAL's published contract: the request builder sends
+  // node_or_zone + interval_start and the response carries
+  // lmp_usd_per_mwh / node_or_zone / market / interval_start / currency.
+  node_or_zone: string | null;
+  market: string | null;
+  interval_start: string | null;
+  currency: string | null;
+  lmp_usd_per_mwh: number | null;
   hour_utc: string | null;
   previous_price_eur_mwh: number | null;
   day_average_eur: number | null;
@@ -76,6 +84,11 @@ function answer(partial: Partial<GridAnswer> & Pick<GridAnswer, "verdict" | "con
     area: null,
     area_label: null,
     price_eur_mwh: null,
+    node_or_zone: null,
+    market: null,
+    interval_start: null,
+    currency: null,
+    lmp_usd_per_mwh: null,
     hour_utc: null,
     previous_price_eur_mwh: null,
     day_average_eur: null,
@@ -138,10 +151,33 @@ async function readAwattar(host: "api.awattar.de" | "api.awattar.at"): Promise<P
   });
 }
 
+/** USD per EUR, read from the ECB reference table via Frankfurter (keyless,
+ *  cached 1 h) — the disclosed conversion behind lmp_usd_per_mwh. Null when
+ *  the FX read fails: no converted price is guessed. */
+async function usdPerEur(): Promise<number | null> {
+  return cached("fx-ecb-usd-eur", 60 * 60_000, async () => {
+    try {
+      const res = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD", {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return null;
+      const body = (await res.json()) as { rates?: { USD?: number } };
+      const v = Number(body.rates?.USD);
+      return Number.isFinite(v) && v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
-  const areaParam = param(url, ["area", "zone", "region", "hub"]);
+  // The intent's request builder sends node_or_zone (+ interval_start, the
+  // settlement interval to quote; latest when absent).
+  const areaParam = param(url, ["area", "zone", "region", "hub", "node_or_zone"]);
+  const intervalStartParam = param(url, ["interval_start", "interval", "from"]);
   const text = `${areaParam} ${query}`.toLowerCase();
 
   if (/australia|\bnem\b|aemo|sydney|melbourne|\bnsw\b|victoria|\bqld\b|denmark|\bdk1\b|\bdk2\b|copenhagen|jutland|sweden|\bse3\b|\bse4\b|stockholm|norway|\bno2\b|oslo|netherlands|belgium|france/.test(text)) {
@@ -194,12 +230,18 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const latest = priced[0];
+  // The settlement interval to quote: the builder's interval_start when it
+  // names one, otherwise the latest priced hour.
+  const wantedMs = intervalStartParam ? Date.parse(intervalStartParam) : NaN;
+  const latest = Number.isFinite(wantedMs)
+    ? [...priced].sort((a, b) => Math.abs(a.tsMs - wantedMs) - Math.abs(b.tsMs - wantedMs))[0]
+    : priced[0];
   const prev = priced[1] ?? null;
   const dayKey = new Date(latest.tsMs).toISOString().slice(0, 10);
   const dayRows = priced.filter((p) => new Date(p.tsMs).toISOString().slice(0, 10) === dayKey);
   const dayAvg = dayRows.length ? dayRows.reduce((s, p) => s + p.price, 0) / dayRows.length : null;
   const hourUtc = new Date(latest.tsMs).toISOString();
+  const usdPerEurValue = await usdPerEur();
 
   return NextResponse.json(
     answer({
@@ -209,11 +251,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       area: zone.code,
       area_label: zone.label,
       price_eur_mwh: Math.round(latest.price * 100) / 100,
+      // The intent's published field list. The served feed quotes EUR/MWh;
+      // lmp_usd_per_mwh is the same reading converted at the ECB reference
+      // rate (source and rate disclosed below) — null when that FX read fails,
+      // never a guess.
+      node_or_zone: zone.code,
+      market: "day-ahead",
+      interval_start: hourUtc,
+      currency: "EUR",
+      lmp_usd_per_mwh: usdPerEurValue !== null ? Math.round(latest.price * usdPerEurValue * 100) / 100 : null,
       hour_utc: hourUtc,
       previous_price_eur_mwh: prev ? Math.round(prev.price * 100) / 100 : null,
       day_average_eur: dayAvg !== null ? Math.round(dayAvg * 100) / 100 : null,
       confidence: 0.93,
-      reason: `${zone.source === "elering" ? "Elering's own Nord Pool publication" : zone.source === "awattar-at" ? "aWATTar's Austrian market feed" : "aWATTar's German market feed"} returned ${priced.length} priced row(s) for ${zone.code}, latest hour ${hourUtc} (source verified to carry current data, cached 10 min).`,
+      reason: `${zone.source === "elering" ? "Elering's own Nord Pool publication" : zone.source === "awattar-at" ? "aWATTar's Austrian market feed" : "aWATTar's German market feed"} returned ${priced.length} priced row(s) for ${zone.code}, latest hour ${hourUtc} (source verified to carry current data, cached 10 min).${usdPerEurValue !== null ? ` lmp_usd_per_mwh converted at the ECB reference rate (1 EUR = ${usdPerEurValue} USD, Frankfurter).` : " The EUR→USD conversion read failed; lmp_usd_per_mwh stays null rather than guessed."}`,
       answer: `${zone.label}: latest wholesale price ${Math.round(latest.price * 100) / 100} EUR/MWh for hour ${hourUtc}${prev ? `, previous ${Math.round(prev.price * 100) / 100} EUR/MWh` : ""}${dayAvg !== null ? `, ${dayKey} day average ${Math.round(dayAvg * 100) / 100} EUR/MWh` : ""}. Source: ${zone.source === "elering" ? "Elering NPS (Estonian TSO Nord Pool publication)" : `aWATTar (${zone.code})`} — keyless, read live. Zones served: ${ZONES.map((z) => z.code).join(", ")}.`,
     }),
     { headers: jsonHeaders(600, 3600) },

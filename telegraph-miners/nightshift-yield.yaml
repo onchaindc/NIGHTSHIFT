@@ -51,6 +51,14 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Chain name (ethereum, base, solana)"
+          - name: "project"
+            type: "string"
+            intents: ['*']
+            description: "Lending protocol, e.g. aave-v3"
+          - name: "symbol"
+            type: "string"
+            intents: ['*']
+            description: "Asset of the pool, e.g. USDC"
 
 input_schema:
   type: object
@@ -74,6 +82,14 @@ output_schema:
     - "verified"
 
   properties:
+    supply_apy:
+      type: [number, "null"]
+    project:
+      type: [string, "null"]
+    symbol:
+      type: [string, "null"]
+    chain:
+      type: [string, "null"]
     verified:
       type: "boolean"
     best_apy:
@@ -134,13 +150,11 @@ intent_mapping:
   CRYPTO_YIELD_RATE_GENERAL:
     endpoint: "/api/miner/yield"
     input:
-      query: { from: query }
-      protocol: { from: protocol }
+      project: { from: project }
+      symbol: { from: symbol }
       chain: { from: chain }
     output:
-      best_apy: { path: best_apy }
-      best_pool: { path: best_pool }
-      best_tvl_usd: { path: best_tvl_usd }
+      supply_apy: { path: supply_apy }
 semantics:
   supported_intents:
       - "CRYPTO_YIELD_RATE_GENERAL"
