@@ -1,0 +1,112 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-intel
+protocol: "generic"
+name: Nightshift Intel Pack
+description: >-
+  Threat, CVE, registry, news, weather, research and related intel.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 4
+cache_ttl_sec: 60
+circuit_threshold: 8
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/pack/intel"
+    external_path: "/api/miner/pack/intel"
+    method: "GET"
+    description: "Intel pack. Pass intent= plus query."
+    intents:
+      - "THREAT_INTELLIGENCE_INDICATOR"
+      - "THREAT_IP_REPUTATION_GENERAL"
+      - "CVE_LOOKUP_CVSS"
+      - "VULNERABILITY_TRIAGE_GENERAL"
+      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
+      - "REGULATORY_FILING_MONITOR_GENERAL"
+      - "NEWS_HEADLINES_GENERAL"
+      - "NEWS_SEARCH_GENERAL"
+      - "SENTIMENT_ANALYSIS_GENERAL"
+      - "WEATHER_CHECK_TEMPERATURE"
+      - "WEATHER_FORECAST_GENERAL"
+      - "WEATHER_FORECAST_VERIFY_GENERAL"
+      - "STORM_ALERT_GENERAL"
+      - "AIR_QUALITY_INDEX_GENERAL"
+      - "GRAMMAR_SPELL_CHECK_GENERAL"
+      - "ACADEMIC_SEARCH_GENERAL"
+      - "RESEARCH_QUERY_GENERAL"
+      - "RESEARCH_SYNTHESIS_GENERAL"
+      - "SPORTS_SCORE_GENERAL"
+      - "PACKAGE_STATUS_GENERAL"
+      - "TELEGRAPH_KNOWLEDGE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "intent"
+            type: "string"
+            intents: ['*']
+            description: "Catalog intent name"
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "Plain-language question"
+input_schema:
+  type: object
+  properties:
+    query: { type: string }
+    intent: { type: string }
+  additionalProperties: true
+output_schema:
+  type: object
+  required: [available]
+  properties:
+    available: { type: boolean }
+    verified: { type: [boolean, "null"] }
+    verdict: { type: [string, "null"] }
+    answer: { type: [string, "null"] }
+intent_mapping:
+  THREAT_INTELLIGENCE_INDICATOR:
+    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "THREAT_INTELLIGENCE_INDICATOR", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  CVE_LOOKUP_CVSS:
+    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "CVE_LOOKUP_CVSS", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  CORPORATE_REGISTRY_LOOKUP_GENERAL:
+    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  WEATHER_CHECK_TEMPERATURE:
+    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "WEATHER_CHECK_TEMPERATURE", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  NEWS_HEADLINES_GENERAL:
+    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "NEWS_HEADLINES_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+semantics:
+  supported_intents:
+    - "THREAT_INTELLIGENCE_INDICATOR"
+    - "THREAT_IP_REPUTATION_GENERAL"
+    - "CVE_LOOKUP_CVSS"
+    - "VULNERABILITY_TRIAGE_GENERAL"
+    - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
+    - "REGULATORY_FILING_MONITOR_GENERAL"
+    - "NEWS_HEADLINES_GENERAL"
+    - "NEWS_SEARCH_GENERAL"
+    - "SENTIMENT_ANALYSIS_GENERAL"
+    - "WEATHER_CHECK_TEMPERATURE"
+    - "WEATHER_FORECAST_GENERAL"
+    - "WEATHER_FORECAST_VERIFY_GENERAL"
+    - "STORM_ALERT_GENERAL"
+    - "AIR_QUALITY_INDEX_GENERAL"
+    - "GRAMMAR_SPELL_CHECK_GENERAL"
+    - "ACADEMIC_SEARCH_GENERAL"
+    - "RESEARCH_QUERY_GENERAL"
+    - "RESEARCH_SYNTHESIS_GENERAL"
+    - "SPORTS_SCORE_GENERAL"
+    - "PACKAGE_STATUS_GENERAL"
+    - "TELEGRAPH_KNOWLEDGE_GENERAL"
+  signal_mapping:
+    label_field: "verdict"
+    confidence_field: "confidence"
+    reason_field: "reason"
