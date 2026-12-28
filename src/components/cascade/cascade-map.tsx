@@ -68,6 +68,13 @@ export interface CascadeMapProps {
   discoveryEdges?: DiscoveryMapEdge[];
   selectedDiscoveryId?: string | null;
   onSelectDiscoveryNode?: (id: string) => void;
+  /** Candidate ripples (scenario assumptions the user left switched on):
+   *  dashed violet threads from the receipt that carries them to the anchor.
+   *  Drawn only for assumption toggled ON — the map is the scenario's canvas. */
+  rippleEdges?: Array<{ x1: number; y1: number; x2: number; y2: number; label: string }>;
+  /** Declared-anchor honesty line rendered under the seed pin — e.g.
+   *  "location not stated — pinned here, not geolocated". */
+  anchorNote?: string | null;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -115,11 +122,18 @@ export function CascadeMap({
   discoveryEdges,
   selectedDiscoveryId,
   onSelectDiscoveryNode,
+  rippleEdges,
+  anchorNote,
 }: CascadeMapProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
   const [grabbing, setGrabbing] = useState(false);
   const [tip, setTip] = useState<HoverTip | null>(null);
+  /* Pinned tip (founder brief): hover tooltips open and close as the cursor
+   * moves; a CLICKED node pins its info open — the user's choice, not the
+   * pointer's — until they click the background, press Escape, or pick
+   * another node. */
+  const [pinnedTip, setPinnedTip] = useState<HoverTip | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const vbRef = useRef(vb);
   vbRef.current = vb;
@@ -323,7 +337,17 @@ export function CascadeMap({
       <g
         key={`${isSim ? "sim" : "seed"}-${n.id}`}
         className="cg-node-g"
-        onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelectNode(n.id);
+          const rect = svgRef.current?.getBoundingClientRect();
+          setPinnedTip({
+            label: n.label,
+            sub: `${isSim ? `simulated · p=${probability?.toFixed(2)}` : n.status} · ${n.kind}${n.approx ? " · location approximate" : ""} · pinned — click the map to release`,
+            x: e.clientX - (rect?.left ?? 0),
+            y: e.clientY - (rect?.top ?? 0),
+          });
+        }}
         onPointerEnter={(e) => {
           setHoverId(n.id);
           if (e.pointerType === "touch") return;
@@ -450,8 +474,13 @@ export function CascadeMap({
         onPointerUp={endPointer}
         onPointerCancel={endPointer}
         onDoubleClick={(e) => zoomAt(toSvg(e.clientX, e.clientY), 0.55, true)}
-        onKeyDown={onKeyDown}
-        onClick={() => setTip(null)}
+        onClick={() => setPinnedTip(null)}
+        onKeyDown={(e) => {
+          // Escape releases a pinned tip (the user's choice, not the cursor's);
+          // every other key drives the original zoom/pan behaviour.
+          if (e.key === "Escape") { setPinnedTip(null); return; }
+          onKeyDown(e);
+        }}
         preserveAspectRatio="xMidYMid meet"
       >
         <defs>
@@ -513,6 +542,23 @@ export function CascadeMap({
         )}
         {discoveryNodes && discoveryNodes.length > 0 && (
           <g className="cg-discovery" opacity={0.95}>
+            {(rippleEdges ?? []).map((r, i) => (
+              <g key={`ripple-${i}`}>
+                <path
+                  d={edgePath(r.x1, r.y1, r.x2, r.y2)}
+                  fill="none"
+                  stroke="var(--cg-violet)"
+                  strokeWidth={1.6}
+                  strokeDasharray="1 5"
+                  strokeLinecap="round"
+                  opacity={0.9}
+                  vectorEffect="non-scaling-stroke"
+                >
+                  <title>{r.label}</title>
+                </path>
+                <circle cx={r.x2} cy={r.y2} r={3} fill="var(--cg-violet)" fillOpacity={0.9} pointerEvents="none" />
+              </g>
+            ))}
             {(discoveryEdges ?? []).map((e) => {
               const a = discoveryNodes.find((n) => n.id === e.from);
               const b = discoveryNodes.find((n) => n.id === e.to);
@@ -545,7 +591,19 @@ export function CascadeMap({
                   key={`disc-${n.id}`}
                   className="cg-node-g"
                   style={{ cursor: onSelectDiscoveryNode ? "pointer" : "default" }}
-                  onClick={(e) => { if (onSelectDiscoveryNode) { e.stopPropagation(); onSelectDiscoveryNode(n.id); } }}
+                  onClick={(e) => {
+                    if (onSelectDiscoveryNode) {
+                      e.stopPropagation();
+                      onSelectDiscoveryNode(n.id);
+                      const rect = svgRef.current?.getBoundingClientRect();
+                      setPinnedTip({
+                        label: isSeed ? "seed finding" : `${n.minerSlug ?? n.minerId ?? "miner"} · ${n.rail}`,
+                        sub: `${n.status}${n.costUsd ? ` · $${n.costUsd.toFixed(2)}` : ""} — ${(n.question ?? n.label).slice(0, 90)} · pinned — click the map to release`,
+                        x: e.clientX - (rect?.left ?? 0),
+                        y: e.clientY - (rect?.top ?? 0),
+                      });
+                    }
+                  }}
                   onPointerEnter={(e) => {
                     if (e.pointerType === "touch") return;
                     const rect = svgRef.current?.getBoundingClientRect();
@@ -587,6 +645,25 @@ export function CascadeMap({
                 </g>
               );
             })}
+            {anchorNote && (() => {
+              const seedNode = discoveryNodes.find((n) => n.depth === 0);
+              if (!seedNode) return null;
+              return (
+                <text
+                  x={seedNode.x}
+                  y={seedNode.y + 17}
+                  fontSize={8.5}
+                  textAnchor="middle"
+                  fill="var(--cg-ink-faint)"
+                  stroke="rgba(7,10,16,0.86)"
+                  strokeWidth={3}
+                  paintOrder="stroke"
+                  style={{ fontStyle: "italic", pointerEvents: "none" }}
+                >
+                  {anchorNote}
+                </text>
+              );
+            })()}
           </g>
         )}
 
@@ -603,12 +680,24 @@ export function CascadeMap({
         <span className="cg-chip cg-zoom">{zoomPct}%</span>
       </div>
 
-      {tip && (
-        <div className="cg-tip" style={{ left: Math.min(tip.x + 14, (svgRef.current?.clientWidth ?? 400) - 190), top: tip.y + 14 }}>
-          <div style={{ fontWeight: 650 }}>{tip.label}</div>
-          <div style={{ color: "var(--cg-ink-soft)", marginTop: 2 }}>{tip.sub}</div>
-        </div>
-      )}
+      {/* A pinned tip (clicked node) wins over the hover tip: the user's
+          choice keeps it open while the cursor moves elsewhere. */}
+      {(() => {
+        const shownTip = pinnedTip ?? tip;
+        if (!shownTip) return null;
+        return (
+          <div
+            className={`cg-tip${pinnedTip ? " cg-tip-pinned" : ""}`}
+            style={{
+              left: Math.min(shownTip.x + 14, (svgRef.current?.clientWidth ?? 400) - 190),
+              top: shownTip.y + 14,
+            }}
+          >
+            <div style={{ fontWeight: 650 }}>{shownTip.label}</div>
+            <div style={{ color: "var(--cg-ink-soft)", marginTop: 2 }}>{shownTip.sub}</div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
