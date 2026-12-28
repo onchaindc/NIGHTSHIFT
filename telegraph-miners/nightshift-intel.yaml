@@ -355,6 +355,102 @@ output_schema:
       type:
         - "number"
         - "null"
+    indicator:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    type:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    noise:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    riot:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    classification:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    name:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    tags:
+      type:
+        - "array"
+        - "null"
+    message:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    resolved_ips:
+      type:
+        - "array"
+        - "null"
+    domain_created_at:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    domain_age_days:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    registrar:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
 
 intent_mapping:
   THREAT_INTELLIGENCE_INDICATOR:

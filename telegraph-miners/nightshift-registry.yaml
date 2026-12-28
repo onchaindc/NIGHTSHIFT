@@ -152,6 +152,38 @@ output_schema:
       type:
         - "string"
         - "null"
+    legal_name:
+      type:
+        - "string"
+        - "null"
+    registration_id:
+      type:
+        - "string"
+        - "null"
+    requested_jurisdiction:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    active:
+      type:
+        - "boolean"
+        - "null"
+    active_basis:
+      type:
+        - "string"
+        - "null"
+    registered_address:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
 
 intent_mapping:
   CORPORATE_REGISTRY_LOOKUP_GENERAL:
