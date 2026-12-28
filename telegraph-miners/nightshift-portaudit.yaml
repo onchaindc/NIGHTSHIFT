@@ -1,0 +1,167 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-portaudit
+protocol: "generic"
+name: "Nightshift Passive Port Audit (web probes + DoH + crt.sh, keyless)"
+description: >-
+  Open network services, banner disclosures and listening-daemon evidence for one named public host,
+  answered by passive audit only, read live at question time: the host's own web endpoints are probed
+  exactly like any browser — 443 (TLS protocol version, certificate issuer and subject, SAN count,
+  expiry, HTTP status, Server banner, redirect target) and 80 (status, redirect target, Server banner)
+  — and DNS-published service evidence is read from the public DoH resolver (dns.google, keyless):
+  Mail eXchange records, SRV daemon records (_sip, _xmpp, _matrix, _imap, _submission, _minecraft),
+  nameservers and notable TXT records (SPF, DMARC, verification tokens), plus hostname disclosure from
+  the public certificate-transparency log index (crt.sh, keyless). The services array (port, protocol,
+  state, banner, TLS and certificate facts) and the label (audit_reported / host_unreachable /
+  host_unresolvable) carry the canonical signals. Scan honesty: this is a passive audit — no port
+  beyond 80/443 is ever probed and no packet is sent to a closed port; the answer states the scan mode
+  in scan_mode and passive_note. A host that does not resolve to a public address is answered
+  host_unresolvable (private and internal targets are refused outright); a host that resolves but
+  answers nothing on the web endpoints is answered host_unreachable with the DNS evidence still
+  served — a finding, not an error.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 4
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_PARAM_VALUE"
+    message: "The host or question to audit; over 300 characters is rejected."
+    param: "query"
+    property: "length"
+    operator: "lte"
+    value_num: 300
+  - code: "RATE_LIMIT"
+    message: "Keep under the stated requests per second per client."
+    property: "rate"
+    operator: "lte"
+    value_num: 4
+    window_seconds: 1
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/portaudit"
+    external_path: "/api/miner/portaudit"
+    method: "GET"
+    description: "PORT_SCAN_AUDIT_GENERAL: passive audit of one public host — web endpoints 443/80 with TLS and banner facts, DNS-published MX/SRV/NS/TXT evidence, CT hostname disclosure."
+    intents:
+      - "PORT_SCAN_AUDIT_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question in plain language; the host is also read from here"
+        optional:
+          - name: "host"
+            type: "string"
+            intents: ['*']
+            description: "The public hostname or address to audit; overrides the question"
+          - name: "target"
+            type: "string"
+            intents: ['*']
+            description: "Alias for host"
+          - name: "domain"
+            type: "string"
+            intents: ['*']
+            description: "Alias for host"
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The question in plain language"
+    host:
+      type: string
+      description: "The public hostname or address to audit"
+output_schema:
+  type: "object"
+  required:
+    - "available"
+    - "verified"
+    - "verdict"
+    - "label"
+    - "as_of"
+  properties:
+    host:
+      type: ["string", "null"]
+      description: "The audited host, normalized."
+    resolved_ip:
+      type: ["string", "null"]
+      description: "The public address the host resolved to."
+    services:
+      type: ["array", "null"]
+      description: "Each probed endpoint: port, protocol, state (open | closed_or_unreachable), status, server_banner, redirect_to, tls_protocol, cert_issuer_org, cert_subject_cn, cert_san_count, cert_expires_at, cert_days_to_expiry, detail."
+    mail_exchangers:
+      type: ["array", "null"]
+      description: "MX records, priority-sorted: priority, exchange."
+    txt_notables:
+      type: ["object", "null"]
+      description: "dmarc_record, spf_record, verification_tokens from the host's TXT records."
+    srv_daemons:
+      type: ["array", "null"]
+      description: "DNS-published listening daemons: service (e.g. _xmpp-client._tcp), target, port."
+    nameservers:
+      type: ["array", "null"]
+    ct_hostnames:
+      type: ["object", "null"]
+      description: "count and sample of hostnames the domain discloses in the public CT log index."
+    scan_mode:
+      type: "string"
+      description: "Always passive — no port beyond 80/443 is probed."
+    passive_note:
+      type: "string"
+      description: "The stated scan-mode limit, carried on every answer."
+    verdict:
+      type: ["string", "null"]
+      enum:
+        - "audit_complete"
+        - "host_unresolvable"
+        - "host_unreachable"
+        - "upstream_error"
+    label:
+      type: ["string", "null"]
+      description: "SCORED FIELD: audit_reported | host_unreachable | host_unresolvable."
+    summary:
+      type: ["string", "null"]
+      description: "SCORED FIELD: one-sentence audit verdict with the observed services."
+    answer:
+      type: ["string", "null"]
+      description: "Same text as summary."
+    sources:
+      type: "array"
+      description: "The endpoints and records actually read."
+    as_of:
+      type: ["string", "null"]
+      description: "ISO timestamp of the audit."
+    confidence:
+      type: ["number", "null"]
+    reason:
+      type: ["string", "null"]
+    available:
+      type: "boolean"
+    verified:
+      type: "boolean"
+
+intent_mapping:
+  PORT_SCAN_AUDIT_GENERAL:
+    endpoint: "/api/miner/portaudit"
+    input:
+      host: { from: host }
+      query: { from: query }
+    output:
+      services: { path: services }
+      label: { path: label }
+      verdict: { path: verdict }
+      summary: { path: summary }
+      mail_exchangers: { path: mail_exchangers }
+      srv_daemons: { path: srv_daemons }
+semantics:
+  supported_intents:
+      - "PORT_SCAN_AUDIT_GENERAL"
