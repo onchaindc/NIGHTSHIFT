@@ -10,16 +10,14 @@ import { FLEET_REGISTRY } from "@/lib/fleet-registry";
  * specialist added without a registry entry (probe question, label, intent)
  * fails here instead of silently going dark on /status.
  *
- * Nested dispatchers (currently: pack/) are not specialists — they only
- * forward to other /api/miner routes — so they are excluded from the dir list.
+ * The pack facade directories are registered specialists now (wide-pack et al.
+ * carry their own intent catalogue and are probed on /status), so they are NOT
+ * excluded from the dir list — the registry must cover them like any other.
  */
-
-/** Parent dirs under /api/miner that only dispatch; not probe targets. */
-const DISPATCHER_DIRS = new Set(["pack"]);
 
 const MINER_DIR = join(process.cwd(), "src", "app", "api", "miner");
 const ROUTE_DIRS = readdirSync(MINER_DIR, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && !DISPATCHER_DIRS.has(d.name))
+  .filter((d) => d.isDirectory())
   .map((d) => d.name)
   .sort();
 

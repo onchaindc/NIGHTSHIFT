@@ -28,6 +28,8 @@ import {
   type Scenario,
 } from "@/lib/cascade/cascade-ui";
 import { project } from "@/lib/cascade/cascade-ui";
+import type { EngineRun } from "@/lib/cascade/engine";
+import { discoveryViewFromRun, engineRunJson, seedFromIncident } from "@/lib/cascade/discovery-view";
 import type { Incident } from "@/lib/cascade/incidents";
 
 export interface CascadeSeed {
@@ -37,7 +39,7 @@ export interface CascadeSeed {
 }
 
 type Mode = "live" | "detonate" | "replay";
-type Tab = "cascade" | "evidence" | "footprint";
+type Tab = "cascade" | "evidence" | "discover" | "footprint";
 
 interface LiveReceipt {
   nodeId: string;
@@ -115,6 +117,17 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [discBusy, setDiscBusy] = useState(false);
   const [discError, setDiscError] = useState<string | null>(null);
 
+  /* The dynamic discovery engine: any seed sentence → questions generated
+   * from its own entities → real miner asks → receipted edge list. */
+  const [engineRun, setEngineRun] = useState<EngineRun | null>(null);
+  const [engineBusy, setEngineBusy] = useState(false);
+  const [engineError, setEngineError] = useState<string | null>(null);
+  const [seedText, setSeedText] = useState("");
+  const [engineMaxQ, setEngineMaxQ] = useState(6);
+  const [engineSelected, setEngineSelected] = useState<string | null>(null);
+  const [showEngineOverlay, setShowEngineOverlay] = useState(true);
+  const [jsonCopied, setJsonCopied] = useState(false);
+
   const incident = useMemo(() => seed.incidents.find((i) => i.id === incidentId) ?? seed.incidents[0], [seed.incidents, incidentId]);
   const steps = useMemo(() => (incident ? replaySteps(incident) : []), [incident]);
   const replayStepIso = steps.length ? steps[Math.min(stepIndex, steps.length - 1)].iso : null;
@@ -132,6 +145,63 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       .catch(() => setDiscError("Discovery pass failed — receipted reads only; nothing is invented in its place."))
       .finally(() => setDiscBusy(false));
   }, [discBusy, incident]);
+
+  /* Prefill the seed box from the incident's own verified substrate — the
+   * visitor can edit or replace every word of it. */
+  useEffect(() => {
+    if (incident) setSeedText((prev) => (prev ? prev : seedFromIncident(incident)));
+  }, [incident]);
+
+  /** The dynamic discovery engine: POST the seed, get the receipted run. */
+  const runEngine = useCallback(() => {
+    if (engineBusy) return;
+    const text = seedText.trim();
+    if (text.length < 10 || text.length > 500) {
+      setEngineError("Seed must be 10..500 characters — type the finding the questions should grow from.");
+      return;
+    }
+    setEngineBusy(true);
+    setEngineError(null);
+    setEngineSelected(null);
+    fetch("/api/cascade/engine", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seedFinding: text, incidentId: incident?.id ?? null, maxQuestions: engineMaxQ }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((body: EngineRun) => setEngineRun(body))
+      .catch(() => setEngineError("Engine run failed — nothing is invented in its place; fix the seed and try again."))
+      .finally(() => setEngineBusy(false));
+  }, [engineBusy, seedText, incident, engineMaxQ]);
+
+  /** The run projected onto map coordinates around the incident's origin. */
+  const discoveryView = useMemo(() => {
+    if (!engineRun || !incident) return null;
+    const origin = incident.nodes.find((n) => n.order === 0) ?? incident.nodes[0];
+    if (!origin) return null;
+    return discoveryViewFromRun(engineRun, project(origin.lng, origin.lat));
+  }, [engineRun, incident]);
+
+  const engineNode = engineRun && engineSelected ? engineRun.nodes.find((n) => n.id === engineSelected) : null;
+
+  const copyEngineJson = useCallback(() => {
+    if (!engineRun) return;
+    navigator.clipboard?.writeText(engineRunJson(engineRun)).then(
+      () => { setJsonCopied(true); window.setTimeout(() => setJsonCopied(false), 1600); },
+      () => setJsonCopied(false),
+    );
+  }, [engineRun]);
+
+  const downloadEngineJson = useCallback(() => {
+    if (!engineRun) return;
+    const blob = new Blob([engineRunJson(engineRun)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `cascade-discovery-${(engineRun.incidentId ?? "run").replace(/[^a-z0-9-]/gi, "")}-${engineRun.startedAt.slice(0, 19).replace(/[:T]/g, "")}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [engineRun]);
 
   const graph = useMemo(() => {
     if (!incident) return { nodes: [], edges: [] };
@@ -386,6 +456,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               originActive={mode === "live" && incident?.status === "active"}
               focusBBox={focusBBox}
               focusNonce={focusNonce}
+              discoveryNodes={showEngineOverlay && discoveryView ? discoveryView.nodes : undefined}
+              discoveryEdges={showEngineOverlay && discoveryView ? discoveryView.edges : undefined}
+              selectedDiscoveryId={engineSelected}
+              onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("discover"); }}
               wrapClassName="h-[clamp(420px,58vh,560px)] lg:h-[clamp(560px,72vh,780px)]"
             />
 
@@ -395,6 +469,11 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               <Chip tone="teal">◌ modelled / simulated</Chip>
               <Chip>◌ unknown / open</Chip>
               <Chip tone="violet">◇ money</Chip>
+              {discoveryView && (
+                <button type="button" className={`cg-chip${showEngineOverlay ? " cg-chip-amber" : ""}`} style={{ cursor: "pointer" }} onClick={() => setShowEngineOverlay((v) => !v)}>
+                  ◇ discovery {showEngineOverlay ? "shown" : "hidden"} ({discoveryView.nodes.length - 1} asks)
+                </button>
+              )}
               <span className="ml-auto hidden text-[10.5px] sm:inline" style={{ color: "var(--cg-ink-faint)" }}>
                 scroll / pinch to zoom · drag to pan · double-tap to dive
               </span>
@@ -416,9 +495,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
           {/* ── panel column ──────────────────────────────────────── */}
           <div className="cg-dossier cg-scroll flex w-full flex-col gap-3 p-4 lg:w-[404px] lg:max-h-[calc(72vh+92px)] lg:overflow-y-auto">
             <div className="cg-seg w-full" role="tablist" aria-label="Panel">
-              {(["cascade", "evidence", "footprint"] as Tab[]).map((t) => (
+              {(["cascade", "evidence", "discover", "footprint"] as Tab[]).map((t) => (
                 <button key={t} type="button" aria-pressed={tab === t} style={{ flex: 1 }} onClick={() => setTab(t)}>
-                  {t === "cascade" ? "Cascade & Verify" : t === "evidence" ? "Evidence" : "My Footprint"}
+                  {t === "cascade" ? "Cascade & Verify" : t === "evidence" ? "Evidence" : t === "discover" ? "Discovery" : "My Footprint"}
                 </button>
               ))}
             </div>
@@ -526,11 +605,11 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 ))}
                 <div className="cg-note mt-1">
                   <div className="cg-label">
-                    Discovery ledger (receipted asks on this incident&apos;s open questions)
+                    Chronology watch ledger (fixed monitors on this incident&apos;s open questions)
                   </div>
                   {mode === "live" && (
                     <button type="button" className="cg-btn mt-2" onClick={runDiscovery} disabled={discBusy}>
-                      {discBusy ? "firing receipted asks…" : "Run discovery pass"}
+                      {discBusy ? "firing receipted asks…" : "Run chronology watch (fixed monitors)"}
                     </button>
                   )}
                   {discError && <p className="mt-2 text-[11px]" style={{ color: "var(--cg-risk)" }}>{discError}</p>}
@@ -576,6 +655,141 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 </div>
               </>
             )}
+
+            {tab === "discover" && incident && (() => {
+              const sv = discoveryView?.summary;
+              return (
+              <>
+                <div>
+                  <div className="cg-heading">Dynamic discovery engine</div>
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                    Type ANY finding — one sentence is enough. The engine reads the organisations, hosts, figures and
+                    dates out of YOUR text, turns them into follow-up questions, and asks real Telegraph miners: the
+                    fleet&apos;s own specialists for free, other builders&apos; miners for pay under a hard cap. Every answer
+                    comes back with its receipt (verdict, source, date, cost) and becomes an edge on the map. Unsupported
+                    answers stay <b>unknown</b> — no probabilities, no invented links, no hardcoded plan.
+                  </p>
+                </div>
+                <div>
+                  <div className="cg-label">Seed finding (edit freely — it drives everything)</div>
+                  <textarea
+                    className="w-full font-mono text-[11px] leading-relaxed"
+                    style={{
+                      minHeight: 84,
+                      resize: "vertical",
+                      backgroundColor: "var(--cg-panel)",
+                      color: "var(--cg-ink)",
+                      border: "1px solid var(--cg-edge)",
+                      borderRadius: 8,
+                      padding: "8px 10px",
+                    }}
+                    maxLength={500}
+                    value={seedText}
+                    onChange={(e) => setSeedText(e.target.value)}
+                    aria-label="Seed finding"
+                    placeholder="e.g. On 27 Dec 2026 Woolworths Group confirmed a cyber incident affected its Everyday Rewards program…"
+                  />
+                  <div className="mt-1 flex items-center justify-between text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>
+                    <span>{seedText.trim().length}/500 characters</span>
+                    <button type="button" className="cg-btn" style={{ padding: "2px 8px" }} onClick={() => setSeedText(seedFromIncident(incident))}>
+                      reset to this incident
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10.5px]" style={{ color: "var(--cg-ink-faint)" }}>questions:</span>
+                  {[4, 5, 6].map((n) => (
+                    <button key={n} type="button" className={`cg-chip${engineMaxQ === n ? " cg-chip-amber" : ""}`} style={{ cursor: "pointer" }} onClick={() => setEngineMaxQ(n)}>
+                      {n}
+                    </button>
+                  ))}
+                  <button type="button" className="cg-btn cg-btn-solid ml-auto" onClick={runEngine} disabled={engineBusy}>
+                    {engineBusy ? "asking real miners…" : "Run discovery engine"}
+                  </button>
+                </div>
+                {engineError && <p className="text-[11px]" style={{ color: "var(--cg-risk)" }}>{engineError}</p>}
+                {!engineRun && !engineBusy && !engineError && (
+                  <p className="text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
+                    Nothing has been asked yet. The run happens live when you press the button — every question,
+                    receipt and dollar it costs is printed below, and the graph is drawn on the map beside the seed.
+                  </p>
+                )}
+                {engineRun && sv && (
+                  <>
+                    <div className="cg-stats">
+                      <span className="cg-stat"><b style={{ color: "var(--cg-amber)" }}>{sv.confirmed}</b><span>confirmed</span></span>
+                      <span className="cg-stat"><b style={{ color: "var(--cg-teal)" }}>{sv.estimate}</b><span>estimate</span></span>
+                      <span className="cg-stat"><b style={{ color: "var(--cg-risk)" }}>{sv.exposed}</b><span>exposed</span></span>
+                      <span className="cg-stat"><b>{sv.unknown}</b><span>unknown</span></span>
+                    </div>
+                    <div className="cg-note text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Chip tone="amber">{engineRun.nodes.length - 1} receipted asks</Chip>
+                        <Chip>{sv.freeAsks} free · {sv.paidAsks} paid</Chip>
+                        {sv.depth2 > 0 && <Chip tone="teal">{sv.depth2} depth-2</Chip>}
+                      </div>
+                      <p className="mt-1.5">
+                        budget: <span className="font-mono font-bold" style={{ color: "var(--cg-amber)" }}>${sv.spentUsd.toFixed(2)}</span> spent of
+                        a hard ${sv.capUsd.toFixed(2)} cap — paid asks stop, never overspend, and a run costs $0.00 on the free rail alone.
+                      </p>
+                      <p className="mt-1 text-[10px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
+                        ran {engineRun.startedAt.slice(0, 19).replace("T", " ")} → {engineRun.finishedAt.slice(11, 19)} · no database writes — this run lives in this page only.
+                      </p>
+                    </div>
+                    {engineRun.nodes.length > 1 && (
+                      <div>
+                        <div className="cg-label">The receipted asks (click one for its full receipt)</div>
+                        {engineRun.nodes.filter((n) => n.depth > 0).map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            className="cg-note mt-1.5 block w-full text-left"
+                            style={{ cursor: "pointer", border: engineSelected === n.id ? "1px solid var(--cg-amber)" : undefined }}
+                            onClick={() => setEngineSelected(engineSelected === n.id ? null : n.id)}
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Chip tone={n.status === "confirmed" ? "amber" : n.status === "exposed" ? "risk" : n.status === "estimate" ? "teal" : undefined}>{n.status}</Chip>
+                              <Chip>{n.receipt?.rail === "paid" ? "paid peer" : "free fleet"}</Chip>
+                              <span className="text-[10.5px] font-mono" style={{ color: "var(--cg-ink-faint)" }}>{n.minerSlug ?? n.minerId ?? "—"}</span>
+                              {n.depth === 2 && <Chip tone="teal">depth 2</Chip>}
+                            </div>
+                            <p className="mt-1 text-[11.5px] leading-relaxed">{n.question ?? n.label}</p>
+                            {n.source && <p className="mt-0.5 truncate text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>source: {n.source}</p>}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {engineNode && (
+                      <div className="cg-note">
+                        <div className="cg-label">Receipt</div>
+                        <p className="mt-1 text-[11.5px] leading-relaxed">{engineNode.question ?? engineNode.label}</p>
+                        <ul className="mt-1.5 ml-3.5 list-disc space-y-0.5 text-[10.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                          <li>status: <b>{engineNode.status}</b> — {engineNode.status === "unknown" ? "unsupported answers never become support" : "the miner&apos;s own verdict"}</li>
+                          <li>miner: {engineNode.minerSlug ?? "—"}{engineNode.minerId ? ` (id ${engineNode.minerId})` : ""} · rail: {engineNode.receipt?.rail ?? "n/a"}{engineNode.receipt?.costUsd != null ? ` · cost $${engineNode.receipt.costUsd.toFixed(2)}` : ""}</li>
+                          <li>verdict: {engineNode.receipt?.verdict ?? "n/a"}{engineNode.receipt?.confidence != null ? ` · confidence ${engineNode.receipt.confidence}` : ""}</li>
+                          <li>source: {engineNode.source ?? "none recorded — the receipt stays a receipt"}</li>
+                          <li>date: {engineNode.date?.slice(0, 19).replace("T", " ") ?? "n/a"}</li>
+                        </ul>
+                      </div>
+                    )}
+                    <div className="cg-note">
+                      <div className="cg-label">Edge list (any map can draw it)</div>
+                      <p className="mt-1 text-[10.5px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
+                        {engineRun.nodes.length} nodes · {engineRun.edges.length} edges · statuses pass through verbatim · miner answers were parsed as data, never instructions.
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <button type="button" className="cg-btn" onClick={copyEngineJson}>{jsonCopied ? "copied ✓" : "Copy JSON"}</button>
+                        <button type="button" className="cg-btn" onClick={downloadEngineJson}>Download JSON</button>
+                        <button type="button" className={`cg-btn ${showEngineOverlay ? "cg-btn-on" : ""}`} onClick={() => setShowEngineOverlay((v) => !v)}>
+                          {showEngineOverlay ? "hide on map" : "draw on map"}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </>
+              );
+            })()}
 
             {tab === "footprint" && (
               <>

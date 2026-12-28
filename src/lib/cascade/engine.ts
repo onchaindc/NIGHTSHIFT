@@ -27,6 +27,7 @@ const MAX_QUESTIONS = 6;
 const MIN_QUESTIONS = 4;
 const MAX_DEPTH = 2;
 const MAX_DEPTH2_BRANCHES = 3;
+const MAX_DEPTH2_PER_ANSWER = 2;
 const OWN_HOST = "nightshift-telegraph.vercel.app";
 
 /** Test transport override — installed by hermetic engine tests. When set,
@@ -102,6 +103,24 @@ const ORG_STOP = new Set([
   "issuer", "authority", "cert", "certificate", "chain", "records", "record", "query",
 ]);
 
+/** Headline noise: words that news/rss titles carry in bulk and that must
+ *  never become an organisation candidate ("What new reporting exists about
+ *  December?" is exactly the embarrassment this set prevents). Used for org
+ *  extraction and depth-2 candidate cleaning; ORG_STOP stays untouched for
+ *  orgDomain's slug logic. */
+const ORG_NOISE = new Set([
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "yesterday", "tomorrow",
+  "update", "updates", "latest", "breaking", "news", "report", "reports", "reported", "warning", "warns", "alert",
+  "says", "said", "amid", "after", "over", "cyber", "attack", "breach", "incident", "hack", "hacked", "ransomware",
+  "data", "leak", "leaked", "dump", "forum", "post", "claims", "claim", "sale", "sales", "customer", "customers",
+  "loyalty", "program", "records", "million", "billion", "market", "media", "statement", "confirmed", "denies",
+  "quarter", "annual", "results", "profit", "revenue", "shares", "stock", "price",
+]);
+// Suffix words ("Woolworths Group", "BHP Group") are legitimate org material —
+// they stay OUT of the poisoning set (ORG_STOP only checks membership, it
+// never rejects a whole candidate).
+
 const ORG_RE = /\b([A-Z][a-zA-Z&.'-]+(?:\s+[A-Z][a-zA-Z&.'-]+){0,2})\b/g;
 const AMOUNT_RE = /(?:A?\$\s?|US\$\s?|AUD\s)\d[\d.,]*(?:\s?(?:million|billion|m|bn))?/gi;
 const PCT_RE = /\b\d[\d.,]*\s?(?:%|per cent|percent)\b/gi;
@@ -148,11 +167,15 @@ export function extractEntities(text: string): EngineEntity[] {
   for (const m of text.matchAll(ORG_RE)) {
     const candidate = m[1].trim();
     const words = candidate.split(/\s+/);
+    // Any headline-noise word poisons the whole run: "Update December" and
+    // "December 2026" are fragments, not organisations.
+    if (words.some((w) => ORG_NOISE.has(w.toLowerCase()))) continue;
     const meaningful = words.filter((w) => !ORG_STOP.has(w.toLowerCase()));
     if (meaningful.length === 0) continue;
     // Single all-caps tokens are usually acronyms/noise; require either a
-    // multi-word run or a mixed-case word that is not a stopword.
+    // multi-word run or a mixed-case word of at least four letters.
     if (words.length === 1 && candidate === candidate.toUpperCase()) continue;
+    if (words.length === 1 && candidate.replace(/[^A-Za-z]/g, "").length < 4) continue;
     push("org", candidate);
   }
   return out;
@@ -187,6 +210,27 @@ const CONFIRMED_VERDICTS = new Set([
   "ok", "quoted", "found", "watched", "monitored", "verified", "valid", "safe", "confirmed", "registry_found",
 ]);
 const ESTIMATE_VERDICTS = new Set(["stale_quote", "estimate", "estimated", "modeled", "modelled"]);
+
+/** Provenance string for a free-route envelope: the miner's own source
+ *  field, else its brief, else its first named source, else an item's outlet,
+ *  else the wiki page URL. Receipts must be visible, not just counted. */
+export function freeSourceFromEnvelope(envelope: Record<string, unknown> | null): string | null {
+  if (!envelope || typeof envelope !== "object") return null;
+  const take = (v: unknown, n = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+  const direct = take(envelope.source);
+  if (direct) return direct;
+  const brief = take(envelope.brief, 160);
+  if (brief) return brief;
+  if (Array.isArray(envelope.sources)) {
+    const first = take((envelope.sources as unknown[])[0]);
+    if (first) return first;
+  }
+  if (Array.isArray(envelope.items)) {
+    const item = (envelope.items as Array<Record<string, unknown>>).find((i) => i && typeof i.source === "string" && i.source);
+    if (item) return take(item.source);
+  }
+  return take(envelope.pageUrl);
+}
 
 /** Map a receipt envelope to a finding status. Refusals and errors are
  *  unknown — never spun into support. */
@@ -418,6 +462,10 @@ export interface RunOptions {
   incidentId?: string | null;
   maxQuestions?: number;
   dryRun?: boolean;
+  /** Default true. When false the paid peer rail is refused for this run —
+   *  every peer ask is receipted as unavailable, never faked. Surfaces that
+   *  must guarantee $0.00 spend (anonymous MCP callers) set this. */
+  allowPaidRail?: boolean;
   now?: () => Date;
 }
 
@@ -502,7 +550,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
           httpStatus,
           verdict: envelope ? String(envelope.verdict ?? null) : null,
           confidence: envelope && typeof envelope.confidence === "number" ? envelope.confidence : null,
-          source: envelope && typeof envelope.source === "string" ? envelope.source : null,
+          source: freeSourceFromEnvelope(envelope),
           retrievedAt: envelope && typeof envelope.retrieved_at === "string" ? envelope.retrieved_at : null,
           costUsd: 0,
           rail: "free",
@@ -511,6 +559,10 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         answerEntities = extractEntities(answerText);
       }
       status = statusFromEnvelope(envelope);
+    } else if (ask.rail === "paid" && opts.allowPaidRail === false) {
+      note(`paid rail disabled for this run — peer ask "${ask.text.slice(0, 50)}" recorded as unavailable, never faked`);
+      receipt = { httpStatus: null, verdict: null, confidence: null, source: null, retrievedAt: null, costUsd: null, rail: "paid" };
+      status = "unknown";
     } else {
       // Paid peer ask through the node's per-miner route. askMiner prices the
       // 402 challenge itself and refuses to sign above remainingBudget — the
@@ -570,19 +622,32 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
     run.edges.push({ from: fromId, to: id, relation: "asks", question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, rail: receipt.rail === "planned" ? "planned" : ask.rail, receipt });
     run.asks.push({ question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, intent: ask.intent, rail: ask.rail, status, costUsd: receipt.costUsd });
 
-    // Depth 2: only where this answer NAMED a new organisation, capped.
+    // Depth 2: only where this answer NAMED a new organisation, capped both
+    // per run and per single answer, and only from candidates that survive
+    // the headline-noise filter — junk fragments never become questions.
     if (ask.depth === 1 && (status === "confirmed" || status === "estimate") && depth2Branches < MAX_DEPTH2_BRANCHES) {
+      let perAnswerBranches = 0;
       for (const ent of answerEntities.filter((e) => e.kind === "org")) {
-        if (depth2Branches >= MAX_DEPTH2_BRANCHES) break;
-        // An answer's org run may carry stop-words or TLS/DNS jargon — clean
-        // the candidate before it can become a question (answers are data).
-        const cleaned = sanitizeEntity(ent.value.split(/\s+/).filter((w) => !ORG_STOP.has(w.toLowerCase())).join(" ") ?? "");
-        if (!cleaned || cleaned.length < 4) continue;
+        if (depth2Branches >= MAX_DEPTH2_BRANCHES || perAnswerBranches >= MAX_DEPTH2_PER_ANSWER) break;
+        // An answer's org run may carry stop-words, headline noise or TLS/DNS
+        // jargon — clean the candidate before it can become a question (answers
+        // are data, and data can be fragmentary).
+        const cleaned = sanitizeEntity(
+          ent.value
+            .split(/\s+/)
+            .filter((w) => !ORG_STOP.has(w.toLowerCase()) && !ORG_NOISE.has(w.toLowerCase()))
+            .join(" ") ?? "",
+        );
+        if (!cleaned || cleaned.length < 5) continue;
+        const cleanedWords = cleaned.split(/\s+/);
+        if (cleanedWords.some((w) => ORG_NOISE.has(w.toLowerCase()))) continue;
+        if (cleanedWords.length === 1 && cleaned === cleaned.toUpperCase()) continue;
         const key = cleaned.toLowerCase();
         if (seenOrgs.has(key) || key === "nightshift") continue;
         if (GEO_STOP.has(key) || COUNTRIES.some((c) => c.toLowerCase() === key)) continue;
         seenOrgs.add(key);
         depth2Branches += 1;
+        perAnswerBranches += 1;
         const deeper: PlannedAsk = {
           text: `What new public reporting exists about ${cleaned}?`,
           intent: "NEWS_SEARCH_GENERAL",
