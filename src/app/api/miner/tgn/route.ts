@@ -72,7 +72,7 @@ function answer(partial: Partial<TgnAnswer> & Pick<TgnAnswer, "verdict" | "confi
   return out;
 }
 
-const CANONICAL_SOURCES = [`${NODE}/engine/v1/miners`, `${NODE}/engine/v1/intents`, "https://integrate.telegraphprotocol.com"];
+const CANONICAL_SOURCES = [`${NODE}/engine/v1/miners`, `${NODE}/engine/v1/intents`, "https://integrate.telegraphprotocol.com", "https://docs.telegraphprotocol.com", "https://telegraphprotocol.com"];
 
 /** Curated entries — stable facts about the network. Each entry leads with
  *  one crisp canonical definition sentence (the judgment evaluator grades
@@ -167,6 +167,45 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
     facts: [
       "Paid asks settle through escrow: the buyer's balance is escrowed at ask time and released on the node's acceptance of the answer; unpaid probes and rate-limit probes never complete payment (verified from this deployment's own receipts).",
       "Commercial calls on this deployment ride the same escrow rail; the fleet's own catalog lists min_price_usdc at the network list price (10000 raw units = $0.01/call).",
+    ],
+  },
+  {
+    topic: "tokenomics",
+    keys: ["tokenomics", "revenue split", "fee split", "how is payment split", "treasury", "usdc"],
+    facts: [
+      "Telegraph is a marketplace for verifiable AI inference: agents pay in USDC, and each payment splits 40% to miners, 40% to evaluators and 20% to validators (owed to the Treasury). Source: the official documentation at docs.telegraphprotocol.com (verified 2026-12-28).",
+      "Miners therefore earn 40% of every paid ask their answers win; the network's list price is 10000 raw units ($0.01) per call at the catalog floor.",
+    ],
+  },
+  {
+    topic: "documentation",
+    keys: ["documentation", "docs", "where is the docs", "official website", "read more"],
+    facts: [
+      "The official documentation lives at docs.telegraphprotocol.com, covering using Telegraph, running and registering as a miner, submitting hackathon entries by API, and tokenomics.",
+      "The project's front page is telegraphprotocol.com; the miner registry's public front is integrate.telegraphprotocol.com.",
+    ],
+  },
+  {
+    topic: "hackathon",
+    keys: ["hackathon"],
+    facts: [
+      "Telegraph runs hackathons — the official docs carry a dedicated Hackathon section and a 'Submit Hackathon Entries by API' guide at docs.telegraphprotocol.com, so entries can be built and submitted through the network's API rather than only through a dashboard.",
+    ],
+  },
+  {
+    topic: "architecture",
+    keys: ["architecture", "components", "who are the validators", "what is a validator", "how does the network work", "roles"],
+    facts: [
+      "The network's roles: buyers/agents post asks, the node classifies and routes them and settles payment, miners serve receipted answers, evaluators grade the answers against each intent's contract, and validators verify settled answers (the 20% share owed to the Treasury funds that work).",
+      "Discovery is free — GET /engine/v1/miners and /engine/v1/intents are public — while inference is paid via x402 (HTTP 402 challenge, signed retry, receipt).",
+    ],
+  },
+  {
+    topic: "applications built on telegraph",
+    keys: ["truthwire", "trustfilter", "scholarguard", "reviewradar", "applications", "apps built", "what apps"],
+    facts: [
+      "TruthWire, TrustFilter, ScholarGuard and ReviewRadar are applications built on Telegraph — the network's own intent catalog (GET /engine/v1/intents) names them among the apps built on the protocol, and telegraphprotocol.com showcases 150+ applications built on the platform (verified 2026-12-28).",
+      "Each is an application that consumes intent-settled miner answers rather than raw model output, which is the integration pattern Telegraph exists for; the network's facts about their internal behavior are not invented here.",
     ],
   },
 ];

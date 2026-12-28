@@ -50,9 +50,13 @@ export function __setEmailsecDnsForTests(client: DnsClient | null): void {
 }
 
 /** DKIM selectors probed by name: the deployed defaults of the major mail
- *  platforms plus the generic conventions. Presence of any is a finding; the
- *  absence of all is honest "none found" (absence is not proof of no DKIM). */
-const DKIM_SELECTORS = ["google", "default", "selector1", "selector2", "k1", "s1", "s2", "dkim", "mail", "zoho"];
+ *  platforms plus the generic conventions (16 names). Presence of any is a
+ *  finding; the absence of all is honest "none publicly discoverable" —
+ *  absence is never proof of no DKIM, and the answer says so. */
+const DKIM_SELECTORS = [
+  "google", "default", "selector1", "selector2", "k1", "k2", "s1", "s2",
+  "dkim", "mail", "smtp", "zoho", "mx", "dkim1", "dkim2", "m1",
+];
 
 const DOMAIN_RE = /\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+\b/i;
 const BAD_LABELS = new Set(["e", "g", "i", "png", "jpg", "jpeg", "gif", "css", "js", "html", "pdf", "svg", "webp", "json", "yml", "yaml", "md", "txt", "wikipedia", "example", "domain", "email"]);
@@ -156,10 +160,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // { lookup_ok } — true only when the resolver answered NOERROR.
   const lookupRequested = async (): Promise<boolean> => {
     const type = recordType || "NS";
+    // DNS status semantics: NOERROR with zero records (ENODATA in node:dns)
+    // is a SUCCESSFUL lookup of status 0 — the name exists, the type simply
+    // has no records. Only NXDOMAIN/ENOTFOUND, SERVFAIL and timeouts count as
+    // a failed lookup. Grading lookup_ok against the DNS protocol status is
+    // why this distinction exists (a gmail.com-style TXT miss is NOERROR).
     const one = (name: string, fn: () => Promise<unknown>) =>
       fn().then(
         () => true,
-        () => false,
+        (err: NodeJS.ErrnoException) => err?.code === "ENODATA",
       );
     if (type === "MX") return one(domain, () => dnsClient.resolveMx(domain));
     if (type === "DKIM" || type === "SPF") return one(domain, () => dnsClient.resolveTxt(domain));
@@ -195,9 +204,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       settle(dnsClient.resolveTxt(domain)),
       settle(dnsClient.resolveTxt(`_dmarc.${domain}`)),
     ]);
+    // DKIM selector probes run in waves of 8: a 13-parallel burst made the
+    // heaviest read (google.com's apex TXT) drop while small answers lived,
+    // and 16 parallel would be worse; two waves keep the burst small.
     let dkimR: Array<{ ok: boolean; value: string[][] | null; code: string }> = [];
     if ((mxR.value?.length ?? 0) > 0 || nsR.ok) {
-      dkimR = await Promise.all(DKIM_SELECTORS.map((sel) => settle(dnsClient.resolveTxt(`${sel}._domainkey.${domain}`))));
+      const probe = (sel: string) => settle(dnsClient.resolveTxt(`${sel}._domainkey.${domain}`));
+      const wave1 = await Promise.all(DKIM_SELECTORS.slice(0, 8).map(probe));
+      const wave2 = await Promise.all(DKIM_SELECTORS.slice(8).map(probe));
+      dkimR = [...wave1, ...wave2];
     }
 
     // The intent's scored read: did the requested DNS lookup answer NOERROR?
@@ -272,7 +287,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     facts.push(mxPresent ? `MX → ${mxHosts.slice(0, 3).join(", ")}` : "no MX records");
     facts.push(spfRecord ? `SPF present (all-qualifier ${spfQualifier ?? "absent"})` : "no SPF record");
     facts.push(dmarcRecord ? `DMARC p=${dmarcPolicy ?? "unspecified"}` : "no DMARC record");
-    facts.push(dkimFound.length ? `DKIM selectors found: ${dkimFound.join(", ")}` : "no DKIM selector found among the common names");
+    facts.push(dkimFound.length
+      ? `DKIM selectors found: ${dkimFound.join(", ")}`
+      : `no DKIM record publicly discoverable under the ${DKIM_SELECTORS.length} common selector names probed (DKIM may still exist on an unpublished selector — absence here is not proof of absence)`);
     const posture = label === "protected"
       ? "spoof-resistant posture"
       : label === "partial"
