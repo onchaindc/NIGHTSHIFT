@@ -71,6 +71,24 @@ function statusChip(status: string) {
   return <Chip>{status}</Chip>;
 }
 
+/** Engine statuses in the user's language — jargon stays in the receipt. */
+function plainStatusLabel(status: string): string {
+  if (status === "confirmed") return "backed by dated reporting";
+  if (status === "estimate") return "an estimate — modelled, labelled";
+  if (status === "exposed") return "exposure found";
+  if (status === "unknown") return "not yet supported by any receipt";
+  return status;
+}
+
+/** Clickable example circumstances (founder brief). They are example INPUTS:
+ *  each click runs the live engine — nothing about the outcome is predefined. */
+const CIRCUMSTANCE_EXAMPLES = [
+  "I sell strawberries at a roadside stand in Western Australia.",
+  "I sell apples and use FedEx for deliveries.",
+  "I'm a truck driver operating between Sydney and Melbourne.",
+  "My online store is hosted on GoDaddy.",
+];
+
 export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [mode, setMode] = useState<Mode>("live");
   const [tab, setTab] = useState<Tab>("cascade");
@@ -124,6 +142,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [seedText, setSeedText] = useState("");
   const [engineMaxQ, setEngineMaxQ] = useState(6);
+  /* Two directions of investigation (founder brief): start from the user's
+   * OWN circumstances, or start from an incident. Same engine, same receipt
+   * discipline — the planner differs. */
+  const [engineMode, setEngineMode] = useState<"incident" | "circumstances">("circumstances");
   const [engineSelected, setEngineSelected] = useState<string | null>(null);
   const [showEngineOverlay, setShowEngineOverlay] = useState(true);
   const [jsonCopied, setJsonCopied] = useState(false);
@@ -146,18 +168,20 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       .finally(() => setDiscBusy(false));
   }, [discBusy, incident]);
 
-  /* Prefill the seed box from the incident's own verified substrate — the
-   * visitor can edit or replace every word of it. */
+  /* The seed box follows the chosen direction: incident mode prefills from
+   * the incident's verified substrate; circumstances mode starts empty so
+   * the user describes THEMSELVES in their own words. */
   useEffect(() => {
-    if (incident) setSeedText((prev) => (prev ? prev : seedFromIncident(incident)));
-  }, [incident]);
+    setSeedText(engineMode === "incident" && incident ? seedFromIncident(incident) : "");
+  }, [engineMode, incident]);
 
-  /** The dynamic discovery engine: POST the seed, get the receipted run. */
-  const runEngine = useCallback(() => {
+  /** The dynamic discovery engine: POST the seed, get the receipted run.
+   *  `override` lets an example chip fill the box AND run in one click. */
+  const runEngine = useCallback((override?: string) => {
     if (engineBusy) return;
-    const text = seedText.trim();
+    const text = (override ?? seedText).trim();
     if (text.length < 10 || text.length > 500) {
-      setEngineError("Seed must be 10..500 characters — type the finding the questions should grow from.");
+      setEngineError("Write at least 10 characters — your situation or the finding, in your own words.");
       return;
     }
     setEngineBusy(true);
@@ -166,13 +190,13 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     fetch("/api/cascade/engine", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ seedFinding: text, incidentId: incident?.id ?? null, maxQuestions: engineMaxQ }),
+      body: JSON.stringify({ seedFinding: text, incidentId: incident?.id ?? null, maxQuestions: engineMaxQ, mode: engineMode }),
     })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((body: EngineRun) => setEngineRun(body))
       .catch(() => setEngineError("Engine run failed — nothing is invented in its place; fix the seed and try again."))
       .finally(() => setEngineBusy(false));
-  }, [engineBusy, seedText, incident, engineMaxQ]);
+  }, [engineBusy, seedText, incident, engineMaxQ, engineMode]);
 
   /** The run projected onto map coordinates around the incident's origin. */
   const discoveryView = useMemo(() => {
@@ -506,7 +530,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               <>
                 <div>
                   <div className="cg-heading">{incident.name}</div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">{statusChip(incident.status)}<Chip>{incident.sector}</Chip><Chip>{incident.location.city}</Chip></div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">{statusChip(incident.status)}<Chip>{incident.sector}</Chip><Chip>{incident.location.city}{incident.location.approx ? " (approx.)" : ""}</Chip></div>
                   <p className="mt-2 text-[12px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>{incident.summary}</p>
                   {incident.soci && <p className="mt-2 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>{incident.soci}</p>}
                 </div>
@@ -663,15 +687,57 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 <div>
                   <div className="cg-heading">Dynamic discovery engine</div>
                   <p className="mt-1.5 text-[11.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
-                    Type ANY finding — one sentence is enough. The engine reads the organisations, hosts, figures and
-                    dates out of YOUR text, turns them into follow-up questions, and asks real Telegraph miners: the
-                    fleet&apos;s own specialists for free, other builders&apos; miners for pay under a hard cap. Every answer
-                    comes back with its receipt (verdict, source, date, cost) and becomes an edge on the map. Unsupported
-                    answers stay <b>unknown</b> — no probabilities, no invented links, no hardcoded plan.
+                    Two ways in — no cybersecurity knowledge needed. Start from <b>your situation</b> (what you sell,
+                    what you rely on, where you work) or from <b>an incident</b>. Cascade turns your words into real
+                    questions, asks real Telegraph miners, and shows what came back with a receipt on every answer:
+                    who answered, from what source, on what date, at what cost. Unsupported answers stay <b>unknown</b> —
+                    no probabilities, no invented links, no hardcoded plan.
                   </p>
                 </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    className="cg-note text-left"
+                    style={{ cursor: "pointer", border: engineMode === "circumstances" ? "1px solid var(--cg-amber)" : undefined }}
+                    onClick={() => setEngineMode("circumstances")}
+                  >
+                    <div className="cg-label" style={{ color: engineMode === "circumstances" ? "var(--cg-amber)" : undefined }}>start with your situation</div>
+                    <p className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                      Describe what YOU do. Cascade works out what you depend on and what could reach you — even things you didn&apos;t know you relied on.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    className="cg-note text-left"
+                    style={{ cursor: "pointer", border: engineMode === "incident" ? "1px solid var(--cg-amber)" : undefined }}
+                    onClick={() => setEngineMode("incident")}
+                  >
+                    <div className="cg-label">start with an incident</div>
+                    <p className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                      Describe what happened. Cascade follows the consequences outward — other businesses, industries, people.
+                    </p>
+                  </button>
+                </div>
+                {engineMode === "circumstances" && (
+                  <div>
+                    <div className="cg-label">Tap an example — it runs live (results are never predefined)</div>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {CIRCUMSTANCE_EXAMPLES.map((ex) => (
+                        <button
+                          key={ex}
+                          type="button"
+                          className="cg-chip"
+                          style={{ cursor: "pointer" }}
+                          onClick={() => { setSeedText(ex); runEngine(ex); }}
+                        >
+                          {ex}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div>
-                  <div className="cg-label">Seed finding (edit freely — it drives everything)</div>
+                  <div className="cg-label">{engineMode === "circumstances" ? "Describe your situation — your own words drive everything" : "Seed finding (edit freely — it drives everything)"}</div>
                   <textarea
                     className="w-full font-mono text-[11px] leading-relaxed"
                     style={{
@@ -686,14 +752,22 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     maxLength={500}
                     value={seedText}
                     onChange={(e) => setSeedText(e.target.value)}
-                    aria-label="Seed finding"
-                    placeholder="e.g. On 27 Dec 2026 Woolworths Group confirmed a cyber incident affected its Everyday Rewards program…"
+                    aria-label={engineMode === "circumstances" ? "Your situation" : "Seed finding"}
+                    placeholder={engineMode === "circumstances"
+                      ? "e.g. I sell apples and use FedEx for deliveries. I take card payments. I'm based in Perth."
+                      : "e.g. On 27 Dec 2026 Woolworths Group confirmed a cyber incident affected its Everyday Rewards program…"}
                   />
                   <div className="mt-1 flex items-center justify-between text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>
                     <span>{seedText.trim().length}/500 characters</span>
-                    <button type="button" className="cg-btn" style={{ padding: "2px 8px" }} onClick={() => setSeedText(seedFromIncident(incident))}>
-                      reset to this incident
-                    </button>
+                    {engineMode === "incident" ? (
+                      <button type="button" className="cg-btn" style={{ padding: "2px 8px" }} onClick={() => setSeedText(seedFromIncident(incident))}>
+                        reset to this incident
+                      </button>
+                    ) : (
+                      <button type="button" className="cg-btn" style={{ padding: "2px 8px" }} onClick={() => setSeedText("")}>
+                        clear
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -703,15 +777,16 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       {n}
                     </button>
                   ))}
-                  <button type="button" className="cg-btn cg-btn-solid ml-auto" onClick={runEngine} disabled={engineBusy}>
-                    {engineBusy ? "asking real miners…" : "Run discovery engine"}
+                  <button type="button" className="cg-btn cg-btn-solid ml-auto" onClick={() => runEngine()} disabled={engineBusy}>
+                    {engineBusy ? "asking real miners…" : engineMode === "circumstances" ? "Investigate my situation" : "Investigate this incident"}
                   </button>
                 </div>
                 {engineError && <p className="text-[11px]" style={{ color: "var(--cg-risk)" }}>{engineError}</p>}
                 {!engineRun && !engineBusy && !engineError && (
                   <p className="text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-faint)" }}>
-                    Nothing has been asked yet. The run happens live when you press the button — every question,
-                    receipt and dollar it costs is printed below, and the graph is drawn on the map beside the seed.
+                    Nothing has been asked yet. Pick an example or write your own — the run happens live when you press
+                    the button: every question, every answer, every receipt and every dollar it costs is printed below,
+                    and the graph is drawn on the map.
                   </p>
                 )}
                 {engineRun && sv && (
@@ -736,9 +811,65 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                         ran {engineRun.startedAt.slice(0, 19).replace("T", " ")} → {engineRun.finishedAt.slice(11, 19)} · no database writes — this run lives in this page only.
                       </p>
                     </div>
+                    {engineRun.mode === "circumstances" && engineRun.circumstances && (() => {
+                      const cp = engineRun.circumstances;
+                      const understood = [
+                        ...(cp.actor ? [cp.actor] : []),
+                        ...cp.products.map((p) => `sells ${p}`),
+                        ...cp.services.map((s) => `relies on ${s}`),
+                        ...cp.locations.map((l) => `in ${l}`),
+                        ...cp.routes.map((r) => `routes via ${r}`),
+                        ...cp.hosts.map((h) => `web: ${h}`),
+                      ];
+                      return (
+                        <>
+                          <div className="cg-note">
+                            <div className="cg-label">What Cascade understood about you</div>
+                            {understood.length > 0 ? (
+                              <div className="mt-1 flex flex-wrap gap-1.5">
+                                {understood.map((u) => <Chip key={u} tone="teal">{u}</Chip>)}
+                              </div>
+                            ) : (
+                              <p className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                                Not enough to go on yet — the questions below sharpen the next run.
+                              </p>
+                            )}
+                          </div>
+                          {(engineRun.bridges?.length ?? 0) > 0 && (
+                            <div className="cg-note">
+                              <div className="cg-label">Possible ripples — the butterfly effect (candidates, not facts)</div>
+                              {engineRun.bridges!.map((b) => (
+                                <div key={`${b.from}-${b.to}`} className="mt-1.5 text-[11.5px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                                  <Chip tone="violet">possible ripple</Chip> <b>{b.from}</b> → <b>{b.to}</b>
+                                  <p className="mt-1">{b.note}</p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {(engineRun.followUps?.length ?? 0) > 0 && (
+                            <div className="cg-note">
+                              <div className="cg-label">To sharpen this picture, answer any of these — then run again</div>
+                              <div className="mt-1 flex flex-wrap gap-1.5">
+                                {engineRun.followUps!.map((fq) => (
+                                  <button
+                                    key={fq}
+                                    type="button"
+                                    className="cg-chip"
+                                    style={{ cursor: "pointer" }}
+                                    onClick={() => setSeedText((prev) => (prev.includes(fq) ? prev : `${prev.replace(/\s*$/, "")} ${fq}`.trim()))}
+                                  >
+                                    {fq}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                     {engineRun.nodes.length > 1 && (
                       <div>
-                        <div className="cg-label">The receipted asks (click one for its full receipt)</div>
+                        <div className="cg-label">The receipted asks — what we asked, who answered, what they said</div>
                         {engineRun.nodes.filter((n) => n.depth > 0).map((n) => (
                           <button
                             key={n.id}
@@ -748,12 +879,20 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                             onClick={() => setEngineSelected(engineSelected === n.id ? null : n.id)}
                           >
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <Chip tone={n.status === "confirmed" ? "amber" : n.status === "exposed" ? "risk" : n.status === "estimate" ? "teal" : undefined}>{n.status}</Chip>
+                              <Chip tone={n.status === "confirmed" ? "amber" : n.status === "exposed" ? "risk" : n.status === "estimate" ? "teal" : undefined}>{plainStatusLabel(n.status)}</Chip>
                               <Chip>{n.receipt?.rail === "paid" ? "paid peer" : "free fleet"}</Chip>
                               <span className="text-[10.5px] font-mono" style={{ color: "var(--cg-ink-faint)" }}>{n.minerSlug ?? n.minerId ?? "—"}</span>
-                              {n.depth === 2 && <Chip tone="teal">depth 2</Chip>}
+                              {n.depth === 2 && <Chip tone="teal">followed the trail</Chip>}
                             </div>
                             <p className="mt-1 text-[11.5px] leading-relaxed">{n.question ?? n.label}</p>
+                            {n.why && engineRun.mode === "circumstances" && (
+                              <p className="mt-0.5 text-[10.5px] leading-relaxed" style={{ color: "var(--cg-teal)" }}>why this matters to you: {n.why}</p>
+                            )}
+                            {n.answerExcerpt && (
+                              <p className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--cg-ink-soft)" }}>
+                                <span style={{ color: "var(--cg-ink-faint)" }}>what the miner said:</span> “{n.answerExcerpt}”
+                              </p>
+                            )}
                             {n.source && <p className="mt-0.5 truncate text-[10px]" style={{ color: "var(--cg-ink-faint)" }}>source: {n.source}</p>}
                           </button>
                         ))}
