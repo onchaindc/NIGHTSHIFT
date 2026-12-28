@@ -1072,6 +1072,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 .cg-card {
   background: var(--cg-panel-2); border: 1px solid var(--cg-edge); border-radius: 14px; padding: 12px 14px;
   transition: border-color 140ms ease, background 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+  animation: cg-cardin 160ms ease both;
 }
 @media (hover: hover) {
   .cg-card:hover { border-color: var(--cg-edge-strong); transform: translateY(-1px); box-shadow: 0 6px 16px -14px rgba(22, 24, 29, 0.28); }
@@ -1126,15 +1127,16 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 .cg-row:hover { border-color: var(--cg-edge-strong); background: var(--cg-panel-3); }
 .cg-row .cg-dot { margin-top: 5px; }
 .cg-choice {
-  display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 10px 12px; border-radius: 13px;
+  display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 11px;
   border: 1px solid var(--cg-edge); background: var(--cg-panel-2); color: var(--cg-ink); font-family: inherit; cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, transform 100ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 .cg-choice:hover { border-color: var(--cg-edge-strong); transform: translateY(-1px); }
 .cg-choice-on { border-color: var(--cg-teal); box-shadow: 0 0 0 1px var(--cg-teal); background: color-mix(in srgb, var(--cg-teal) 7%, var(--cg-panel-2)); }
-.cg-choice-title { font-size: 13px; font-weight: 650; color: var(--cg-ink); }
-.cg-choice-sub { font-size: 12px; line-height: 1.45; color: var(--cg-ink-soft); }
+.cg-choice-title { font-size: 12.5px; font-weight: 650; color: var(--cg-ink); }
+.cg-choice-sub { font-size: 11px; line-height: 1.35; color: var(--cg-ink-soft);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .cg-askrow { display: block; width: 100%; text-align: left; color: var(--cg-ink); font-family: inherit; cursor: pointer; transition: border-color 140ms ease, background 140ms ease; -webkit-tap-highlight-color: transparent; }
 .cg-askrow:hover { border-color: var(--cg-edge-strong); }
 .cg-askrow-on { border-color: var(--cg-amber); box-shadow: 0 0 0 1px color-mix(in srgb, var(--cg-amber) 60%, transparent); }
