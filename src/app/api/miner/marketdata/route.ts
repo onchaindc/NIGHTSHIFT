@@ -192,7 +192,7 @@ async function readSlug(slug: string): Promise<{ status: number; data: Record<st
  *  quote PAGE on the same origin (Market Cap cell), then SEC EDGAR's XBRL
  *  company facts — the latest EntityCommonStockSharesOutstanding × the live
  *  price. A failed read leaves the scored field null rather than a guess. */
-const SEC_UA = "NIGHTSHIFT miner research (keyless company-facts read; contact via github.com/onchaindc/NIGHTSHIFT)";
+const SEC_UA = "NIGHTSHIFT miner research (keyless EDGAR companyconcept read) admin@nightshift-telegraph.vercel.app";
 const tickerCikCache = new Map<string, { cik: string; at: number }>();
 const sharesCache = new Map<string, { shares: number; at: number }>();
 
