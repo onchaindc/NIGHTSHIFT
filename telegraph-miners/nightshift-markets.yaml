@@ -317,6 +317,62 @@ output_schema:
       type:
         - "number"
         - "null"
+    pair:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    usd_price:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    price:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    current_price:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    last_price:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    market_time:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
 
 intent_mapping:
   CRYPTO_PRICE_USD:

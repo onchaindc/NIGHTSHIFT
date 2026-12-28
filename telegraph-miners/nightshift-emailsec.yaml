@@ -161,6 +161,22 @@ output_schema:
       type:
         - "string"
         - "null"
+    record_type:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    lookup_ok:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
 
 intent_mapping:
   EMAIL_SECURITY_GENERAL:

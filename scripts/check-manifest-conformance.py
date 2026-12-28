@@ -15,7 +15,7 @@ import urllib.request
 import yaml
 
 BASE = "https://nightshift-telegraph.vercel.app"
-ROOT = "/home/z/my-project/scripts/rewrite-work/NIGHTSHIFT"
+ROOT = "/home/z/my-project/NIGHTSHIFT-audit"
 
 PROBES = {
     "nightshift-fx": "What is 1 USD in EUR right now?",
