@@ -231,10 +231,54 @@ function levenshtein(a: string, b: string): number {
   return prev[n];
 }
 
-function typosquatBrand(domain: string): string | null {
+/** Common homoglyph substitutions (g00gle, paypa1, faceb00k) are undone
+ *  before comparing labels, so digit-swap impersonation reads as the brand. */
+function unfoldHomoglyphs(s: string): string {
+  return s
+    .replace(/0/g, "o")
+    .replace(/1/g, "l")
+    .replace(/3/g, "e")
+    .replace(/4/g, "a")
+    .replace(/5/g, "s")
+    .replace(/7/g, "t")
+    .replace(/8/g, "b")
+    .replace(/@/g, "a")
+    .replace(/\$/g, "s");
+}
+
+/** Cheap-suffix TLDs where brand look-alikes concentrate. */
+const SUSPICIOUS_TLDS = new Set([
+  "xyz", "top", "buzz", "click", "sbs", "cfd", "icu", "tk", "ml", "ga", "cf", "gq",
+  "rest", "cyou", "monster", "quest", "lol", "fit", "work", "cam", "bar", "kim", "country",
+]);
+
+const SUSPICIOUS_WORDS =
+  /(?:login|log-in|signin|sign-in|verify|verification|secure|security|account|update|updates|support|help|auth|wallet|billing|alert|alerts|recovery|confirm|confirm-?email|giveaway|airdrop|bonus|team|service|manage|desk|portal|online|web|app|group|chat|join|trade|exchange|promo|offer|gift|prize)/;
+
+/** Typosquat detection on the registrable label, not the whole domain: a
+ *  phish sits at paypa1-login.xyz (label "paypa1-login"), so compare
+ *  labels. A look-alike is flagged when (a) the homoglyph-unfolded label is
+ *  within edit distance 2 of a brand label, or (b) it CONTAINS the brand
+ *  label while carrying a credential-flavoured word, a cheap TLD, or a
+ *  fresh registration. Short brand labels (x.com) skip containment so an
+ *  ordinary word never reads as a brand. */
+function typosquatBrand(host: string, rDomain: string, ageDays: number | null): string | null {
+  const dot = rDomain.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const local = rDomain.slice(0, dot);
+  const tld = rDomain.slice(dot + 1);
+  if (local.length < 4) return null;
+  const normalized = unfoldHomoglyphs(local);
+  const suspicious =
+    SUSPICIOUS_WORDS.test(host) ||
+    SUSPICIOUS_TLDS.has(tld) ||
+    (ageDays !== null && ageDays <= 30);
   for (const brand of BRAND_DOMAINS) {
-    if (domain === brand || domain.endsWith(`.${brand}`)) continue;
-    if (levenshtein(domain, brand) <= 2) return brand;
+    if (rDomain === brand || host.endsWith(`.${brand}`)) continue; // the brand itself
+    const brandLabel = brand.slice(0, brand.indexOf("."));
+    if (brandLabel.length < 4) continue;
+    if (levenshtein(normalized, brandLabel) <= 2) return brand;
+    if (suspicious && normalized.includes(brandLabel)) return brand;
   }
   return null;
 }
@@ -380,8 +424,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   const heuristics: string[] = [];
   if (hits.length === 0) {
-    const sq = typosquatBrand(host);
-    if (sq) heuristics.push(`domain is a close variation of ${sq} (edit distance <= 2)`);
+    const sq = typosquatBrand(host, rDomain, ageDays);
+    if (sq) heuristics.push(`domain is a look-alike of ${sq} (credential-flavoured label, homoglyph or cheap TLD)`);
   }
   if (hits.length === 0 && heuristics.length === 0 && raw.startsWith("http")) {
     const cred = await pageCredentialSignal(raw, host, ageDays);
