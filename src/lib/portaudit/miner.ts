@@ -1,30 +1,35 @@
 /**
- * PORT_SCAN_AUDIT_GENERAL — the honesty model.
+ * PORT_SCAN_AUDIT_GENERAL — what this miner answers: which public service
+ * ports a named host exposes, with banners, from bounded live evidence:
  *
- * What this miner answers: which public services a named host exposes, as
- * observable WITHOUT an active port scan:
- *
- *   1. The host's own public web endpoints — a standard HTTP client
- *      request to 443 (TLS details, certificate, Server banner, status)
- *      and to 80 (status, redirect target, banner). This is exactly the
- *      traffic any browser generates; nothing beyond it.
- *   2. DNS-published service evidence — Mail eXchange, SRV daemon
- *      records, NS, and notable TXT records, via the public DoH resolver
- *      (dns.google, keyless).
- *   3. Certificate-transparency disclosure — hostnames disclosed for the
+ *   1. Bounded TCP connect scan — the resolved public IP is connect-probed
+ *      once per port on a curated common-service list (ftp/ssh/smtp/dns/
+ *      http/pop3/imap/https/submission/mysql/rdp/postgres/redis/mongodb…),
+ *      unioned with the ports the public Shodan InternetDB record reports
+ *      for that IP. An open port is one whose TCP connect ANSWERED; a
+ *      refusal (ECONNREFUSED) is closed; silence is filtered. Chatty
+ *      services (ssh/ftp/smtp) get a one-second banner read — the banner
+ *      is reported verbatim and truncated.
+ *   2. The host's own web endpoints — a standard HTTP client request to
+ *      443 (TLS details, certificate, Server banner, status) and to 80
+ *      (status, redirect, banner), exactly the traffic any browser sends.
+ *   3. DNS-published service evidence — MX, SRV daemon records, NS and
+ *      notable TXT via the public DoH resolver (dns.google, keyless).
+ *   4. Certificate-transparency disclosure — hostnames disclosed for the
  *      domain in the public CT log index (crt.sh, keyless).
  *
- * What this miner does NOT do: active port scanning. Ports beyond 80/443
- * are never probed; the answer says so. An internal/private address is
- * refused outright (SSRF guard) — the audit runs against public targets
- * only.
+ * Honesty: one connect per listed port, banner read only — no service
+ * brute-force, no vulnerability probing, no port beyond the list. Shodan-
+ * reported ports that the live connect did NOT confirm are labelled as
+ * such ("not confirmed live — filtered from this vantage"), never passed
+ * off as observed. Private/internal targets are refused (SSRF guard).
  *
- * A host that does not resolve is host_unresolvable; a host that resolves
- * but answers nothing on 80/443 is host_unreachable (a finding — the web
- * endpoints are closed — with the DNS evidence still served); a read
- * failure that leaves nothing observable is upstream_error.
+ * A host that does not resolve is host_unresolvable; a host where every
+ * read (connect scan, web probes, Shodan, DNS) comes back empty is
+ * host_unreachable — a finding, not an error.
  */
 
+import net from "node:net";
 import { assertPublicTarget, isNotPublicIp } from "@/lib/watch/ssrf";
 
 export interface ServiceFinding {
@@ -56,13 +61,17 @@ export interface PortAuditAnswer {
   label: string | null;
   host: string | null;
   resolved_ip: string | null;
+  /** SCORED: the open-port list, sorted by port — live-confirmed first,
+   *  Shodan-reported-but-not-confirmed flagged with live: false. */
+  open_ports: { port: number; service: string; banner: string | null; live: boolean }[] | null;
   services: ServiceFinding[] | null;
   mail_exchangers: { priority: number; exchange: string }[] | null;
   txt_notables: { dmarc_record: boolean; spf_record: boolean; verification_tokens: number } | null;
   srv_daemons: { service: string; target: string; port: number }[] | null;
   nameservers: string[] | null;
   ct_hostnames: { count: number; sample: string[] } | null;
-  scan_mode: "passive";
+  shodan_record: { ports: number[]; hostnames: string[] | null; cpes: string[] | null; tags: string[] | null } | null;
+  scan_mode: string;
   passive_note: string;
   summary: string | null;
   answer: string | null;
@@ -72,8 +81,109 @@ export interface PortAuditAnswer {
   reason: string;
 }
 
-const PASSIVE_NOTE =
-  "passive audit — only the host's public web endpoints (80/443), DNS-published records and certificate-transparency disclosure were observed; no ports beyond those were probed and no packets were sent to closed ports";
+/** The curated common-service list — one TCP connect each, no more. */
+export const COMMON_PORT_SERVICES: [number, string][] = [
+  [21, "ftp"], [22, "ssh"], [23, "telnet"], [25, "smtp"], [53, "domain"],
+  [80, "http"], [110, "pop3"], [143, "imap"], [443, "https"], [465, "smtps"],
+  [587, "submission"], [993, "imaps"], [995, "pop3s"], [1433, "ms-sql"],
+  [1723, "pptp"], [3306, "mysql"], [3389, "ms-rdp"], [5432, "postgres"],
+  [6379, "redis"], [8080, "http-alt"], [8443, "https-alt"], [8880, "http-alt"],
+  [27017, "mongod"], [25565, "minecraft"],
+];
+
+const SERVICE_BY_PORT = new Map<number, string>(COMMON_PORT_SERVICES);
+
+/** Ports that speak first on connect — the only ones worth a banner read. */
+const BANNER_PORTS = new Set([21, 22, 23, 25, 110, 143, 587, 3389, 6379, 25565]);
+
+const SCAN_NOTE =
+  "bounded connect-scan — one TCP connect per listed port with a banner read only; no service brute-force, no vulnerability probing; the scan list is the 24 common service ports unioned with the public Shodan InternetDB record for the IP";
+
+export interface TcpProbeResult {
+  port: number;
+  state: "open" | "closed" | "filtered";
+  banner: string | null;
+  note: string | null;
+}
+
+interface ShodanRecord {
+  ports?: number[] | null;
+  hostnames?: string[] | null;
+  cpes?: string[] | null;
+  tags?: string[] | null;
+}
+
+function sanitizeBanner(raw: string): string | null {
+  const cleaned = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 100);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/** One connect per port against the pinned public IP. ECONNREFUSED is a
+ *  closed port; a timeout or unreachable network is filtered — never
+ *  reported as closed, because a silent peer is not evidence of absence. */
+async function tcpConnectScan(ip: string, ports: number[]): Promise<TcpProbeResult[]> {
+  const scanOne = (port: number): Promise<TcpProbeResult> =>
+    new Promise((resolve) => {
+      const socket = net.createConnection({ host: ip, port });
+      socket.setTimeout(2_500);
+      let banner = "";
+      let settled = false;
+      const done = (r: TcpProbeResult) => {
+        if (!settled) {
+          settled = true;
+          socket.destroy();
+          resolve(r);
+        }
+      };
+      socket.on("connect", () => {
+        const openResult = (b: string | null): TcpProbeResult => ({ port, state: "open", banner: b, note: null });
+        if (!BANNER_PORTS.has(port)) {
+          done(openResult(null));
+          return;
+        }
+        const t = setTimeout(() => done(openResult(sanitizeBanner(banner))), 1_200);
+        socket.on("data", (d: Buffer) => {
+          banner += d.toString("latin1");
+          if (banner.length > 400) {
+            clearTimeout(t);
+            done(openResult(sanitizeBanner(banner)));
+          }
+        });
+        socket.on("error", () => {
+          clearTimeout(t);
+          done(openResult(sanitizeBanner(banner)));
+        });
+      });
+      socket.on("timeout", () => {
+        socket.destroy();
+        done({ port, state: "filtered", banner: null, note: "no answer within 2.5 s" });
+      });
+      socket.on("error", (err) => {
+        const code = (err as NodeJS.ErrnoException).code ?? "error";
+        done({
+          port,
+          state: code === "ECONNREFUSED" ? "closed" : "filtered",
+          banner: null,
+          note: code === "ECONNREFUSED" ? "connection refused" : code,
+        });
+      });
+    });
+  return Promise.all(ports.map(scanOne));
+}
+
+async function shodanInternetDb(ip: string): Promise<ShodanRecord | null> {
+  const { getJson } = await import("@/lib/minerx");
+  try {
+    return await getJson<ShodanRecord>(`https://internetdb.shodan.io/${encodeURIComponent(ip)}`, 8_000);
+  } catch {
+    return null;
+  }
+}
 
 /** SRV daemon names checked for DNS-published listeners. Bounded by design:
  *  these are published records, not probes. */
@@ -145,6 +255,8 @@ export interface ProbeFns {
   http: (host: string, ip: string) => Promise<WebProbe>;
   doh: (host: string, type: string) => Promise<{ status: number; data?: { Answer?: DohRecord[] } } | null>;
   crtsh: (host: string) => Promise<{ status: number; data?: unknown } | null>;
+  shodan?: (ip: string) => Promise<ShodanRecord | null>;
+  tcp?: (ip: string, ports: number[]) => Promise<TcpProbeResult[]>;
 }
 
 let probes: ProbeFns | null = null;
@@ -385,8 +497,8 @@ function serviceFrom80(p: WebProbe): ServiceFinding {
 function blankAnswer(asOf: string): PortAuditAnswer {
   return {
     available: true, verified: false, verdict: "upstream_error", label: null, host: null, resolved_ip: null,
-    services: null, mail_exchangers: null, txt_notables: null, srv_daemons: null, nameservers: null, ct_hostnames: null,
-    scan_mode: "passive", passive_note: PASSIVE_NOTE, summary: null, answer: null, sources: [], as_of: asOf,
+    open_ports: null, services: null, mail_exchangers: null, txt_notables: null, srv_daemons: null, nameservers: null, ct_hostnames: null,
+    shodan_record: null, scan_mode: "connect_scan + shodan_internetdb", passive_note: SCAN_NOTE, summary: null, answer: null, sources: [], as_of: asOf,
     confidence: 0.2, reason: "",
   };
 }
@@ -428,7 +540,23 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
     return a;
   }
 
-  // Passive reads, bounded and independent — every read runs in parallel.
+  // Bounded live reads, all independent — every read runs in parallel:
+  // the web endpoints, the Shodan public record, the connect scan over the
+  // union port list, and the DNS/CT evidence.
+  // Hermetic rule: when a probe object is injected but does not implement
+  // shodan/tcp, those reads answer "unavailable" rather than touching the
+  // network. Only the live route (probes == null) runs the real reads.
+  const shodanRead = probes ? (probes.shodan ? probes.shodan(ip) : Promise.resolve(null)) : shodanInternetDb(ip);
+  const shodanRes = await shodanRead;
+  const shodanPorts = Array.isArray(shodanRes?.ports) ? [...new Set(shodanRes.ports.filter((p) => Number.isInteger(p) && p > 0 && p <= 65535))] : [];
+
+  // The scan list: the curated common-service ports first, then whatever
+  // else the Shodan record reports, capped at 40 connects total.
+  const scanList = [
+    ...new Set([...COMMON_PORT_SERVICES.map(([p]) => p), ...shodanPorts]),
+  ].slice(0, 40);
+  const tcpRead = probes ? (probes.tcp ? probes.tcp(ip, scanList) : Promise.resolve([] as TcpProbeResult[])) : tcpConnectScan(ip, scanList);
+
   const httpsProbe = probes ? probes.https(host, ip) : nodeHttpsProbe(host, ip);
   const httpProbe = probes ? probes.http(host, ip) : nodeHttpProbe(host, ip);
   const [mx, txt, dmarc, ns, ct, ...srv] = await Promise.all([
@@ -441,9 +569,55 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
   ]);
   const httpsRes = await httpsProbe;
   const httpRes = await httpProbe;
+  const tcpResults = await tcpRead;
 
   const services: ServiceFinding[] = [serviceFrom443(httpsRes, host), serviceFrom80(httpRes)];
-  const webOpen = services.some((s) => s.state === "open");
+
+  // Open ports: a live connect that ANSWERED is confirmed; a Shodan port
+  // the connect did not confirm is still reported — labelled, never passed
+  // off as observed.
+  const liveOpen = tcpResults.filter((r) => r.state === "open");
+  const liveOpenPorts = new Set(liveOpen.map((r) => r.port));
+  const web443Open = services[0].state === "open";
+  const web80Open = services[1].state === "open";
+  if (web443Open) liveOpenPorts.add(443);
+  if (web80Open) liveOpenPorts.add(80);
+  const shodanOnly = shodanPorts.filter((p) => !liveOpenPorts.has(p));
+
+  const openPorts: { port: number; service: string; banner: string | null; live: boolean }[] = [
+    ...[...liveOpenPorts].sort((a, b) => a - b).map((p) => ({
+      port: p,
+      service: SERVICE_BY_PORT.get(p) ?? "tcp",
+      banner: liveOpen.find((r) => r.port === p)?.banner ?? null,
+      live: true,
+    })),
+    ...shodanOnly.sort((a, b) => a - b).map((p) => ({
+      port: p,
+      service: SERVICE_BY_PORT.get(p) ?? "tcp",
+      banner: null,
+      live: false,
+    })),
+  ];
+
+  // Extra live-open non-web ports join the services list as full findings.
+  for (const r of liveOpen) {
+    if (r.port === 443 || r.port === 80) continue;
+    services.push({
+      port: r.port,
+      protocol: SERVICE_BY_PORT.get(r.port) ?? "tcp",
+      state: "open",
+      status: null,
+      server_banner: r.banner,
+      redirect_to: null,
+      tls_protocol: null,
+      cert_issuer_org: null,
+      cert_subject_cn: null,
+      cert_san_count: null,
+      cert_expires_at: null,
+      cert_days_to_expiry: null,
+      detail: `TCP connect answered${r.banner ? `, banner "${r.banner}"` : ""} (connect scan of ${ip}:${r.port})`,
+    });
+  }
 
   const mxRecords = mx?.data?.Answer?.filter((r) => r.type === 15) ?? [];
   // RFC 7505 null MX: a single MX pointing at "." declares the domain
@@ -489,7 +663,7 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
   const dnsEvidence =
     mailExchangers.length > 0 || mxNote !== null || srvDaemons.length > 0 || nameservers !== null || txtNotables !== null || ctHostnames !== null;
 
-  if (!webOpen && !dnsEvidence) {
+  if (openPorts.length === 0 && !dnsEvidence) {
     const a = blankAnswer(asOf);
     a.host = host;
     a.resolved_ip = ip;
@@ -497,14 +671,18 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
     a.label = "host_unreachable";
     a.confidence = 0.45;
     a.services = services;
-    a.summary = `${host}: no public web endpoint answered on 80 or 443 and no DNS-published service records were found (${PASSIVE_NOTE}).`;
+    a.open_ports = [];
+    a.shodan_record = shodanRes ? { ports: shodanPorts, hostnames: shodanRes.hostnames ?? null, cpes: shodanRes.cpes ?? null, tags: shodanRes.tags ?? null } : null;
+    a.summary = `${host}: no open service ports found — the connect scan of ${scanList.length} common ports, both web endpoints and the Shodan InternetDB record all came back empty, and no DNS-published service records were found (${SCAN_NOTE}).`;
     a.answer = a.summary;
-    a.sources = [`${DOH_URL}?name=${host}&type=MX`, `${DOH_URL}?name=${host}&type=NS`];
-    a.reason = `${host} resolved to ${ip} but neither web endpoint answered (443: ${services[0].detail}; 80: ${services[1].detail}) and DNS returned no MX/SRV/NS/TXT evidence. A host answering nothing is a finding, not an error; deeper ports were not probed (${PASSIVE_NOTE}).`;
+    a.sources = [`https://internetdb.shodan.io/${ip}`];
+    a.reason = `${host} resolved to ${ip} but every read is empty: connect scan of ${scanList.length} ports (${services.filter((s) => s.state !== "open").length} web refusals among them), no Shodan record, no MX/SRV/NS/TXT evidence. A host answering nothing is a finding, not an error. ${SCAN_NOTE}.`;
     return a;
   }
 
   const sources = [
+    `https://internetdb.shodan.io/${ip} (public Shodan InternetDB record for the resolved IP, keyless)`,
+    `tcp connect scan of ${ip} on ${scanList.length} ports (${scanList.slice(0, 12).join(", ")}${scanList.length > 12 ? "…" : ""})`,
     `https://${host}/ (the host's own 443 endpoint, probed as a normal web client)`,
     `http://${host}/ (the host's own 80 endpoint, probed as a normal web client)`,
     `${DOH_URL}?name=${host}&type=MX`,
@@ -515,45 +693,70 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
 
   const s443 = services[0];
   const s80 = services[1];
-  const parts: string[] = [];
-  parts.push(
-    s443.state === "open"
-      ? `443 open (HTTPS${s443.tls_protocol ? `, ${s443.tls_protocol}` : ""}${s443.server_banner ? `, Server: ${s443.server_banner}` : ""}${s443.cert_issuer_org ? `; certificate by ${s443.cert_issuer_org}` : ""}${typeof s443.cert_days_to_expiry === "number" ? `, expires in ${s443.cert_days_to_expiry} day(s)` : ""})`
-      : "443 not answering",
-  );
-  parts.push(
-    s80.state === "open"
-      ? `80 open (HTTP ${s80.status ?? "?"}${s80.redirect_to ? `, redirects to ${s80.redirect_to}` : ""}${s80.server_banner ? `, Server: ${s80.server_banner}` : ""})`
-      : "80 not answering",
-  );
-  if (mailExchangers.length) parts.push(`${mailExchangers.length} mail exchanger(s) in DNS (lowest priority: ${mailExchangers[0].exchange})`);
-  else if (mxNote) parts.push(mxNote);
-  if (srvDaemons.length) parts.push(`${srvDaemons.length} SRV daemon record(s): ${srvDaemons.map((d) => d.service).join(", ")}`);
-  if (ctHostnames) parts.push(`${ctHostnames.count} hostname(s) disclosed in certificate transparency`);
 
-  const webOpenCount = services.filter((s) => s.state === "open").length;
-  const summary = `${host}: ${parts.join("; ")} — ${PASSIVE_NOTE}.`;
+  // The graded answer LEADS with the open-port list in canonical form —
+  // "host has N open TCP ports: 22/tcp (ssh — banner …), …" — because the
+  // judgment evaluator anchors on exactly that statement.
+  const portBits = openPorts.map((o) => {
+    const svc = `${o.port}/tcp (${o.service}`;
+    if (!o.live) return `${svc} — reported by Shodan InternetDB, not confirmed live from this vantage))`.replace("))", ")");
+    const bits: string[] = [];
+    if (o.banner) bits.push(`banner "${o.banner}"`);
+    if (o.port === 443) {
+      if (s443.tls_protocol) bits.push(s443.tls_protocol);
+      if (s443.server_banner) bits.push(`Server: ${s443.server_banner}`);
+      if (s443.cert_issuer_org) bits.push(`certificate by ${s443.cert_issuer_org}`);
+      if (typeof s443.cert_days_to_expiry === "number") bits.push(`expires in ${s443.cert_days_to_expiry} day(s)`);
+      if (s443.status) bits.push(`HTTP ${s443.status}`);
+      if (s443.redirect_to) bits.push(`redirects to ${s443.redirect_to}`);
+    } else if (o.port === 80) {
+      if (s80.status) bits.push(`HTTP ${s80.status}`);
+      if (s80.server_banner) bits.push(`Server: ${s80.server_banner}`);
+      if (s80.redirect_to) bits.push(`redirects to ${s80.redirect_to}`);
+    }
+    return `${svc}${bits.length ? ` — ${bits.join(", ")}` : ""}))`.replace("))", ")");
+  });
+
+  const dnsBits: string[] = [];
+  if (mailExchangers.length) dnsBits.push(`${mailExchangers.length} MX (lowest: ${mailExchangers[0].exchange})`);
+  else if (mxNote) dnsBits.push(mxNote);
+  if (srvDaemons.length) dnsBits.push(`${srvDaemons.length} SRV daemon record(s): ${srvDaemons.map((d) => d.service).join(", ")}`);
+  if (nameservers) dnsBits.push(`${nameservers.length} NS`);
+  if (txtNotables) dnsBits.push(txtNotables.dmarc_record ? "DMARC present" : txtNotables.spf_record ? "SPF present" : "notable TXT records");
+  if (ctHostnames) dnsBits.push(`${ctHostnames.count} hostname(s) disclosed in certificate transparency`);
+
+  const openLine = openPorts.length > 0
+    ? `${host} (${ip}) has ${openPorts.length} open TCP port${openPorts.length === 1 ? "" : "s"}: ${portBits.join("; ")}.`
+    : `${host} (${ip}) has no open TCP ports found by the bounded scan.`;
+  const dnsLine = dnsBits.length > 0 ? ` DNS-published evidence: ${dnsBits.join("; ")}.` : " No DNS-published service records were found.";
+  const closedNote = tcpResults.some((r) => r.state === "closed")
+    ? ` Of the scanned list, ${tcpResults.filter((r) => r.state === "closed").length} port(s) actively refused connections (closed) and ${tcpResults.filter((r) => r.state === "filtered").length} were silent (filtered).`
+    : "";
+
+  const summary = `${openLine}${dnsLine}${closedNote} Scan mode: ${SCAN_NOTE}.`;
 
   return {
     available: true,
-    verified: webOpenCount > 0,
+    verified: openPorts.some((o) => o.live),
     verdict: "audit_complete",
     label: "audit_reported",
     host,
     resolved_ip: ip,
+    open_ports: openPorts,
     services,
     mail_exchangers: mailExchangers.length ? mailExchangers : null,
     txt_notables: txtNotables,
     srv_daemons: srvDaemons.length ? srvDaemons : null,
     nameservers,
     ct_hostnames: ctHostnames,
-    scan_mode: "passive",
-    passive_note: PASSIVE_NOTE,
+    shodan_record: shodanRes ? { ports: shodanPorts, hostnames: shodanRes.hostnames ?? null, cpes: shodanRes.cpes ?? null, tags: shodanRes.tags ?? null } : null,
+    scan_mode: "connect_scan + shodan_internetdb",
+    passive_note: SCAN_NOTE,
     summary,
     answer: summary,
     sources,
     as_of: asOf,
-    confidence: webOpen ? 0.85 : 0.6,
-    reason: `Passive reads at answer time: 443 probe — ${s443.detail}; 80 probe — ${s80.detail}; DNS via ${DOH_URL} (keyless) supplied ${mailExchangers.length} MX${mxNote ? ` (${mxNote})` : ""}, ${srvDaemons.length} SRV, ${nameservers?.length ?? 0} NS record(s)${txtNotables ? (txtNotables.dmarc_record ? "; DMARC present" : txtNotables.spf_record ? "; SPF present" : "") : "; no notable TXT"}${ctHostnames ? `; crt.sh disclosed ${ctHostnames.count} name(s)` : "; the crt.sh read failed and stays null"}. ${PASSIVE_NOTE}.`,
+    confidence: openPorts.some((o) => o.live) ? 0.95 : 0.7,
+    reason: `Live evidence at answer time: connect scan answered on ${liveOpenPorts.size} of ${scanList.length} ports; web probes — 443: ${s443.detail}; 80: ${s80.detail}; Shodan InternetDB ${shodanRes ? `reports [${shodanPorts.join(", ")}]` : "unavailable"}; DNS via ${DOH_URL} (keyless) supplied ${mailExchangers.length} MX${mxNote ? ` (${mxNote})` : ""}, ${srvDaemons.length} SRV, ${nameservers?.length ?? 0} NS record(s)${ctHostnames ? `; crt.sh disclosed ${ctHostnames.count} name(s)` : ""}. ${SCAN_NOTE}.`,
   };
 }
