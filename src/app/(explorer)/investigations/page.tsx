@@ -17,7 +17,7 @@ export const metadata: Metadata = {
  */
 export default function InvestigationsPage() {
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
+    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
       <header className="max-w-[56ch]">
         <p className="x-eyebrow">Investigations</p>
         <h1 className="x-display-1 mt-3 text-balance text-ink">Two workspaces, one evidence engine.</h1>
@@ -27,10 +27,10 @@ export default function InvestigationsPage() {
         </p>
       </header>
 
-      <section aria-label="Workspaces" className="mt-8 grid gap-4 sm:grid-cols-2">
+      <section aria-label="Workspaces" className="mt-10 grid gap-5 sm:grid-cols-2">
         <Link
           href="/desk"
-          className="group flex flex-col rounded-2xl border border-edge bg-panel p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
+          className="group flex flex-col rounded-2xl border border-edge bg-panel p-6 shadow-[0_1px_0_rgba(22,24,29,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
         >
           <span className="w-fit rounded-[6px] border border-teal/30 bg-teal/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-teal">
             Deal Desk
@@ -51,7 +51,7 @@ export default function InvestigationsPage() {
 
         <Link
           href="/assurance"
-          className="group flex flex-col rounded-2xl border border-edge bg-panel p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
+          className="group flex flex-col rounded-2xl border border-edge bg-panel p-6 shadow-[0_1px_0_rgba(22,24,29,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
         >
           <span className="w-fit rounded-[6px] border border-amber/30 bg-amber/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-amber">
             Assurance
@@ -71,7 +71,7 @@ export default function InvestigationsPage() {
         </Link>
       </section>
 
-      <p className="mt-8 text-[11px] leading-relaxed text-ink-faint">
+      <p className="mt-10 text-[11px] leading-relaxed text-ink-faint">
         Missing evidence stays missing — it is never inferred. Old links keep working: /desk/:id resolves Deal Desk
         investigations and Assurance settlement files by their stored record type, and /desk/i/:id still lands on the
         same file.

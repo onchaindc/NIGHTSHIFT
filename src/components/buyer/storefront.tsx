@@ -15,14 +15,14 @@ const ICONS = [Fingerprint, Landmark, FileText, Ship];
 
 export function Storefront({ offerings, onPick, busy }: { offerings: AcpServiceOffering[]; onPick: (o: AcpServiceOffering) => void; busy: boolean }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-4 sm:grid-cols-2">
       {offerings.map((o, i) => {
         const Icon = ICONS[i % ICONS.length];
         const price = formatUsdc(usdcBaseUnits(o.priceUsdCents));
         const requiredCount = o.inputs.filter((f) => f.required).length;
         return (
-          <article key={o.id} className="flex flex-col rounded-xl border border-edge bg-panel transition-colors hover:border-edge-strong">
-            <div className="flex-1 space-y-2.5 px-4 py-4">
+          <article key={o.id} className="flex flex-col rounded-2xl border border-edge bg-panel shadow-[0_1px_0_rgba(22,24,29,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]">
+            <div className="flex-1 space-y-3 px-5 py-5">
               <div className="flex items-start justify-between gap-2">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-edge bg-panel-3 text-teal">
                   <Icon size={15} strokeWidth={1.7} aria-hidden />
@@ -40,7 +40,7 @@ export function Storefront({ offerings, onPick, busy }: { offerings: AcpServiceO
                 {o.inputs.length} inputs · {requiredCount} required · runs on Base
               </p>
             </div>
-            <div className="border-t border-edge px-4 py-3">
+            <div className="border-t border-edge px-5 py-3.5">
               <button
                 type="button"
                 onClick={() => onPick(o)}

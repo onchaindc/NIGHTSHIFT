@@ -577,10 +577,10 @@ export function BuyerDesk() {
         : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 px-4 pb-16 pt-6 sm:px-6">
+    <div className="mx-auto max-w-3xl space-y-5 px-4 pb-16 pt-8 sm:px-6">
       {/* Header — scoped per view: the ACP escrow claims belong to the ACP tab
           only, never above the internal commerce rail */}
-      <header className="space-y-2">
+      <header className="space-y-2.5">
         <p className="x-label">Buyer Desk</p>
         {view === "commerce" ? (
           <>
@@ -615,7 +615,7 @@ export function BuyerDesk() {
       </header>
 
       {/* View switch — the ACP purchase journey vs the internal Agent Commerce desk */}
-      <div role="tablist" aria-label="Buyer Desk views" className="flex gap-2 rounded-xl border border-edge bg-panel p-1">
+      <div role="tablist" aria-label="Buyer Desk views" className="flex gap-2 rounded-2xl border border-edge bg-panel p-1.5">
         <button
           type="button"
           role="tab"
@@ -668,7 +668,7 @@ export function BuyerDesk() {
           {pageError && <ErrorNotice error={pageError} />}
 
           {!signedIn && (
-            <div className="rounded-xl border border-edge bg-panel px-4 py-4 sm:px-5">
+            <div className="rounded-2xl border border-edge bg-panel px-5 py-5 sm:px-6">
               <p className="text-[10.5px] uppercase tracking-[0.1em] text-ink-faint">Your buyer wallet</p>
               <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
                 Browse freely. Configuring a request asks you to sign in — one signature proving the wallet is yours, not a transaction.
@@ -736,7 +736,7 @@ export function BuyerDesk() {
             onReleaseEscrow={() => void releaseEscrow()}
           >
             {room.length > 0 && (
-              <div className="rounded-lg border border-edge bg-panel-2 px-3.5 py-3">
+              <div className="rounded-xl border border-edge bg-panel-2 px-4 py-3.5">
                 <p className="text-[10.5px] uppercase tracking-[0.1em] text-ink-faint">Job room</p>
                 <ul className="mt-1.5 space-y-1">
                   {room.slice(-6).map((e, i) => (
@@ -754,7 +754,7 @@ export function BuyerDesk() {
               </div>
             )}
             {room.length === 0 && roomLocked && (
-              <div className="rounded-lg border border-edge bg-panel-2 px-3.5 py-3">
+              <div className="rounded-xl border border-edge bg-panel-2 px-4 py-3.5">
                 <p className="text-[10.5px] uppercase tracking-[0.1em] text-ink-faint">Job room</p>
                 <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-soft">
                   The provider&apos;s live notes wait behind your signature — background refreshes never prompt the
@@ -786,7 +786,7 @@ export function BuyerDesk() {
       )}
 
       {stage === "tracking" && !active && (
-        <div className="rounded-xl border border-edge bg-panel px-4 py-6 text-center">
+        <div className="rounded-2xl border border-edge bg-panel px-5 py-6 text-center">
           <p className="text-[12.5px] text-ink-soft">No job open on this screen.</p>
           <button type="button" onClick={() => setStage("history")} className="btn-quiet mt-2 !min-h-8 !text-[12px]">
             <HistoryIcon size={12} aria-hidden /> See your requests
@@ -846,7 +846,7 @@ export function BuyerDesk() {
       )}
 
       {/* Honesty footer — kept, collapsed: it is reference, not action copy. */}
-      <details className="rounded-xl border border-edge bg-panel-2 px-4 py-3 sm:px-5">
+      <details className="rounded-2xl border border-edge bg-panel-2 px-5 py-4 sm:px-6">
         <summary className="cursor-pointer select-none text-[12px] font-medium text-ink-soft transition-colors hover:text-ink">
           How the money moves <span className="text-[10.5px] font-normal text-ink-faint">· the four rules</span>
         </summary>
