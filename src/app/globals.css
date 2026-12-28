@@ -1064,6 +1064,9 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 .cg-assumptions[open] summary::before { content: "\2212"; }
 .cg-assumptions summary:hover { color: var(--cg-ink); }
 .cg-assumptions ul { margin: 4px 0 2px; padding-left: 1.1rem; max-height: 108px; overflow-y: auto; }
+.cg-bar.cg-miners { align-items: center; gap: 6px 12px; padding: 8px 12px; flex: 0 0 auto; }
+.cg-miners .cg-assumptions summary { font-weight: 600; }
+.cg-miner-chips { margin-top: 4px; max-height: 96px; overflow-y: auto; }
 .cg-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; max-width: 100%; }
 .cg-field-grow { flex: 1 1 240px; }
 .cg-field-label { font-size: 12px; font-weight: 600; color: var(--cg-ink-faint); line-height: 1.2; }
