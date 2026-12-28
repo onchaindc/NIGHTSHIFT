@@ -199,7 +199,12 @@ async function readUsMarketCap(ticker: string): Promise<number | null> {
     });
     if (!res.ok) return null;
     const html = await res.text();
-    const m = /Market Cap<\/td>\s*<td[^>]*>\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html);
+    // The raw markup nests the value inside anchor/whitespace between the
+    // label cell and the figure ("…market-cap/\">5.02T"), so allow any
+    // intervening tags on both patterns.
+    const m =
+      /Market Cap<\/td>\s*<td[^>]*>(?:<[^>]+>)*\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html) ??
+      /market-cap\/"[^>]*>\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html);
     if (!m) return null;
     const value = Number(m[1]);
     if (!Number.isFinite(value)) return null;
