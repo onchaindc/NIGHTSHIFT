@@ -708,92 +708,88 @@ export default async function OverviewPage() {
           money, the live watch, the deployment rails. Full-width sections (the
           workspace directory and the network band below) sit outside the split;
           40px separates zones, 24px separates blocks inside a column. */}
-      <div className="mt-8 grid items-start gap-4 sm:gap-5 lg:grid-cols-12 lg:gap-6">
-        <div className="flex min-w-0 flex-col gap-4 sm:gap-5 lg:col-span-8">
-          {/* Records are personal: signed out, the column carries the sign-in
-              card instead of a peek at someone else's (or fixture) data. */}
-          {!signedIn && (
-            <div className="rounded-2xl border border-edge bg-panel px-5 py-5 sm:px-6">
-              <p className="text-[13.5px] font-semibold text-ink">Your files live behind your wallet.</p>
-              <p className="mt-1.5 max-w-[54ch] text-[12.5px] leading-relaxed text-ink-soft">
-                Sign in once and this page fills with the investigations you opened, the answers that came back, and
-                anything waiting for your approval. Nothing is estimated or pre-filled.
-              </p>
-              <div className="mt-4">
-                <WalletSignIn />
-              </div>
-            </div>
-          )}
-
-          {/* Bento row: work list (wide) + quick access (narrow) side by side
-              on desktop, stacked on mobile. */}
-          <div className="grid gap-4 sm:gap-5 lg:grid-cols-3">
-            <div className="lg:col-span-2">
-              {signedIn &&
-                (work.ok && !workSourcesFailed ? (
-                  <WorkSection rows={work.value} failed={false} breakdown={breakdown && breakdown.ok ? breakdown.value : null} />
-                ) : (
-                  <WorkSection rows={[]} failed breakdown={null} />
-                ))}
-            </div>
-            <div className="lg:col-span-1">
-              {quickAccess.ok ? <QuickAccessSection actions={quickAccess.value} /> : <FailureNote what="quick access" />}
-            </div>
+      {/* Records are personal: signed out, the column carries the sign-in
+          card instead of a peek at someone else's (or fixture) data. */}
+      {!signedIn && (
+        <div className="mt-6 rounded-2xl border border-edge bg-panel px-5 py-5 sm:px-6">
+          <p className="text-[13.5px] font-semibold text-ink">Your files live behind your wallet.</p>
+          <p className="mt-1.5 max-w-[54ch] text-[12.5px] leading-relaxed text-ink-soft">
+            Sign in once and this page fills with the investigations you opened, the answers that came back, and
+            anything waiting for your approval. Nothing is estimated or pre-filled.
+          </p>
+          <div className="mt-4">
+            <WalletSignIn />
           </div>
+        </div>
+      )}
 
+      {/* One start action. */}
+      <div className="mt-6">
+        <Link
+          href="/desk/new"
+          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-teal px-5 py-3 text-[14px] font-semibold text-white transition-colors hover:bg-teal/90 sm:w-auto"
+        >
+          Start an investigation <ArrowRight size={16} aria-hidden />
+        </Link>
+      </div>
+
+      {/* Work list — what needs you right now. */}
+      <div className="mt-8">
+        {signedIn &&
+          (work.ok && !workSourcesFailed ? (
+            <WorkSection rows={work.value} failed={false} breakdown={breakdown && breakdown.ok ? breakdown.value : null} />
+          ) : (
+            <WorkSection rows={[]} failed breakdown={null} />
+          ))}
+        {signedIn && nothingAtAll && (
+          <p className="mt-3 text-[11.5px] leading-relaxed text-ink-faint">
+            No files or runs are on record for this wallet yet. When you open an investigation or run an ask, it shows
+            up here — and only what actually happened is ever shown.
+          </p>
+        )}
+      </div>
+
+      {/* Everything else, collapsed by default. */}
+      <details className="mt-10 rounded-2xl border border-edge bg-panel/40 px-4 py-3">
+        <summary className="cursor-pointer text-[12.5px] font-medium text-ink-soft">
+          Show more details (activity, workspace, network)
+        </summary>
+        <div className="mt-4 flex flex-col gap-6">
+          {quickAccess.ok ? <QuickAccessSection actions={quickAccess.value} /> : <FailureNote what="quick access" />}
           {signedIn &&
             (recent.ok && !recentSourcesFailed ? (
               <RecentSection rows={recent.value} failed={false} />
             ) : (
               <RecentSection rows={[]} failed />
             ))}
-
-          {signedIn && nothingAtAll && (
-            <p className="text-[11.5px] leading-relaxed text-ink-faint">
-              No files or runs are on record for this wallet yet. When you open an investigation or run an ask, it shows
-              up here — and only what actually happened is ever shown.
-            </p>
-          )}
-        </div>
-
-        <aside className="flex min-w-0 flex-col gap-4 sm:gap-5 lg:col-span-4 lg:sticky lg:top-20 lg:self-start">
-          {/* The context rail, grouped money → live watch → config: spend, the
-              providers under watch, and the deployment rails — infrastructure
-              belongs at the end. */}
+          {signedIn &&
+            (workspacePulses && workspacePulses.ok ? (
+              <WorkspaceSections pulses={workspacePulses.value} />
+            ) : (
+              <div className="mt-2">
+                <FailureNote what="workspace-section stores" />
+              </div>
+            ))}
           {signedIn && <SpendCard summary={spend && spend.ok ? spend.value : null} unreadable={tasks === null} />}
           <ReliabilityCard fleet={fleet?.providers ?? null} />
           {network.ok ? <NetworkSection items={network.value} /> : <FailureNote what="network status" />}
-        </aside>
-      </div>
-
-      {signedIn &&
-        (workspacePulses && workspacePulses.ok ? (
-          <WorkspaceSections pulses={workspacePulses.value} />
-        ) : (
-          <div className="mt-10">
-            <FailureNote what="workspace-section stores" />
-          </div>
-        ))}
-
-      {/* The network band closes the page: personal state first (snapshot, work,
-          outcomes, the domains that hold them), the platform behind every answer
-          last — one clearly marked section with the live counts and the honest
-          unavailable state when the node cannot be read. */}
-      {directory && directory.ok ? (
-        <NetworkBand data={directory.value} />
-      ) : (
-        <div className="mt-10 rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5" aria-label="The Telegraph network">
-          <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
-          <p role="status" className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
-            The node&apos;s public catalog could not be read just now, so the miner, intent and validator counts are
-            shown as unavailable rather than zero.{" "}
-            <Link href="/miners" className="font-medium text-teal underline decoration-teal/30 underline-offset-2 hover:no-underline">
-              Try the miner directory directly
-            </Link>{" "}
-            — it retries against the node on its own page.
-          </p>
+          {directory && directory.ok ? (
+            <NetworkBand data={directory.value} />
+          ) : (
+            <div className="mt-2 rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5" aria-label="The Telegraph network">
+              <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
+              <p role="status" className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
+                The node&apos;s public catalog could not be read just now, so the miner, intent and validator counts are
+                shown as unavailable rather than zero.{" "}
+                <Link href="/miners" className="font-medium text-teal underline decoration-teal/30 underline-offset-2 hover:no-underline">
+                  Try the miner directory directly
+                </Link>{" "}
+                — it retries against the node on its own page.
+              </p>
+            </div>
+          )}
         </div>
-      )}
+      </details>
     </div>
   );
 }
