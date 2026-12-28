@@ -122,6 +122,22 @@ output_schema:
       type:
         - "string"
         - "null"
+    monthly_value:
+      type:
+        - "number"
+        - "null"
+    monthly_period:
+      type:
+        - "string"
+        - "null"
+    monthly_series:
+      type:
+        - "string"
+        - "null"
+    policy_range:
+      type:
+        - "string"
+        - "null"
     verdict:
       type:
         - "string"

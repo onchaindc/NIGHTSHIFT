@@ -36,6 +36,14 @@ const LEAGUES: Record<string, { path: string; label: string; keywords: string[] 
   ncaab: { path: "basketball/mens-college-basketball", label: "NCAA Basketball", keywords: ["ncaab", "ncaa basketball", "college basketball", "march madness"] },
   epl: { path: "soccer/eng.1", label: "Premier League", keywords: ["premier league", "epl", "arsenal", "chelsea", "liverpool", "manchester city", "manchester united", "man city", "man united", "tottenham", "spurs fc", "newcastle", "aston villa", "brighton", "everton", "fulham", "wolves", "west ham", "crystal palace", "brentford", "nottingham forest", "bournemouth", "leeds", "burnley", "sunderland"] },
   mls: { path: "soccer/usa.1", label: "MLS", keywords: ["mls", "inter miami", "lafc", "la galaxy", "seattle sounders", "atlanta united", "austin fc", "columbus crew", "la fc"] },
+  // The 2026-12-28 eval asked scores outside the EPL/MLS soccer set, so the
+  // other major European competitions are served too (ESPN paths verified
+  // live: each returned its league scoreboard the same day).
+  ucl: { path: "soccer/uefa.champions", label: "UEFA Champions League", keywords: ["champions league", "ucl", "uefa champions"] },
+  laliga: { path: "soccer/esp.1", label: "La Liga", keywords: ["la liga", "laliga", "real madrid", "barcelona", "atletico madrid", "atletico", "athletic bilbao", "sevilla", "villarreal", "real sociedad", "valencia", "real betis"] },
+  seriea: { path: "soccer/ita.1", label: "Serie A", keywords: ["serie a", "inter milan", "ac milan", "milan", "juventus", "napoli", "roma", "as roma", "lazio", "atalanta", "fiorentina"] },
+  bundesliga: { path: "soccer/ger.1", label: "Bundesliga", keywords: ["bundesliga", "bayern munich", "bayern", "borussia dortmund", "dortmund", "leverkusen", "rb leipzig", "leipzig", "eintracht frankfurt"] },
+  ligue1: { path: "soccer/fra.1", label: "Ligue 1", keywords: ["ligue 1", "psg", "paris saint-germain", "paris saint germain", "marseille", "olympique lyon", "monaco", "lille", "nice"] },
 };
 
 interface EspnCompetitor { homeAway?: string; team?: { displayName?: string; abbreviation?: string }; score?: string }
@@ -265,7 +273,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const league = detectLeague(normalizeTeamAliases(gameText), statedLeague);
   if (!league) {
     return NextResponse.json(
-      answer({ verdict: "league_not_identified", confidence: 0.01, reason: "No recognizable sport/league (NFL, NBA, MLB, NHL, NCAAF, NCAAB, Premier League, MLS) in the question — no score is guessed." }),
+      answer({ verdict: "league_not_identified", confidence: 0.01, reason: "No recognizable sport/league (NFL, NBA, MLB, NHL, NCAAF, NCAAB, Premier League, MLS, Champions League, La Liga, Serie A, Bundesliga, Ligue 1) in the question — no score is guessed." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
