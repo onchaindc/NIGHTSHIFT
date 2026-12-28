@@ -517,7 +517,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   return (
     <div className="cg w-full">
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-4 sm:gap-4 sm:px-6 lg:py-5">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-2.5 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8 lg:py-3.5">
         {/* ── hero: headline on the left, ask box on the right ─────── */}
         <header className="cg-hero">
           <div className="cg-hero-copy">
@@ -743,7 +743,6 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); }}
               rippleEdges={showEngineOverlay ? rippleEdges : undefined}
               anchorNote={showEngineOverlay ? anchorNote : null}
-              wrapClassName="h-[clamp(340px,46vh,470px)] lg:h-[clamp(420px,60vh,620px)]"
             />
 
             {/* at a glance */}
@@ -766,16 +765,16 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 >
                   ◇ Your investigation on the map ({discoveryView.nodes.length - 1} questions) — {showEngineOverlay ? "click to hide" : "click to show"}
                 </button>
-                <span className="cg-hint">Drag to move · scroll or pinch to zoom · double-click to dive in</span>
+                <span className="cg-hint">Drag to move · scroll or pinch to zoom · click a place to pin its card</span>
               </div>
             )}
             {!discoveryView && (
-              <p className="cg-hint">Drag to move · scroll or pinch to zoom · double-click to dive in</p>
+              <p className="cg-hint">Drag to move · scroll or pinch to zoom · click a place to pin its card</p>
             )}
           </div>
 
           {/* ── dossier panel ─────────────────────────────────────── */}
-          <aside className="cg-dossier cg-scroll flex w-full flex-col gap-3.5 p-4 lg:w-[390px] lg:max-h-[calc(60vh+92px)] lg:overflow-y-auto">
+          <aside className="cg-dossier cg-scroll flex w-full flex-col gap-3.5 p-4 lg:overflow-y-auto">
             <div className="cg-seg cg-seg-tabs" role="tablist" aria-label="Panel">
               {TABS.map((t) => (
                 <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>

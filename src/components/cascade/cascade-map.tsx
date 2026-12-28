@@ -6,11 +6,14 @@
  * (generated, Douglas–Peucker-simplified — see scripts/build-au-geo.mjs).
  *
  * Interaction model (modern map behaviour, desktop + touch):
+ *   - hover a place: a small card previews it; click / tap pins the card open
+ *     (click the map, the × or press Escape to release)
+ *   - hover a link: its card shows what connects the two places and why
+ *   - focus: the selected (or hovered) place lights its own links and dims
+ *     the rest of the story, so the chain reads at a glance
  *   - wheel / trackpad: zoom at cursor (clamped, cursor-anchored)
- *   - drag: pan
- *   - two-finger pinch: zoom around the pinch midpoint
- *   - double-click / double-tap: zoom in a step
- *   - +/−/fit controls, keyboard (+, -, 0, arrows), fly-to on focus
+ *   - drag: pan; two-finger pinch: zoom; double-click / double-tap: zoom in
+ *   - +/−/fit/fullscreen controls, keyboard (+, -, 0, arrows, Escape)
  *
  * Honest geography: a dashed ring marks an approximate location, and a node
  * outside Australia's bounds (e.g. New Zealand) is drawn as a labelled
@@ -19,7 +22,7 @@
  * The map carries its own key and caption, so it explains itself anywhere.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { Minimize2, Minus, Plus, Scan, X } from "lucide-react";
 
 import { AU_STATES, OCEAN_VIEWBOX } from "@/lib/cascade/australia-geo";
 import { project } from "@/lib/cascade/cascade-ui";
@@ -30,7 +33,7 @@ import type { DiscoveryMapEdge, DiscoveryMapNode } from "@/lib/cascade/discovery
 interface ViewBox { x: number; y: number; width: number; height: number }
 
 const RATIO = OCEAN_VIEWBOX.height / OCEAN_VIEWBOX.width; // 0.95
-const MIN_W = OCEAN_VIEWBOX.width / 8;
+const MIN_W = OCEAN_VIEWBOX.width / 10;
 const MAX_W = OCEAN_VIEWBOX.width;
 const FLY_MS = 520;
 
@@ -64,7 +67,7 @@ export interface CascadeMapProps {
   /** BBox to fly to (map coordinates); re-flies whenever focusNonce changes. */
   focusBBox?: { minX: number; minY: number; maxX: number; maxY: number } | null;
   focusNonce?: number;
-  /** Height class for the wrapper (mobile: fixed-ish, desktop: taller). */
+  /** Extra class for the wrapper (height comes from .cg-mapwrap by default). */
   wrapClassName?: string;
   /** Small caption pill at the top-left of the map. */
   caption?: string;
@@ -106,6 +109,38 @@ const PLAIN_STATUS: Record<string, string> = {
   unknown: "Unknown",
 };
 
+const KIND_PLAIN: Record<string, string> = {
+  org: "Organisation",
+  infrastructure: "Infrastructure",
+  money: "Money",
+  regulator: "Regulator",
+  region: "Region or public",
+  industry: "Industry",
+};
+
+function orderPlain(order: number): string {
+  if (order <= 0) return "Starting point";
+  if (order === 1) return "One step away";
+  if (order === 2) return "Two steps away";
+  return "Three steps away";
+}
+
+/** Thin graticule every 10 degrees, drawn in the map's own projection. */
+const GRATICULE: string[] = (() => {
+  const paths: string[] = [];
+  for (const lng of [120, 130, 140, 150]) {
+    const a = project(lng, -8);
+    const b = project(lng, -52);
+    paths.push(`M${a.x.toFixed(1)},${a.y.toFixed(1)} L${b.x.toFixed(1)},${b.y.toFixed(1)}`);
+  }
+  for (const lat of [-15, -25, -35, -45]) {
+    const a = project(110, lat);
+    const b = project(156, lat);
+    paths.push(`M${a.x.toFixed(1)},${a.y.toFixed(1)} L${b.x.toFixed(1)},${b.y.toFixed(1)}`);
+  }
+  return paths;
+})();
+
 function edgePath(x1: number, y1: number, x2: number, y2: number): string {
   const mx = (x1 + x2) / 2;
   const my = (y1 + y2) / 2;
@@ -118,7 +153,31 @@ function edgePath(x1: number, y1: number, x2: number, y2: number): string {
   return `M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
 }
 
-interface HoverTip { label: string; sub: string; x: number; y: number }
+type PopTone = "amber" | "teal" | "risk" | "violet" | "faint";
+
+interface PopSeed {
+  key: string;
+  title: string;
+  status: string;
+  tone: PopTone;
+  meta: { label: string; value: string }[];
+  body?: string;
+  /** Label of the pinned card's action button. */
+  cta?: string;
+  onCta?: () => void;
+}
+
+/** Where a card is anchored: SVG map coordinates (follows pan/zoom) or
+ *  wrapper-relative pixels (pointer anchors, e.g. links). */
+interface PopState {
+  seed: PopSeed;
+  at?: { x: number; y: number };
+  client?: { x: number; y: number };
+}
+
+function trim(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
 
 export function CascadeMap({
   nodes,
@@ -140,15 +199,18 @@ export function CascadeMap({
   rippleEdges,
   anchorNote,
 }: CascadeMapProps) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
   const [grabbing, setGrabbing] = useState(false);
-  const [tip, setTip] = useState<HoverTip | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
-  /* Pinned tip (founder brief): hover tooltips open and close as the cursor
-   * moves; a CLICKED node pins its info open — the user's choice, not the
-   * pointer's — until background click, Escape, or picking another node. */
-  const [pinnedTip, setPinnedTip] = useState<HoverTip | null>(null);
+  /* Hover preview card (mouse only) and pinned card (click / tap). The
+   * pinned card is the user's choice: it stays open until the map background,
+   * its × button or Escape releases it. */
+  const [hoverCard, setHoverCard] = useState<PopState | null>(null);
+  const [pinnedCard, setPinnedCard] = useState<PopState | null>(null);
+  const [isFull, setIsFull] = useState(false);
+  const [, setBoxTick] = useState(0);
   const vbRef = useRef(vb);
   vbRef.current = vb;
   const rafRef = useRef<number | null>(null);
@@ -160,6 +222,64 @@ export function CascadeMap({
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const highlighted = useMemo(() => new Set(highlightNodeIds), [highlightNodeIds]);
   const hasApprox = useMemo(() => nodes.some((n) => n.approx || n.lat < -44), [nodes]);
+
+  /* Links by place, so a focused place can light its own chain. */
+  const neighbours = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    const add = (a: string, b: string) => {
+      if (!m.has(a)) m.set(a, new Set());
+      m.get(a)!.add(b);
+    };
+    for (const e of [...edges, ...(sim?.edges ?? [])]) {
+      add(e.from, e.to);
+      add(e.to, e.from);
+    }
+    return m;
+  }, [edges, sim]);
+  const chainId = hoverId ?? selectedNodeId;
+  const chain = useMemo(() => {
+    if (!chainId) return null;
+    return new Set<string>([chainId, ...(neighbours.get(chainId) ?? [])]);
+  }, [chainId, neighbours]);
+
+  /* Re-render when the map box resizes, so a pinned card stays anchored. */
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setBoxTick((t) => t + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  /* Fullscreen toggle on the map card. */
+  useEffect(() => {
+    const onChange = () => {
+      const wrap = wrapRef.current;
+      setIsFull(!!wrap && document.fullscreenElement === wrap);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    if (document.fullscreenElement === wrap) {
+      void document.exitFullscreen?.();
+    } else {
+      void wrap.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  /* Escape releases a pinned card even when focus has left the map. */
+  useEffect(() => {
+    if (!pinnedCard) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setPinnedCard(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pinnedCard]);
 
   const stopFly = useCallback(() => {
     if (rafRef.current !== null) {
@@ -212,7 +332,7 @@ export function CascadeMap({
       pt.x > v.x + v.width * 0.1 && pt.x < v.x + v.width * 0.9 &&
       pt.y > v.y + v.height * 0.1 && pt.y < v.y + v.height * 0.9;
     if (inside) return;
-    const w = Math.min(v.width, 620);
+    const w = Math.min(v.width, 560);
     const h = w * RATIO;
     flyTo({ x: pt.x - w / 2, y: pt.y - h / 2, width: w, height: h }, 420);
   }, [selectedNodeId, selectedDiscoveryId, discoveryNodes, nodes, sim, flyTo]);
@@ -225,6 +345,12 @@ export function CascadeMap({
     if (!ctm) return { x: 0, y: 0 };
     const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
     return { x: pt.x, y: pt.y };
+  }, []);
+
+  /** Pointer position in wrapper pixels (for card anchors). */
+  const relPx = useCallback((clientX: number, clientY: number) => {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    return { x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0) };
   }, []);
 
   const zoomAt = useCallback((p: { x: number; y: number }, factor: number, animate = false) => {
@@ -344,6 +470,7 @@ export function CascadeMap({
   const onKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
     const cur = vbRef.current;
     const pan = 90 * (cur.width / MAX_W);
+    if (e.key === "Escape") { setPinnedCard(null); setHoverCard(null); return; }
     if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomAt({ x: cur.x + cur.width / 2, y: cur.y + cur.height / 2 }, 0.7, true); }
     else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomAt({ x: cur.x + cur.width / 2, y: cur.y + cur.height / 2 }, 1.4, true); }
     else if (e.key === "0") { e.preventDefault(); flyTo({ ...OCEAN_VIEWBOX }); }
@@ -355,35 +482,69 @@ export function CascadeMap({
 
   const nodePoint = (n: { lat: number; lng: number }) => project(n.lng, n.lat);
 
-  /** Label discipline: origin + selected + hovered labels always render;
-   *  other labels appear as the user zooms in. */
+  /** Label discipline: origin + selected + hovered labels always render as
+   *  pills; other labels appear as the user zooms in. */
   const zoomPctCalc = Math.round((MAX_W / vb.width) * 100);
-  const labelShown = (n: CascadeNode, isSim: boolean, isOrigin: boolean, selected: boolean) =>
-    isOrigin || selected || hoverId === n.id || zoomPctCalc >= (isSim ? 150 : 190);
   const maxLabelLen = zoomPctCalc >= 150 ? 40 : 26;
 
-  const showTip = (e: React.PointerEvent, label: string, sub: string) => {
-    if (e.pointerType === "touch") return;
-    const rect = svgRef.current?.getBoundingClientRect();
-    setTip({ label, sub, x: e.clientX - (rect?.left ?? 0), y: e.clientY - (rect?.top ?? 0) });
+  const labelPill = (text: string, x: number, y: number, strong: boolean, approx?: boolean) => {
+    const t = `${trim(text, 34)}${approx ? " (approx.)" : ""}`;
+    const w = Math.min(280, 16 + t.length * 6.3);
+    return (
+      <g transform={`translate(${x}, ${y - 11})`} style={{ pointerEvents: "none" }}>
+        <rect
+          width={w} height={21} rx={10.5}
+          fill="rgba(6,11,20,0.84)"
+          stroke={strong ? "rgba(245,242,235,0.36)" : "rgba(245,242,235,0.18)"}
+          strokeWidth={1} vectorEffect="non-scaling-stroke"
+        />
+        <text x={9} y={14.5} fontSize={11} fontWeight={strong ? 650 : 600} fill="#f5f2eb">
+          {t}
+        </text>
+      </g>
+    );
   };
 
   const renderNode = (n: CascadeNode, isSim: boolean, probability?: number) => {
     const { x, y } = nodePoint(n);
     const isOffshore = !isSim && n.lat < -44;
+    const selected = n.id === selectedNodeId;
+    const dim = chain ? !chain.has(n.id) : false;
+    const statusText = isSim
+      ? `Simulated · ${Math.round((probability ?? 0) * 100)}% likely`
+      : PLAIN_STATUS[n.status] ?? n.status;
+    const tone: PopTone = isSim ? "teal" : n.status === "confirmed" ? "amber" : n.status === "modelled" ? "teal" : "faint";
+
     if (isOffshore) {
       // Outside Australia: an honest "off the map" note, not a fake coordinate.
       const shortName = n.label.replace(/^New Zealand customers.*$/i, "New Zealand");
       const text = `Off the map · ${shortName.length > 28 ? `${shortName.slice(0, 27)}…` : shortName}`;
       const w = Math.min(300, text.length * 6.9 + 30);
-      const selected = n.id === selectedNodeId;
+      const seed: PopSeed = {
+        key: `seed-${n.id}`,
+        title: n.label,
+        status: "Outside Australia — context only",
+        tone: "faint",
+        meta: [{ label: "Place", value: "Not on this map" }],
+        body: "Shown for context. The map does not put it on a made-up coordinate.",
+        cta: "Open full details",
+        onCta: () => onSelectNode(n.id),
+      };
       return (
         <g
           key={`seed-${n.id}`}
           className="cg-node-g"
-          onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); }}
-          onPointerEnter={(e) => { setHoverId(n.id); showTip(e, n.label, "Outside Australia — shown for context, not a map location"); }}
-          onPointerLeave={() => { setHoverId(n.id === hoverId ? null : hoverId); setTip(null); }}
+          opacity={dim ? 0.3 : 1}
+          style={{ transition: "opacity 160ms ease" }}
+          onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); setPinnedCard({ seed, at: { x, y } }); setHoverCard(null); }}
+          onPointerEnter={(e) => {
+            setHoverId(n.id);
+            if (e.pointerType !== "touch") setHoverCard({ seed, at: { x, y } });
+          }}
+          onPointerLeave={() => {
+            setHoverId((h) => (h === n.id ? null : h));
+            setHoverCard((h) => (h?.seed.key === seed.key ? null : h));
+          }}
         >
           <rect
             className="cg-pop"
@@ -394,40 +555,53 @@ export function CascadeMap({
           <text x={x} y={y + 4} textAnchor="middle" fontSize={11.5} fontWeight={600} fill="var(--cg-ink-soft)" style={{ pointerEvents: "none" }}>
             {text}
           </text>
-          <title>{`${n.label} — outside Australia, shown for context`}</title>
         </g>
       );
     }
+
     const color = isSim ? "var(--cg-teal)" : STATUS_COLORS[n.status] ?? "var(--cg-ink-faint)";
-    const selected = n.id === selectedNodeId;
     const isMoney = n.kind === "money";
     const isOrigin = n.id === originId;
     const r = isOrigin ? 7.5 : n.order === 0 ? 6.5 : 4.5;
     const dashed = !isSim && n.status === "unknown";
+    const statement = n.evidence?.[0]?.statement;
+    const seed: PopSeed = {
+      key: `${isSim ? "sim" : "seed"}-${n.id}`,
+      title: n.label,
+      status: statusText,
+      tone,
+      meta: [
+        { label: "Type", value: KIND_PLAIN[n.kind] ?? n.kind },
+        { label: "Distance", value: orderPlain(n.order) },
+        ...(n.approx ? [{ label: "Location", value: "Approximate anchor" }] : []),
+      ],
+      body: isSim
+        ? "A model estimate from the stated assumptions. It is not evidence."
+        : statement ? trim(statement, 170) : undefined,
+      cta: "Open full details",
+      onCta: () => onSelectNode(n.id),
+    };
+
     return (
       <g
         key={`${isSim ? "sim" : "seed"}-${n.id}`}
         className="cg-node-g"
+        opacity={dim ? 0.3 : 1}
+        style={{ transition: "opacity 160ms ease" }}
         onClick={(e) => {
           e.stopPropagation();
           onSelectNode(n.id);
-          const rect = svgRef.current?.getBoundingClientRect();
-          setPinnedTip({
-            label: n.label,
-            sub: `${isSim ? `Simulated · ${Math.round((probability ?? 0) * 100)}% likely` : PLAIN_STATUS[n.status] ?? n.status} · ${n.kind}${n.approx ? " · approximate location" : ""} · pinned — click the map to release`,
-            x: e.clientX - (rect?.left ?? 0),
-            y: e.clientY - (rect?.top ?? 0),
-          });
+          setPinnedCard({ seed, at: { x, y } });
+          setHoverCard(null);
         }}
         onPointerEnter={(e) => {
           setHoverId(n.id);
-          showTip(
-            e,
-            n.label,
-            `${isSim ? `Simulated · ${Math.round((probability ?? 0) * 100)}% likely` : PLAIN_STATUS[n.status] ?? n.status}${n.approx ? " · approximate location" : ""}`,
-          );
+          if (e.pointerType !== "touch") setHoverCard({ seed, at: { x, y } });
         }}
-        onPointerLeave={() => { setHoverId((h) => (h === n.id ? null : h)); setTip(null); }}
+        onPointerLeave={() => {
+          setHoverId((h) => (h === n.id ? null : h));
+          setHoverCard((h) => (h?.seed.key === seed.key ? null : h));
+        }}
       >
         {(isOrigin || isSim) && (
           <circle className="cg-node-halo" cx={x} cy={y} r={r + 7} fill={color} opacity={isOrigin && originActive ? 0.18 : 0.1}>
@@ -450,10 +624,10 @@ export function CascadeMap({
           // anchor, so nobody reads it as a verified pinpoint.
           <circle cx={x} cy={y} r={r + 7.5} fill="none" stroke="var(--cg-ink-soft)" strokeWidth={1} strokeDasharray="2 3.5" opacity={0.75} vectorEffect="non-scaling-stroke" />
         )}
-        {selected && <circle cx={x} cy={y} r={r + 4} fill="none" stroke="var(--cg-ink)" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />}
+        {selected && <circle className="cg-node-ring" cx={x} cy={y} r={r + 5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
         {isMoney ? (
           <rect
-            className="cg-pop"
+            className="cg-node-ink"
             x={x - r} y={y - r} width={r * 2} height={r * 2}
             fill={dashed ? "transparent" : color} fillOpacity={dashed ? 0 : 0.28}
             stroke={color} strokeWidth={1.7} transform={`rotate(45 ${x} ${y})`}
@@ -461,7 +635,7 @@ export function CascadeMap({
           />
         ) : (
           <circle
-            className="cg-pop"
+            className="cg-node-ink"
             cx={x} cy={y} r={r}
             fill={dashed ? "transparent" : color} fillOpacity={dashed ? 0 : 0.92}
             stroke={color} strokeWidth={1.6}
@@ -469,24 +643,25 @@ export function CascadeMap({
           />
         )}
         {!isSim && n.status === "modelled" && <circle cx={x} cy={y} r={1.9} fill="var(--cg-ocean-1)" opacity={0.9} />}
-        {labelShown(n, isSim, isOrigin, selected) ? (
+        {isOrigin || selected || hoverId === n.id ? (
+          labelPill(n.label, x + r + 8, y, isOrigin || selected, n.approx)
+        ) : zoomPctCalc >= (isSim ? 150 : 190) && !isMoney ? (
           <text
             className="cg-node-label"
             x={x + r + 6} y={y - 1}
-            fontSize={12} fontWeight={isOrigin ? 700 : 550}
+            fontSize={12} fontWeight={550}
             fill="var(--cg-ink)" stroke="rgba(5,9,17,0.9)" strokeWidth={3.2} paintOrder="stroke"
             style={{ pointerEvents: "none", transition: "fill 140ms ease" }}
           >
-            {n.label.length > maxLabelLen ? `${n.label.slice(0, maxLabelLen - 1)}…` : n.label}
+            {trim(n.label, maxLabelLen)}
             {n.approx ? " (approx.)" : ""}
           </text>
         ) : null}
         {isSim && probability !== undefined && (
-          <text x={x + r + 6} y={y + 11} fontSize={10} fontWeight={600} fill="var(--cg-teal)" stroke="rgba(5,9,17,0.9)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
+          <text x={x + r + 6} y={y + 16} fontSize={10} fontWeight={600} fill="var(--cg-teal)" stroke="rgba(5,9,17,0.9)" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
             {`Simulated · ${Math.round(probability * 100)}% likely`}
           </text>
         )}
-        <title>{`${n.label} — ${isSim ? "simulated" : PLAIN_STATUS[n.status] ?? n.status}${n.approx ? " (location approximate)" : ""}`}</title>
       </g>
     );
   };
@@ -497,6 +672,7 @@ export function CascadeMap({
     if (!a || !b) return null;
     const p1 = nodePoint(a);
     const p2 = nodePoint(b);
+    const d = edgePath(p1.x, p1.y, p2.x, p2.y);
     const stroke = isSim
       ? "var(--cg-teal)"
       : e.status === "modelled"
@@ -505,48 +681,136 @@ export function CascadeMap({
           ? "var(--cg-ink-faint)"
           : "var(--cg-amber)";
     const flowing = isSim || e.status === "confirmed";
+    const onChain = !chainId || e.from === chainId || e.to === chainId;
+    const dim = !onChain;
+    const bright = !!chainId && onChain;
+    const edgeStatus = isSim
+      ? "Simulated link"
+      : e.status === "confirmed"
+        ? "Confirmed link"
+        : e.status === "reported"
+          ? "Reported link"
+          : e.status === "modelled"
+            ? "Estimated link"
+            : "Open question";
+    const tone: PopTone = isSim || e.status === "modelled" ? "teal" : e.status === "open" ? "faint" : e.status === "reported" ? "violet" : "amber";
+    const seed: PopSeed = {
+      key: `${isSim ? "sim" : "seed"}edge-${e.from}->${e.to}`,
+      title: `${trim(a.label, 26)} → ${trim(b.label, 26)}`,
+      status: edgeStatus,
+      tone,
+      meta: [
+        { label: "Link", value: e.relation ?? "connected" },
+        ...(isSim ? [{ label: "Kind", value: "Model result, not evidence" }] : []),
+      ],
+      body: e.basis ? trim(e.basis, 170) : undefined,
+    };
     return (
-      <path
-        key={`${isSim ? "sim-" : ""}${e.from}->${e.to}`}
-        d={edgePath(p1.x, p1.y, p2.x, p2.y)}
-        fill="none"
-        stroke={stroke}
-        strokeWidth={isSim ? 1.3 : e.status === "confirmed" ? 1.7 : 1.1}
-        strokeDasharray={isSim ? "7 7" : e.status === "open" ? "2 5" : e.status === "modelled" ? "6 4" : flowing ? "9 7" : undefined}
-        strokeLinecap="round"
-        opacity={isSim ? 0.55 : e.status === "open" ? 0.6 : 0.85}
-        className={flowing ? "cg-edge-flow" : undefined}
-        vectorEffect="non-scaling-stroke"
-      >
-        <title>{`${e.relation ?? ""} — ${e.basis ?? ""}`}</title>
-      </path>
+      <g key={seed.key} opacity={dim ? 0.14 : 1} style={{ transition: "opacity 160ms ease" }}>
+        <path
+          d={d}
+          fill="none"
+          stroke="rgba(0,0,0,0)"
+          strokeWidth={16}
+          pointerEvents="stroke"
+          style={{ cursor: "pointer" }}
+          onPointerEnter={(ev) => {
+            if (ev.pointerType === "touch") return;
+            setHoverCard({ seed, client: relPx(ev.clientX, ev.clientY) });
+          }}
+          onPointerMove={(ev) => {
+            if (ev.pointerType === "touch") return;
+            setHoverCard({ seed, client: relPx(ev.clientX, ev.clientY) });
+          }}
+          onPointerLeave={() => setHoverCard((h) => (h?.seed.key === seed.key ? null : h))}
+          onClick={(ev) => ev.stopPropagation()}
+        />
+        <path
+          d={d}
+          fill="none"
+          stroke={stroke}
+          strokeWidth={isSim ? 1.3 : e.status === "confirmed" ? 1.7 : 1.1}
+          strokeDasharray={isSim ? "7 7" : e.status === "open" ? "2 5" : e.status === "modelled" ? "6 4" : flowing ? "9 7" : undefined}
+          strokeLinecap="round"
+          opacity={isSim ? 0.6 : bright ? 1 : e.status === "open" ? 0.6 : 0.85}
+          className={flowing ? "cg-edge-flow" : undefined}
+          vectorEffect="non-scaling-stroke"
+          pointerEvents="none"
+        />
+        {bright && (
+          <path
+            d={d}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={5}
+            opacity={0.16}
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+          />
+        )}
+      </g>
     );
+  };
+
+  /** Card position inside the wrapper: next to its anchor, kept in bounds. */
+  const cardPos = (p: PopState): { left: number; top: number; width: number } | null => {
+    const wrap = wrapRef.current;
+    const svg = svgRef.current;
+    if (!wrap || !svg) return null;
+    const wr = wrap.getBoundingClientRect();
+    if (!wr.width || !wr.height) return null;
+    const width = Math.round(Math.min(276, Math.max(200, wr.width - 16)));
+    let x: number;
+    let y: number;
+    if (p.client) {
+      x = p.client.x;
+      y = p.client.y;
+    } else if (p.at) {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const sp = new DOMPoint(p.at.x, p.at.y).matrixTransform(ctm);
+      x = sp.x - wr.left;
+      y = sp.y - wr.top;
+    } else {
+      return null;
+    }
+    let left = x + 16;
+    if (left + width > wr.width - 8) left = x - width - 16;
+    left = Math.max(8, Math.min(left, wr.width - width - 8));
+    const est = 176;
+    let top = y - 14;
+    if (top + est > wr.height - 8) top = y - est - 14;
+    top = Math.max(8, Math.min(top, Math.max(8, wr.height - est - 8)));
+    return { left, top, width };
   };
 
   const zoomPct = zoomPctCalc;
   const alive = nodes.length + (sim?.nodes.length ?? 0);
 
+  const pop = pinnedCard
+    ? { state: pinnedCard, pinned: true }
+    : hoverCard
+      ? { state: hoverCard, pinned: false }
+      : null;
+  const popPos = pop ? cardPos(pop.state) : null;
+
   return (
-    <div className={`cg-mapwrap ${wrapClassName ?? ""}`}>
+    <div ref={wrapRef} className={`cg-mapwrap${wrapClassName ? ` ${wrapClassName}` : ""}`}>
       <svg
         ref={svgRef}
         viewBox={`${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.width.toFixed(2)} ${vb.height.toFixed(2)}`}
         className={grabbing ? "cg-grabbing" : undefined}
         role="application"
-        aria-label="Interactive map of Australia showing an incident and how its consequences spread. Zoom with the mouse wheel, pinch or the plus and minus controls; drag to pan."
+        aria-label="Interactive map of Australia showing an incident and how its consequences spread. Hover or click a place to preview it. Zoom with the mouse wheel, pinch or the plus and minus controls; drag to pan."
         tabIndex={0}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
         onPointerCancel={endPointer}
         onDoubleClick={(e) => zoomAt(toSvg(e.clientX, e.clientY), 0.55, true)}
-        onClick={() => setPinnedTip(null)}
-        onKeyDown={(e) => {
-          // Escape releases a pinned tip (the user's choice, not the cursor's);
-          // every other key drives the original zoom/pan behaviour.
-          if (e.key === "Escape") { setPinnedTip(null); return; }
-          onKeyDown(e);
-        }}
+        onClick={() => { setPinnedCard(null); setHoverCard(null); }}
+        onKeyDown={onKeyDown}
         preserveAspectRatio="xMidYMid meet"
       >
         <defs>
@@ -559,13 +823,18 @@ export function CascadeMap({
 
         {/* the sea is the wrapper's own gradient, so the map blends edge to edge */}
 
+        {/* faint graticule: the map reads as a real chart, one 10° grid */}
+        <g stroke="var(--cg-grid)" strokeWidth={0.7} fill="none" opacity={0.5} pointerEvents="none">
+          {GRATICULE.map((d) => <path key={d} d={d} vectorEffect="non-scaling-stroke" />)}
+        </g>
+
         {/* coast glow + landmass (real geometry) */}
-        <g fill="none" stroke="var(--cg-coast)" strokeWidth={9} opacity={0.14} filter="blur(11px)">
+        <g fill="none" stroke="var(--cg-coast)" strokeWidth={9} opacity={0.14} filter="blur(11px)" pointerEvents="none">
           {AU_STATES.map((s) => <path key={`glow-${s.code}`} d={s.path} />)}
         </g>
-        <g>
+        <g pointerEvents="none">
           {AU_STATES.map((s) => (
-            <path key={s.code} d={s.path} fill="url(#cg-land)" stroke="var(--cg-coast)" strokeOpacity={0.5} strokeWidth={0.9} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <path key={s.code} d={s.path} fill="url(#cg-land)" stroke="var(--cg-coast)" strokeOpacity={0.55} strokeWidth={0.9} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           ))}
         </g>
         {AU_STATES.map((s) => (
@@ -573,7 +842,7 @@ export function CascadeMap({
             key={`lbl-${s.code}`}
             x={s.labelAt.x} y={s.labelAt.y}
             textAnchor="middle" fontSize={13} letterSpacing={7} fontWeight={650}
-            fill="rgba(226,220,205,0.15)"
+            fill="rgba(226,220,205,0.16)"
             style={{ pointerEvents: "none", fontFamily: "var(--font-sans), system-ui, sans-serif" }}
           >
             {s.code}
@@ -586,7 +855,7 @@ export function CascadeMap({
         {sim && (
           <g className="cg-simbadge">
             {sim.edges.map((e) => renderEdge(e, true))}
-            {sim.nodes.map((n) => renderNode(n as unknown as CascadeNode, true, n.probability))}
+            {sim.nodes.map((n) => renderNode(n, true, n.probability))}
           </g>
         )}
         {discoveryNodes && discoveryNodes.length > 0 && (
@@ -602,9 +871,7 @@ export function CascadeMap({
                   strokeLinecap="round"
                   opacity={0.92}
                   vectorEffect="non-scaling-stroke"
-                >
-                  <title>{r.label}</title>
-                </path>
+                />
                 <circle cx={r.x2} cy={r.y2} r={3} fill="var(--cg-violet)" fillOpacity={0.9} pointerEvents="none" />
               </g>
             ))}
@@ -623,9 +890,8 @@ export function CascadeMap({
                   strokeDasharray={e.rail === "paid" ? "2 4" : "5 5"}
                   opacity={e.rail === "planned" ? 0.4 : 0.85}
                   vectorEffect="non-scaling-stroke"
-                >
-                  <title>{`${e.rail} ask — answered ${e.status}`}</title>
-                </path>
+                  pointerEvents="none"
+                />
               );
             })}
             {discoveryNodes.map((n) => {
@@ -634,7 +900,25 @@ export function CascadeMap({
               const r = n.depth === 0 ? 7 : n.depth === 2 ? 4 : 5.5;
               const isSeed = n.depth === 0;
               const label = n.depth === 0 ? n.label : n.question ?? n.label;
-              const short = label.length > 44 ? `${label.slice(0, 43)}…` : label;
+              const short = trim(label, 44);
+              const tone: PopTone =
+                n.status === "confirmed" ? "amber" : n.status === "exposed" ? "risk" : n.status === "unknown" ? "faint" : "teal";
+              const seed: PopSeed = {
+                key: `disc-${n.id}`,
+                title: isSeed ? "Your starting point" : n.minerSlug ?? n.minerId ?? "Specialist",
+                status: PLAIN_STATUS[n.status] ?? n.status,
+                tone,
+                meta: [
+                  ...(n.depth > 0 ? [{ label: "Ask", value: n.depth === 2 ? "Follow-on question" : "First question" }] : []),
+                  {
+                    label: "Cost",
+                    value: n.rail === "paid" ? `Paid${n.costUsd ? ` · $${n.costUsd.toFixed(2)}` : ""}` : n.rail === "free" ? "Free" : "Planned",
+                  },
+                ],
+                body: n.question ?? n.label,
+                cta: "Open the receipt",
+                onCta: () => onSelectDiscoveryNode?.(n.id),
+              };
               return (
                 <g
                   key={`disc-${n.id}`}
@@ -644,23 +928,14 @@ export function CascadeMap({
                     if (onSelectDiscoveryNode) {
                       e.stopPropagation();
                       onSelectDiscoveryNode(n.id);
-                      const rect = svgRef.current?.getBoundingClientRect();
-                      setPinnedTip({
-                        label: isSeed ? "Your starting point" : n.minerSlug ?? n.minerId ?? "Specialist",
-                        sub: `${PLAIN_STATUS[n.status] ?? n.status}${n.costUsd ? ` · $${n.costUsd.toFixed(2)}` : ""} — ${(n.question ?? n.label).slice(0, 90)} · pinned — click the map to release`,
-                        x: e.clientX - (rect?.left ?? 0),
-                        y: e.clientY - (rect?.top ?? 0),
-                      });
+                      setPinnedCard({ seed, at: { x: n.x, y: n.y } });
+                      setHoverCard(null);
                     }
                   }}
                   onPointerEnter={(e) => {
-                    showTip(
-                      e,
-                      isSeed ? "Your starting point" : n.minerSlug ?? n.minerId ?? "Specialist",
-                      `${PLAIN_STATUS[n.status] ?? n.status}${n.costUsd ? ` · $${n.costUsd.toFixed(2)}` : ""} — ${(n.question ?? n.label).slice(0, 90)}`,
-                    );
+                    if (e.pointerType !== "touch") setHoverCard({ seed, at: { x: n.x, y: n.y } });
                   }}
-                  onPointerLeave={() => setTip(null)}
+                  onPointerLeave={() => setHoverCard((h) => (h?.seed.key === seed.key ? null : h))}
                 >
                   {selected && <circle cx={n.x} cy={n.y} r={r + 5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />}
                   {isSeed ? (
@@ -687,7 +962,6 @@ export function CascadeMap({
                   >
                     {short}
                   </text>
-                  <title>{`${PLAIN_STATUS[n.status] ?? n.status} — ${n.question ?? n.label}`}</title>
                 </g>
               );
             })}
@@ -728,34 +1002,76 @@ export function CascadeMap({
         <div className="cg-legend-row"><span className="cg-swatch cg-swatch-money" /> Money</div>
         {sim && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-sim" /> Simulated</div>}
         {discoveryNodes && discoveryNodes.length > 0 && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-discovered" /> Your questions</div>}
+        {(rippleEdges?.length ?? 0) > 0 && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-ripple" /> Assumption ripple</div>}
         {hasApprox && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-approx" /> Approximate place</div>}
       </div>
 
-      {/* zoom + fit controls */}
+      {/* zoom + fit + fullscreen controls */}
       <div className="cg-mapctl-wrap">
         <div className="cg-mapctl">
           <button type="button" className="cg-iconbtn" aria-label="Zoom in" title="Zoom in" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 0.65, true)}><Plus size={16} aria-hidden /></button>
           <button type="button" className="cg-iconbtn" aria-label="Zoom out" title="Zoom out" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 1.55, true)}><Minus size={16} aria-hidden /></button>
-          <button type="button" className="cg-iconbtn" aria-label="Fit map" title="Show all of Australia" onClick={() => flyTo({ ...OCEAN_VIEWBOX })}><Maximize2 size={14} aria-hidden /></button>
+          <button type="button" className="cg-iconbtn" aria-label="Fit map" title="Show all of Australia" onClick={() => flyTo({ ...OCEAN_VIEWBOX })}><Scan size={15} aria-hidden /></button>
+          <button type="button" className="cg-iconbtn" aria-label={isFull ? "Leave full screen" : "Full screen map"} title={isFull ? "Leave full screen" : "Full screen map"} onClick={toggleFullscreen}>
+            {isFull ? (
+              <Minimize2 size={14} aria-hidden />
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
+                <path d="M8 1h5v5M6 13H1V8M13 1 8.5 5.5M1 13l4.5-4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
+          </button>
         </div>
         <span className="cg-chip cg-zoom">{zoomPct}%</span>
       </div>
 
-      {/* A pinned tip (clicked node) wins over the hover tip: the user's
-          choice keeps it open while the cursor moves elsewhere. */}
-      {(() => {
-        const shownTip = pinnedTip ?? tip;
-        if (!shownTip) return null;
-        return (
-          <div
-            className={`cg-tip${pinnedTip ? " cg-tip-pinned" : ""}`}
-            style={{ left: Math.min(shownTip.x + 14, (svgRef.current?.clientWidth ?? 400) - 220), top: shownTip.y + 14 }}
-          >
-            <div className="cg-tip-title">{shownTip.label}</div>
-            <div className="cg-tip-sub">{shownTip.sub}</div>
+      {/* A pinned card (clicked place / link) wins over the hover card: the
+          user's choice stays open while the cursor moves elsewhere. */}
+      {pop && popPos && (
+        <div
+          className={`cg-popcard${pop.pinned ? " cg-popcard-pinned" : ""}`}
+          style={{ left: popPos.left, top: popPos.top, width: popPos.width }}
+          role={pop.pinned ? "dialog" : undefined}
+          aria-label={pop.state.seed.title}
+        >
+          <div className="cg-popcard-head">
+            <span className={`cg-popcard-dot cg-tone-${pop.state.seed.tone}`} aria-hidden />
+            <span className="cg-popcard-title">{pop.state.seed.title}</span>
+            {pop.pinned && (
+              <button
+                type="button"
+                className="cg-popcard-x"
+                aria-label="Close card"
+                onClick={(e) => { e.stopPropagation(); setPinnedCard(null); }}
+              >
+                <X size={13} aria-hidden />
+              </button>
+            )}
           </div>
-        );
-      })()}
+          <div className={`cg-popcard-status cg-tone-${pop.state.seed.tone}`}>{pop.state.seed.status}</div>
+          {pop.state.seed.meta.length > 0 && (
+            <div className="cg-popcard-meta">
+              {pop.state.seed.meta.map((m) => (
+                <span key={m.label} className="cg-popcard-fact">
+                  <span className="cg-popcard-k">{m.label}</span>
+                  {m.value}
+                </span>
+              ))}
+            </div>
+          )}
+          {pop.state.seed.body && <p className="cg-popcard-body">{pop.state.seed.body}</p>}
+          {pop.pinned && pop.state.seed.onCta && (
+            <button
+              type="button"
+              className="cg-popcard-cta"
+              onClick={(e) => { e.stopPropagation(); pop.state.seed.onCta?.(); }}
+            >
+              {pop.state.seed.cta ?? "Open details"}
+            </button>
+          )}
+          {!pop.pinned && <div className="cg-popcard-hint">Click or tap to pin</div>}
+        </div>
+      )}
 
       <span className="sr-only">{alive} places shown on the map.</span>
     </div>
