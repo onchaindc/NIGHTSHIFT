@@ -1,0 +1,196 @@
+version: '1'
+kind: miner
+slug: nightshift-counterparty
+protocol: generic
+name: Nightshift Disclosed Counterparties (annual reports, ASX, AusTender)
+description: >-
+  Disclosed supplier and customer counterparties for one organisation, answered from the
+  organisation's own published documents: annual reports, ASX announcements and AusTender federal
+  contract notices. A partial business record - an organisation name, brand or domain - is filled
+  out with the counterparties the sources themselves name; each link carries its verbatim quote,
+  the source URL and the document date, and direction is stated as sells_to_it or buys_from_it
+  exactly as the document says it. b2b_match and the label (counterparty_documented /
+  no_counterparty_found) carry the canonical signals. An organisation enters the miner's verified
+  index only after its document quotes are checked word for word against the primary documents
+  (the index grows one verified document at a time); an organisation outside the index is answered
+  entity_not_identified - a stated coverage limit, never a guess - and nothing is inferred:
+  nothing documented is answered no_counterparty_found, where an absent link is a finding, not an
+  error. This speciality fills the counterparty fields of B2B_IDENTITY_ENRICHMENT_GENERAL; it does
+  not answer tax IDs, headcounts or executives.
+base_url: https://nightshift-telegraph.vercel.app
+docs:
+  repository: https://github.com/onchaindc/NIGHTSHIFT
+endpoints:
+- path: /api/miner/counterparty
+  method: GET
+  description: >-
+    B2B_IDENTITY_ENRICHMENT_GENERAL: disclosed counterparties for one organisation, from annual
+    reports, ASX announcements and AusTender contract notices held in the verified index.
+    b2b_match and label carry the canonical signals; entity_name, counterparties (each with
+    quote, url, publisher, publishedAt and sourceType) and disclosed_in keep the document-side
+    facts.
+  intents:
+  - B2B_IDENTITY_ENRICHMENT_GENERAL
+  params:
+    query:
+      required:
+      - name: name
+        type: string
+        intents:
+        - '*'
+        description: >-
+          The organisation whose counterparties are asked for (an organisation name, brand or
+          domain - a name in a longer question is recovered from it). Counterparties are read
+          from annual reports, ASX announcements and AusTender contract notices.
+      optional:
+      - name: domain
+        type: string
+        intents:
+        - '*'
+        description: 'A domain for the organisation, used to confirm the entity when the name is ambiguous.'
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: 'The full question, kept verbatim; an organisation in it is recovered from it.'
+input_schema:
+  type: object
+  required:
+  - name
+  properties:
+    name:
+      type: string
+      description: 'The organisation whose counterparties are asked for.'
+    domain:
+      type: string
+      description: 'A domain for the organisation, used to confirm the entity.'
+    query:
+      type: string
+      description: 'The full question, kept verbatim.'
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    label_field: label
+    reason_field: reason
+  supported_intents:
+  - B2B_IDENTITY_ENRICHMENT_GENERAL
+output_schema:
+  type: object
+  required:
+  - verdict
+  - label
+  - b2b_match
+  - counterparties_count
+  - summary
+  - source
+  - as_of
+  properties:
+    available:
+      description: True when the request was answered from the verified index.
+      type:
+      - boolean
+      - 'null'
+    verified:
+      description: True when the counterparty facts come from documents whose quotes were checked word for word.
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      description: 'answered | no_counterparty_found | entity_not_identified | upstream_error'
+      type:
+      - string
+      - 'null'
+    entity_name:
+      description: 'The organisation as the sources name it.'
+      type:
+      - string
+      - 'null'
+    counterparties:
+      description: 'Each disclosed counterparty: counterpart, direction (sells_to_it | buys_from_it), relation, quote, url, publisher, publishedAt, sourceType. Null when none.'
+      type:
+      - array
+      - 'null'
+    counterparties_count:
+      description: 'Number of disclosed counterparty links returned.'
+      type:
+      - number
+      - 'null'
+    disclosed_in:
+      description: 'The distinct documents behind the links: url, publisher, publishedAt, sourceType.'
+      type:
+      - array
+      - 'null'
+    label:
+      description: 'SCORED FIELD: counterparty_documented | no_counterparty_found.'
+      type:
+      - string
+      - 'null'
+    b2b_match:
+      description: 'SCORED FIELD: true when at least one disclosed counterparty link was found for the organisation.'
+      type:
+      - boolean
+      - 'null'
+    source:
+      description: 'The documents the answer came from.'
+      type:
+      - string
+      - 'null'
+    sources:
+      description: 'Names of the documents consulted.'
+      type:
+      - array
+    summary:
+      description: 'SCORED FIELD: one-sentence counterparty answer with the evidence behind it.'
+      type:
+      - string
+      - 'null'
+    answer:
+      description: 'One-sentence natural-language answer (same text as summary).'
+      type:
+      - string
+      - 'null'
+    as_of:
+      description: 'ISO timestamp of the answer.'
+      type:
+      - string
+      - 'null'
+    confidence:
+      description: 'Fleet-side confidence in the read, 0-1.'
+      type:
+      - number
+      - 'null'
+    reason:
+      description: 'Factual explanation citing the documents behind the answer or the coverage limit.'
+      type:
+      - string
+      - 'null'
+intent_mapping:
+  B2B_IDENTITY_ENRICHMENT_GENERAL:
+    endpoint: /api/miner/counterparty
+    input:
+      name: { from: name }
+      domain: { from: domain }
+      query: { from: query }
+    output:
+      b2b_match: { path: b2b_match }
+      label: { path: label }
+      summary: { path: summary }
+      entity_name: { path: entity_name }
+      counterparties_count: { path: counterparties_count }
+limitations:
+- code: MAX_PARAM_VALUE
+  message: The organisation name to look up; over 200 characters is rejected.
+  param: name
+  property: length
+  operator: lte
+  value_num: 200
+- code: RATE_LIMIT
+  message: Keep under the stated requests per second per client.
+  property: rate
+  operator: lte
+  value_num: 2
+  window_seconds: 1
+cache_ttl_sec: 300
+rate_limit_per_sec: 2
+circuit_threshold: 5
+circuit_cooldown_seconds: 30

@@ -28,6 +28,11 @@ interface DnsAnswer {
   cname: string | null;
   ttl_seconds: number | null;
   record_types: string[];
+  // DNS_RECORD_LOOKUP_GENERAL's published contract: the request builder sends
+  // `name` + `record_type`, and the evaluator grades `has_record` — whether
+  // the domain has at least one record of the requested type.
+  record_type: string | null;
+  has_record: boolean | null;
   ips: string[];
   resolved_ips: string[];
   source: string;
@@ -49,6 +54,8 @@ function answer(partial: Partial<DnsAnswer> & Pick<DnsAnswer, "verdict" | "confi
     cname: null,
     ttl_seconds: null,
     record_types: [],
+    record_type: null,
+    has_record: null,
     ips: [],
     resolved_ips: [],
     source: "system recursive resolvers via node:dns (A/AAAA/MX/NS/TXT/CNAME, read live)",
@@ -188,6 +195,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["domain", "host", "name"]);
+  // The intent's request builder names the record type it wants checked
+  // (e.g. MX or TXT); `has_record` answers exactly that read.
+  const recordType = (param(url, ["record_type", "type", "rrtype", "record"]) || "").trim().toUpperCase() || null;
   const domain = (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(stated) ? stated.toLowerCase() : null) ?? extractHost(query);
 
   if (!domain) {
@@ -207,6 +217,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           available: true,
           verdict: "unresolvable",
           domain,
+          record_type: recordType,
+          has_record: false,
           confidence: 0.85,
           reason: `${domain} returned NXDOMAIN/no records for A, AAAA, MX, NS and TXT — it is not resolving right now.`,
           answer: `${domain} does not currently resolve: no A, AAAA, MX, NS or TXT records were returned by the resolvers.`,
@@ -214,6 +226,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         { headers: jsonHeaders(30, 300) },
       );
     }
+
+    // The scored read: does the domain carry the requested record type? With
+    // no type stated, the finding is "has records at all".
+    const hasForType = (t: string | null): boolean => {
+      if (!t) return types.length > 0;
+      const upper = t.toUpperCase();
+      if (upper === "A") return a.length > 0;
+      if (upper === "AAAA") return aaaa.length > 0;
+      if (upper === "MX") return mx.length > 0;
+      if (upper === "NS") return ns.length > 0;
+      if (upper === "TXT") return txtJoined.length > 0;
+      if (upper === "CNAME") return Boolean(cname);
+      return types.includes(upper);
+    };
 
     const ipAll = [...a, ...aaaa];
     const parts: string[] = [];
@@ -237,6 +263,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         cname,
         ttl_seconds: ttl,
         record_types: types,
+        record_type: recordType,
+        has_record: hasForType(recordType),
         ips: ipAll,
         resolved_ips: ipAll,
         confidence: 0.97,

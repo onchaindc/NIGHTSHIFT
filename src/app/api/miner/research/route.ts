@@ -72,6 +72,11 @@ interface ResearchAnswer {
   citations: Array<{ url: string; domain: string | null; claim: string; verified: boolean; http_status: number | null }>;
   citation_count: number;
   verified_citation_count: number;
+  // RESEARCH_QUERY_GENERAL / RESEARCH_SYNTHESIS_GENERAL published fields:
+  // answer, source_count, sources, brief — derived from the citation ledger.
+  source_count: number | null;
+  sources: string[];
+  brief: string | null;
   verification: "verified" | "partly_verified" | "unverified";
   coverage_ratio: number | null;
   model: string | null;
@@ -92,6 +97,9 @@ function answer(partial: Partial<ResearchAnswer> & Pick<ResearchAnswer, "verdict
     citations: [],
     citation_count: 0,
     verified_citation_count: 0,
+    source_count: null,
+    sources: [],
+    brief: null,
     verification: "unverified",
     coverage_ratio: null,
     model: null,
@@ -317,7 +325,9 @@ export class ModelChainError extends Error {
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = param(url, ["query", "q"]).trim();
+  // The intents' request builder sends `question`; the older `query` alias is
+  // kept for every existing caller.
+  const query = param(url, ["query", "q", "question"]).trim();
 
   if (!query) {
     return NextResponse.json(
@@ -467,6 +477,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       citations,
       citation_count: citations.length,
       verified_citation_count: verifiedCount,
+      // The intents' published field list, from the same citation ledger.
+      source_count: citations.length,
+      sources: citations.map((c) => c.url),
+      brief: data.answer ? data.answer.replace(/\s+/g, " ").trim().slice(0, 160) : null,
       verification,
       coverage_ratio: citations.length ? Math.round(coverage * 100) / 100 : null,
       model: outcome.model,
