@@ -16,43 +16,218 @@ docs:
 errors:
   message_path: "error"
 endpoints:
-  - path: "/api/miner/pack/intel"
-    external_path: "/api/miner/pack/intel"
+  - path: "/api/miner/threat"
+    external_path: "/api/miner/threat"
     method: "GET"
-    description: "Intel pack. Pass intent= plus query."
+    description: "Whether an IP, domain, hash, CVE or actor is reported malicious in threat-intelligence feeds."
     intents:
       - "THREAT_INTELLIGENCE_INDICATOR"
-      - "THREAT_IP_REPUTATION_GENERAL"
-      - "CVE_LOOKUP_CVSS"
-      - "VULNERABILITY_TRIAGE_GENERAL"
-      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
-      - "REGULATORY_FILING_MONITOR_GENERAL"
-      - "NEWS_HEADLINES_GENERAL"
-      - "NEWS_SEARCH_GENERAL"
-      - "SENTIMENT_ANALYSIS_GENERAL"
-      - "WEATHER_CHECK_TEMPERATURE"
-      - "WEATHER_FORECAST_GENERAL"
-      - "WEATHER_FORECAST_VERIFY_GENERAL"
-      - "STORM_ALERT_GENERAL"
-      - "AIR_QUALITY_INDEX_GENERAL"
-      - "GRAMMAR_SPELL_CHECK_GENERAL"
-      - "ACADEMIC_SEARCH_GENERAL"
-      - "RESEARCH_QUERY_GENERAL"
-      - "RESEARCH_SYNTHESIS_GENERAL"
-      - "SPORTS_SCORE_GENERAL"
-      - "PACKAGE_STATUS_GENERAL"
-      - "TELEGRAPH_KNOWLEDGE_GENERAL"
     params:
       query:
         required:
-          - name: "intent"
+          - name: "indicator"
             type: "string"
             intents: ['*']
-            description: "Catalog intent name"
+            description: "IP address, domain, hash, CVE or actor"
+  - path: "/api/miner/vulntriage"
+    external_path: "/api/miner/vulntriage"
+    method: "GET"
+    description: "CVSS base score and triage facts for one CVE id, from NVD, KEV and EPSS."
+    intents:
+      - "VULNERABILITY_TRIAGE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "cve_id"
+            type: "string"
+            intents: ['*']
+            description: "CVE id to triage, e.g. CVE-2021-44228"
+  - path: "/api/miner/registry"
+    external_path: "/api/miner/registry"
+    method: "GET"
+    description: "Official register record for a company: legal name, registry id, jurisdiction, active status."
+    intents:
+      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
+    params:
+      query:
+        required:
+          - name: "company"
+            type: "string"
+            intents: ['*']
+            description: "Company name or registry identifier"
+          - name: "jurisdiction"
+            type: "string"
+            intents: ['*']
+            description: "Country or jurisdiction of registration"
+  - path: "/api/miner/filing"
+    external_path: "/api/miner/filing"
+    method: "GET"
+    description: "Regulatory filings for one entity, with their count, titles and URLs."
+    intents:
+      - "REGULATORY_FILING_MONITOR_GENERAL"
+    params:
+      query:
+        required:
+          - name: "entity"
+            type: "string"
+            intents: ['*']
+            description: "Company, ticker or CIK to monitor filings for"
+          - name: "period"
+            type: "string"
+            intents: ['*']
+            description: "Time window to cover, e.g. last 30 days"
+  - path: "/api/miner/newsmonitor"
+    external_path: "/api/miner/newsmonitor"
+    method: "GET"
+    description: "Current headlines for a topic or region, from live RSS feeds."
+    intents:
+      - "NEWS_HEADLINES_GENERAL"
+    params:
+      query:
+        required:
+          - name: "topic"
+            type: "string"
+            intents: ['*']
+            description: "Topic or region"
+  - path: "/api/miner/newsmonitor"
+    external_path: "/api/miner/newsmonitor"
+    method: "GET"
+    description: "News search for a topic, entity or event, with sources."
+    intents:
+      - "NEWS_SEARCH_GENERAL"
+    params:
+      query:
+        required:
           - name: "query"
             type: "string"
             intents: ['*']
-            description: "Plain-language question"
+            description: "Topic, entity or event"
+  - path: "/api/miner/sentiment"
+    external_path: "/api/miner/sentiment"
+    method: "GET"
+    description: "Sentiment classification of a text, with polarity score and reason."
+    intents:
+      - "SENTIMENT_ANALYSIS_GENERAL"
+    params:
+      query:
+        required:
+          - name: "text"
+            type: "string"
+            intents: ['*']
+            description: "The text"
+  - path: "/api/miner/weather"
+    external_path: "/api/miner/weather"
+    method: "GET"
+    description: "Current temperature for a place, read live."
+    intents:
+      - "WEATHER_CHECK_TEMPERATURE"
+    params:
+      query:
+        required:
+          - name: "location"
+            type: "string"
+            intents: ['*']
+            description: "City or place name"
+  - path: "/api/miner/forecast"
+    external_path: "/api/miner/forecast"
+    method: "GET"
+    description: "Verify a past date's forecast for a place: observed max/min temperature and precipitation."
+    intents:
+      - "WEATHER_FORECAST_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "location"
+            type: "string"
+            intents: ['*']
+            description: "City or place name"
+          - name: "date"
+            type: "string"
+            intents: ['*']
+            description: "Past date to verify, e.g. 2026-12-24"
+  - path: "/api/miner/storm"
+    external_path: "/api/miner/storm"
+    method: "GET"
+    description: "Active storm and severe-weather alerts for a US location, with an overall risk score."
+    intents:
+      - "STORM_ALERT_GENERAL"
+    params:
+      query:
+        required:
+          - name: "location"
+            type: "string"
+            intents: ['*']
+            description: "The place"
+        optional:
+          - name: "window_hours"
+            type: "integer"
+            intents: ['*']
+            description: "Window to assess, in hours (default 24)"
+  - path: "/api/miner/grammar"
+    external_path: "/api/miner/grammar"
+    method: "GET"
+    description: "Grammar and spelling check of a text."
+    intents:
+      - "GRAMMAR_SPELL_CHECK_GENERAL"
+    params:
+      query:
+        required:
+          - name: "text"
+            type: "string"
+            intents: ['*']
+            description: "The text to check"
+  - path: "/api/miner/academic"
+    external_path: "/api/miner/academic"
+    method: "GET"
+    description: "Scholarly paper search for a topic: titles, DOIs and match count."
+    intents:
+      - "ACADEMIC_SEARCH_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "Topic or question to search scholarly papers for"
+  - path: "/api/miner/research"
+    external_path: "/api/miner/research"
+    method: "GET"
+    description: "Research answer for a question, with live-verified citations."
+    intents:
+      - "RESEARCH_QUERY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "question"
+            type: "string"
+            intents: ['*']
+            description: "The research question"
+  - path: "/api/miner/research"
+    external_path: "/api/miner/research"
+    method: "GET"
+    description: "Research synthesis across sources for a topic, with live-verified citations."
+    intents:
+      - "RESEARCH_SYNTHESIS_GENERAL"
+    params:
+      query:
+        required:
+          - name: "question"
+            type: "string"
+            intents: ['*']
+            description: "Topic or question to synthesise"
+  - path: "/api/miner/sports"
+    external_path: "/api/miner/sports"
+    method: "GET"
+    description: "Score and status for a named fixture."
+    intents:
+      - "SPORTS_SCORE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "game"
+            type: "string"
+            intents: ['*']
+            description: "Teams or fixture, e.g. Lakers vs Celtics"
 input_schema:
   type: object
   properties:
@@ -63,6 +238,108 @@ output_schema:
   type: object
   required: [available]
   properties:
+    record_type:
+      type: [string, "null"]
+    lookup_ok:
+      type: [boolean, "null"]
+    has_record:
+      type: [boolean, "null"]
+    rate:
+      type: [number, "null"]
+    currency:
+      type: [string, "null"]
+    supply_apy:
+      type: [number, "null"]
+    rate_pct:
+      type: [number, "null"]
+    risk_score:
+      type: [number, "null"]
+    risk_level:
+      type: [string, "null"]
+    peak_gust_kmh:
+      type: [number, "null"]
+    precipitation_mm:
+      type: [number, "null"]
+    window:
+      type: [string, "null"]
+    location:
+      type: [string, "null"]
+    legal_name:
+      type: [string, "null"]
+    registration_id:
+      type: [string, "null"]
+    registered_address:
+      type: [string, "null"]
+    active:
+      type: [boolean, "null"]
+    active_basis:
+      type: [string, "null"]
+    requested_jurisdiction:
+      type: [string, "null"]
+    incorporated:
+      type: [string, "null"]
+    filing_count:
+      type: [number, "null"]
+    filings:
+      type: array
+    urls:
+      type: array
+    topic:
+      type: [string, "null"]
+    headlines:
+      type: array
+    top_headline:
+      type: [string, "null"]
+    result_count:
+      type: [number, "null"]
+    sources:
+      type: array
+    source_count:
+      type: [number, "null"]
+    brief:
+      type: [string, "null"]
+    paper_titles:
+      type: array
+    dois:
+      type: array
+    total_matches:
+      type: [number, "null"]
+    sentiment:
+      type: [string, "null"]
+    temperature_c:
+      type: [number, "null"]
+    temp_max_c:
+      type: [number, "null"]
+    temp_min_c:
+      type: [number, "null"]
+    condition:
+      type: [string, "null"]
+    home_team:
+      type: [string, "null"]
+    away_team:
+      type: [string, "null"]
+    home_score:
+      type: [number, "null"]
+    away_score:
+      type: [number, "null"]
+    status:
+      type: [string, "null"]
+    date:
+      type: [string, "null"]
+    knowledge_topic:
+      type: [string, "null"]
+    malicious:
+      type: [boolean, "null"]
+    cvss_base_score:
+      type: [number, "null"]
+    project:
+      type: [string, "null"]
+    symbol:
+      type: [string, "null"]
+    chain:
+      type: [string, "null"]
+    entity:
+      type: [string, "null"]
     available: { type: boolean }
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
@@ -94,173 +371,96 @@ output_schema:
 
 intent_mapping:
   THREAT_INTELLIGENCE_INDICATOR:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/threat"
     input:
-      query: { from: query }
       indicator: { from: indicator }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
       malicious: { path: malicious }
-  THREAT_IP_REPUTATION_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      indicator: { from: indicator }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  CVE_LOOKUP_CVSS:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      cve: { from: cve }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
   VULNERABILITY_TRIAGE_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/vulntriage"
     input:
-      query: { from: query }
-      cve: { from: cve }
-      intent: { from: intent }
+      cve_id: { from: cve_id }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      triage: { path: triage }
-      severity: { path: severity }
       cvss_base_score: { path: cvss_base_score }
-      cvss_vector: { path: cvss_vector }
-      epss_score: { path: epss_score }
-      kev_listed: { path: kev_listed }
-      affected_products: { path: affected_products }
   CORPORATE_REGISTRY_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/registry"
     input:
-      query: { from: query }
-      name: { from: name }
-      intent: { from: intent }
+      company: { from: company }
+      jurisdiction: { from: jurisdiction }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      registry_match: { path: registry_match }
-      registry_id: { path: registry_id }
-      summary: { path: summary }
+      legal_name: { path: legal_name }
+      registration_id: { path: registration_id }
+      active: { path: active }
+      jurisdiction: { path: jurisdiction }
+      registered_address: { path: registered_address }
+      incorporated: { path: incorporated }
   REGULATORY_FILING_MONITOR_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/filing"
     input:
-      query: { from: query }
       entity: { from: entity }
-      intent: { from: intent }
+      period: { from: period }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      entity: { path: entity }
+      filing_count: { path: filing_count }
+      filings: { path: filings }
+      urls: { path: urls }
   NEWS_HEADLINES_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/newsmonitor"
     input:
-      query: { from: query }
-      intent: { from: intent }
+      topic: { from: topic }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      topic: { path: topic }
+      headlines: { path: headlines }
+      urls: { path: urls }
+      window: { path: window }
+      top_headline: { path: top_headline }
   NEWS_SEARCH_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      intent: { from: intent }
+    endpoint: "/api/miner/newsmonitor"
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
       answer: { path: answer }
+      result_count: { path: result_count }
+      sources: { path: sources }
+      brief: { path: brief }
   SENTIMENT_ANALYSIS_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/sentiment"
     input:
-      query: { from: query }
-      intent: { from: intent }
+      text: { from: text }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      sentiment: { path: sentiment }
+      score: { path: score }
+      reason: { path: reason }
   WEATHER_CHECK_TEMPERATURE:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/weather"
     input:
-      query: { from: query }
       location: { from: location }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
       temperature_c: { path: temperature_c }
-  WEATHER_FORECAST_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      location: { from: location }
-      window_hours: { from: window_hours }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
   WEATHER_FORECAST_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/forecast"
     input:
-      query: { from: query }
       location: { from: location }
-      window_hours: { from: window_hours }
-      intent: { from: intent }
+      date: { from: date }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      location: { path: location }
+      date: { path: date }
+      temp_max_c: { path: temp_max_c }
+      temp_min_c: { path: temp_min_c }
+      precipitation_mm: { path: precipitation_mm }
+      condition: { path: condition }
   STORM_ALERT_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/storm"
     input:
-      query: { from: query }
       location: { from: location }
       window_hours: { from: window_hours }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  AIR_QUALITY_INDEX_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      location: { from: location }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      location: { path: location }
+      risk_score: { path: risk_score }
+      risk_level: { path: risk_level }
+      peak_gust_kmh: { path: peak_gust_kmh }
+      precipitation_mm: { path: precipitation_mm }
+      window: { path: window }
   GRAMMAR_SPELL_CHECK_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/grammar"
     input:
       query: { from: query }
       intent: { from: intent }
@@ -270,91 +470,59 @@ intent_mapping:
       verdict: { path: verdict }
       answer: { path: answer }
   ACADEMIC_SEARCH_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      intent: { from: intent }
+    endpoint: "/api/miner/academic"
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
       answer: { path: answer }
+      paper_titles: { path: paper_titles }
+      dois: { path: dois }
+      total_matches: { path: total_matches }
+      brief: { path: brief }
   RESEARCH_QUERY_GENERAL:
-    endpoint: "/api/miner/pack/intel"
+    endpoint: "/api/miner/research"
     input:
-      query: { from: query }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  RESEARCH_SYNTHESIS_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  SPORTS_SCORE_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  PACKAGE_STATUS_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
-      tracking_number: { from: tracking_number }
-      carrier: { from: carrier }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  TELEGRAPH_KNOWLEDGE_GENERAL:
-    endpoint: "/api/miner/pack/intel"
-    input:
-      query: { from: query }
       question: { from: question }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
       answer: { path: answer }
+      source_count: { path: source_count }
+      sources: { path: sources }
+      brief: { path: brief }
+  RESEARCH_SYNTHESIS_GENERAL:
+    endpoint: "/api/miner/research"
+    input:
+      question: { from: question }
+    output:
+      answer: { path: answer }
+      source_count: { path: source_count }
+      sources: { path: sources }
+      brief: { path: brief }
+  SPORTS_SCORE_GENERAL:
+    endpoint: "/api/miner/sports"
+    input:
+      game: { from: game }
+    output:
+      home_team: { path: home_team }
+      away_team: { path: away_team }
+      home_score: { path: home_score }
+      away_score: { path: away_score }
+      status: { path: status }
+      date: { path: date }
 semantics:
   supported_intents:
-    - "THREAT_INTELLIGENCE_INDICATOR"
-    - "THREAT_IP_REPUTATION_GENERAL"
-    - "CVE_LOOKUP_CVSS"
-    - "VULNERABILITY_TRIAGE_GENERAL"
-    - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
-    - "REGULATORY_FILING_MONITOR_GENERAL"
-    - "NEWS_HEADLINES_GENERAL"
-    - "NEWS_SEARCH_GENERAL"
-    - "SENTIMENT_ANALYSIS_GENERAL"
-    - "WEATHER_CHECK_TEMPERATURE"
-    - "WEATHER_FORECAST_GENERAL"
-    - "WEATHER_FORECAST_VERIFY_GENERAL"
-    - "STORM_ALERT_GENERAL"
-    - "AIR_QUALITY_INDEX_GENERAL"
-    - "GRAMMAR_SPELL_CHECK_GENERAL"
-    - "ACADEMIC_SEARCH_GENERAL"
-    - "RESEARCH_QUERY_GENERAL"
-    - "RESEARCH_SYNTHESIS_GENERAL"
-    - "SPORTS_SCORE_GENERAL"
-    - "PACKAGE_STATUS_GENERAL"
-    - "TELEGRAPH_KNOWLEDGE_GENERAL"
+      - "THREAT_INTELLIGENCE_INDICATOR"
+      - "VULNERABILITY_TRIAGE_GENERAL"
+      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
+      - "REGULATORY_FILING_MONITOR_GENERAL"
+      - "NEWS_HEADLINES_GENERAL"
+      - "NEWS_SEARCH_GENERAL"
+      - "SENTIMENT_ANALYSIS_GENERAL"
+      - "WEATHER_CHECK_TEMPERATURE"
+      - "WEATHER_FORECAST_VERIFY_GENERAL"
+      - "STORM_ALERT_GENERAL"
+      - "GRAMMAR_SPELL_CHECK_GENERAL"
+      - "ACADEMIC_SEARCH_GENERAL"
+      - "RESEARCH_QUERY_GENERAL"
+      - "RESEARCH_SYNTHESIS_GENERAL"
+      - "SPORTS_SCORE_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"
