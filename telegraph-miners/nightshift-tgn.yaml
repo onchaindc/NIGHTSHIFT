@@ -119,6 +119,18 @@ output_schema:
       type:
         - "string"
         - "null"
+    knowledge_topic:
+      type:
+        - "string"
+        - "null"
+    sources:
+      type:
+        - "array"
+        - "null"
+    brief:
+      type:
+        - "string"
+        - "null"
 
 intent_mapping:
   TELEGRAPH_KNOWLEDGE_GENERAL:

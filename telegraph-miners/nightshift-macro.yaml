@@ -156,6 +156,18 @@ output_schema:
       type:
         - "string"
         - "null"
+    rate_pct:
+      type:
+        - "number"
+        - "null"
+    year_requested:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
 
 intent_mapping:
   MACRO_ECONOMIC_INDICATOR_GENERAL:
