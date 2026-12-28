@@ -1303,6 +1303,25 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 }
 .cg-popcard-cta:hover { background: rgba(245, 242, 235, 0.16); border-color: rgba(245, 242, 235, 0.42); }
 .cg-popcard-hint { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--cg-ink-faint); }
+
+/* Details modal over the map */
+.cg-modal-backdrop {
+  position: absolute; inset: 0; z-index: 40;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(4, 8, 16, 0.55);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  animation: cg-fadein 160ms ease both;
+}
+.cg-modal {
+  position: relative; width: 100%; max-width: 340px;
+  display: flex; flex-direction: column; gap: 6px;
+  background: rgba(8, 13, 24, 0.96); border: 1px solid var(--cg-edge-strong); border-radius: 16px;
+  padding: 14px 16px 16px; color: var(--cg-ink);
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: cg-cardin 180ms ease both;
+}
+.cg-modal-x { position: absolute; top: 8px; right: 8px; }
+.cg-modal-head { display: flex; align-items: flex-start; gap: 7px; padding-right: 24px; }
 .cg-tone-amber { color: var(--cg-amber); }
 .cg-tone-teal { color: var(--cg-teal); }
 .cg-tone-risk { color: var(--cg-risk); }
