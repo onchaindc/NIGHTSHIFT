@@ -851,13 +851,18 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             {/* what-if result: the assumptions that shaped the REAL investigation,
                 then the receipted findings grouped by consequence order */}
             {mode === "detonate" && whatIf && whatIfView && (
-              <div className="cg-bar cg-fadein" style={{ flexDirection: "column", alignItems: "stretch" }}>
+              <div className="cg-bar cg-whatif cg-fadein">
                 <div className="cg-chip cg-chip-amber">
                   What-if: {whatIf.target} — {whatIfView.nodes.length - 1} receipted asks, {whatIfView.summary.confirmed} confirmed · {whatIfView.summary.estimate} estimate · {whatIfView.summary.exposed} exposed · {whatIfView.summary.unknown} unknown · spent ${whatIfView.summary.spentUsd.toFixed(2)} of ${whatIfView.summary.capUsd.toFixed(2)}
                 </div>
-                <ul style={{ margin: "6px 0 0", paddingLeft: "1.1rem", fontSize: 12.5, color: "var(--cg-ink-soft)" }}>
-                  {whatIf.assumptions.map((a, i) => <li key={i}>{a}</li>)}
-                </ul>
+                {whatIf.assumptions.length > 0 && (
+                  <details className="cg-assumptions">
+                    <summary>How this was worked out · {whatIf.assumptions.length} assumptions</summary>
+                    <ul>
+                      {whatIf.assumptions.map((a, i) => <li key={i}>{a}</li>)}
+                    </ul>
+                  </details>
+                )}
               </div>
             )}
 
