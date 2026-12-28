@@ -36,31 +36,31 @@ const TYPE_ACCENT: Record<string, string> = {
 
 function TypeCard({ workflow }: { workflow: DeskWorkflowSummary }) {
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-edge bg-panel p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]">
-      <span className={`w-fit rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] ${TYPE_ACCENT[workflow.type] ?? "border-edge bg-panel-2 text-ink-faint"}`}>
-        {workflow.kicker}
-      </span>
-      <h3 className="mt-3 text-[16px] font-semibold text-ink">{workflow.name}</h3>
-      <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">{workflow.summary}</p>
+    <div className="group flex h-full flex-col rounded-2xl border border-edge bg-panel p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge-strong hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]">
+      <div className="flex items-start justify-between gap-2">
+        <span className={`rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] ${TYPE_ACCENT[workflow.type] ?? "border-edge bg-panel-2 text-ink-faint"}`}>
+          {workflow.kicker}
+        </span>
+        <span className="tabular text-[10px] text-ink-faint">
+          {workflow.capabilityCount} routes · {workflow.gapCount} gaps
+        </span>
+      </div>
+      <h3 className="mt-2.5 text-[15px] font-semibold text-ink">{workflow.name}</h3>
+      <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft line-clamp-2">{workflow.summary}</p>
 
-      <div className="mt-4 flex flex-wrap gap-1.5">
-        {workflow.sections.map((s) => (
-          <span key={s.id} className="rounded-md border border-edge bg-panel-2 px-2 py-0.5 text-[10.5px] text-ink-faint">
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {workflow.sections.slice(0, 4).map((s) => (
+          <span key={s.id} className="rounded-md border border-edge bg-panel-2 px-2 py-0.5 text-[10px] text-ink-faint">
             {s.title}
           </span>
         ))}
       </div>
 
-      <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">
-        <span className="tabular">{workflow.capabilityCount}</span> verified network route(s) ·{" "}
-        <span className="tabular">{workflow.gapCount}</span> named unsupported requirement(s)
-      </p>
-
       <Link
         href={`/desk/new?type=${workflow.type}`}
-        className="btn-primary mt-4 inline-flex w-fit items-center !min-h-9 !px-4"
+        className="btn-primary mt-4 inline-flex w-full items-center justify-center !min-h-9 !px-4"
       >
-        Start {workflow.name.split(" ")[0].toLowerCase() === "counterparty" ? "due diligence" : "investigation"} <ArrowRight size={14} aria-hidden />
+        Start <ArrowRight size={14} aria-hidden className="ml-1.5" />
       </Link>
     </div>
   );
@@ -114,7 +114,7 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
 
       <section aria-label="Investigation types" className="mt-8">
         <h2 className="x-label">Start a specialised investigation</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-1">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-2">
           {workflows.map((w) => (
             <TypeCard key={w.type} workflow={w} />
           ))}
@@ -153,7 +153,7 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
             </p>
           </div>
         ) : rows !== null && rows.length > 0 ? (
-            <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {rows.map((row) => (
                 <li key={row.id}>
                   <Link

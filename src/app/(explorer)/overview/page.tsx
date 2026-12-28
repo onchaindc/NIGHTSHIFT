@@ -121,18 +121,19 @@ function SnapshotStrip({ stats, failedNames }: { stats: SnapshotStat[]; failedNa
       <h2 className="x-label">OPERATIONAL SNAPSHOT</h2>
       <div className="x-card relative mt-3 overflow-hidden">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
-        <div className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x sm:divide-edge">
-          {stats.map((s) => {
+        <div className="grid grid-cols-2 gap-px bg-edge sm:grid-cols-4">
+          {stats.map((s, i) => {
             const Icon = SNAPSHOT_ICONS[s.key] ?? Loader;
             const hot = s.count !== null && s.count > 0;
+            const featured = i === 1;
             return (
               <Link
                 key={s.key}
                 href={s.href}
-                className="group px-5 py-5 transition-colors hover:bg-panel-3 max-sm:odd:border-r max-sm:odd:border-edge max-sm:[&:nth-child(-n+2)]:border-b max-sm:[&:nth-child(-n+2)]:border-edge"
+                className={`group relative bg-panel px-5 py-5 transition-colors hover:bg-panel-3 ${featured ? "sm:col-span-2 sm:row-span-2" : ""}`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className={`tabular text-[34px] font-semibold leading-none tracking-tight ${s.count === null ? "text-ink-faint" : "text-ink"}`}>
+                  <p className={`tabular font-semibold leading-none tracking-tight ${featured ? "text-[56px]" : "text-[34px]"} ${s.count === null ? "text-ink-faint" : "text-ink"}`}>
                     {s.count === null ? "n/a" : s.count}
                   </p>
                   <span className={`grid size-9 place-items-center rounded-xl border transition-colors ${hot ? (s.key === "awaiting" ? "border-amber/30 bg-amber/10 text-amber" : "border-teal/30 bg-teal/10 text-teal") : "border-edge bg-panel-2 text-ink-faint"}`}>
