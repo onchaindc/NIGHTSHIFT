@@ -116,6 +116,10 @@ const ORG_STOP = new Set([
   // here so the meaningful-word filter erases the whole candidate.
   "western", "eastern", "southern", "northern", "south", "north", "east", "west",
   "new", "wales", "victoria", "queensland", "tasmania", "territory", "holland", "zealand",
+  // Generic entity-type nouns: "Australian Broadcasting Corporation" lost its
+  // leading words and the residue "Broadcasting Corporation" nearly became a
+  // question and a bridge; both words are entity types, never story actors.
+  "corporation",
 ]);
 
 /** Headline noise: words that news/rss titles carry in bulk and that must
@@ -146,6 +150,14 @@ const ORG_NOISE = new Set([
   "aussies", "aussie", "people", "australians", "american", "americans", "shoppers", "residents",
   "consumers", "users", "drivers", "commuters", "buyers", "sellers", "households", "families",
   "authorities", "officials", "experts", "analysts", "government", "public", "community",
+  // Headline verb particles and logistics nouns from the live run of
+  // 28 Dec: "FedEx Phases Out Aging Aircraft" produced the junk branch
+  // "…about Phases Out Aging?" and the bridge "Phases Out Aging → FedEx";
+  // "FedEx Orders" became a question; "Freighters" a bridge endpoint.
+  // None of these words names a story actor.
+  "phases", "phased", "phase", "out", "aging", "aircraft",
+  "orders", "order", "fleet", "freighters", "freighter",
+  "deliveries", "delivery", "shipments", "shipment",
 ]);
 
 /** News outlets and publications — they PUBLISH the reports and appear in
@@ -161,6 +173,7 @@ export const ORG_OUTLETS = new Set([
   "sbs", "sbs news", "the australian", "australian financial review", "perth now", "news hub",
   "outlet", "press", "wire", "radio", "times", "tribune", "courier", "mail", "sun", "herald", "age", "post",
   "telegraph", "gazette", "bulletin", "chronicle", "monitor", "observer", "independent", "express",
+  "broadcasting", "broadcaster",
 ]);
 // Suffix words ("Woolworths Group", "BHP Group") are legitimate org material —
 // they stay OUT of the poisoning set (ORG_STOP only checks membership, it
