@@ -1,0 +1,101 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-chain
+protocol: "generic"
+name: Nightshift Chain Pack
+description: >-
+  On-chain facts: balances, txs, gas, transfers, supply, validators.
+  Dispatches to live Nightshift specialists.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 4
+cache_ttl_sec: 60
+circuit_threshold: 8
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/pack/chain"
+    external_path: "/api/miner/pack/chain"
+    method: "GET"
+    description: "Chain pack. Pass intent= plus address/tx/query."
+    intents:
+      - "ONCHAIN_METRIC_VERIFY_GENERAL"
+      - "ONCHAIN_TX_LOOKUP_GENERAL"
+      - "WALLET_BALANCE_CHECK_GENERAL"
+      - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
+      - "TOKEN_HOLDER_COUNT_GENERAL"
+      - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+      - "GAS_PRICE_GENERAL"
+      - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
+      - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "intent"
+            type: "string"
+            intents: ['*']
+            description: "Catalog intent name"
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "Plain-language question or address/tx"
+input_schema:
+  type: object
+  properties:
+    query: { type: string }
+    intent: { type: string }
+  additionalProperties: true
+output_schema:
+  type: object
+  required: [available]
+  properties:
+    available: { type: boolean }
+    verified: { type: [boolean, "null"] }
+    verdict: { type: [string, "null"] }
+    answer: { type: [string, "null"] }
+intent_mapping:
+  ONCHAIN_METRIC_VERIFY_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "ONCHAIN_METRIC_VERIFY_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  ONCHAIN_TX_LOOKUP_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "ONCHAIN_TX_LOOKUP_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  WALLET_BALANCE_CHECK_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "WALLET_BALANCE_CHECK_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  TOKEN_HOLDER_COUNT_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "TOKEN_HOLDER_COUNT_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  CRYPTO_TRANSFER_VERIFY_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "CRYPTO_TRANSFER_VERIFY_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  GAS_PRICE_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "GAS_PRICE_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  CROSS_CHAIN_STATE_VERIFY_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "CROSS_CHAIN_STATE_VERIFY_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
+    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "VALIDATOR_PERFORMANCE_VERIFY_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+semantics:
+  supported_intents:
+    - "ONCHAIN_METRIC_VERIFY_GENERAL"
+    - "ONCHAIN_TX_LOOKUP_GENERAL"
+    - "WALLET_BALANCE_CHECK_GENERAL"
+    - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
+    - "TOKEN_HOLDER_COUNT_GENERAL"
+    - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+    - "GAS_PRICE_GENERAL"
+    - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
+    - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+  signal_mapping:
+    label_field: "verdict"
+    confidence_field: "confidence"
+    reason_field: "reason"
