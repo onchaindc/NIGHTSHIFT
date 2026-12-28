@@ -102,7 +102,10 @@ function analyze(text: string) {
   const words = Math.max(tokens.length, 1);
   const normalized = Math.max(-1, Math.min(1, score / Math.max(6, Math.sqrt(words) * 2)));
   let sentiment: "positive" | "negative" | "mixed" | "neutral";
-  if (pos >= 2 && neg >= 2 && Math.abs(score) < 3) sentiment = "mixed";
+  // Both polarities present with near-cancellation is mixed — a review like
+  // "great value but arrived broken" (one hit each side) is mixed, not
+  // neutral; a dominant score (|score| >= 2) keeps its clear polarity.
+  if (pos >= 1 && neg >= 1 && Math.abs(score) < 2) sentiment = "mixed";
   else if (score >= 1) sentiment = "positive";
   else if (score <= -1) sentiment = "negative";
   else sentiment = "neutral";
@@ -114,15 +117,27 @@ function analyze(text: string) {
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
-  // The text is the explicit `text` param, the quoted span of the question, or
-  // whatever follows "sentiment of" — never the instruction wrapper itself.
+  // The text is the explicit `text` param, the prose after a "sentiment of"
+  // preamble, or the last quoted span — never the instruction wrapper itself.
+  // Order matters: the "sentiment of" preamble is stripped first, and the
+  // quoted-span pass runs last taking the LAST span, because the apostrophe
+  // in "What's" otherwise opens a bogus span ("What's the sentiment of this
+  // review: '…'" would extract "s the sentiment of this review: " and score
+  // the instruction instead of the review).
   const explicit = param(url, ["text", "input", "sentence"]);
-  const quoted = query.match(/["“']([^"”']{8,})["”']/)?.[1] ?? "";
-  const afterOf = /sentiment of[:\s]+(.+)$/i.exec(query)?.[1] ?? "";
+  const afterOfRaw = /sentiment (?:of|for)[:\s]+(.+)$/i.exec(query)?.[1] ?? "";
+  const afterOf = afterOfRaw
+    .replace(/^this\s+(?:review|text|message|post|comment|sentence|statement|tweet|article)\s*[:\-–]?\s*/i, "")
+    .replace(/^["“”'](.*)["“”']$/s, "$1")
+    .trim();
+  const spans = [...query.matchAll(/["“']([^"”']{8,})["”']/g)].map((m) => m[1]);
+  const lastSpan = spans.length ? spans[spans.length - 1] : "";
+  const spanLooksLikeInstruction = /sentiment of|sentiment for|this review|rate the|what'?s the/i.test(lastSpan);
+  const quoted = afterOf || !lastSpan || spanLooksLikeInstruction ? "" : lastSpan;
   // The bare instruction is never the text: an ask must supply the sentence to
-  // score (explicit text=, a quoted span, or prose following "sentiment of").
+  // score (explicit text=, prose following "sentiment of", or a quoted span).
   const bareInstruction = !explicit && !quoted && !afterOf;
-  const text = (explicit || quoted || afterOf || (bareInstruction ? "" : query)).trim();
+  const text = (explicit || afterOf || quoted || (bareInstruction ? "" : query)).trim();
 
   if (text.length < 8) {
     const empty: SentimentAnswer = {
