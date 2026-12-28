@@ -204,6 +204,7 @@ export function CascadeMap({
   const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
   const [grabbing, setGrabbing] = useState(false);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  const [modalSeed, setModalSeed] = useState<PopSeed | null>(null);
   /* Hover preview card (mouse only) and pinned card (click / tap). The
    * pinned card is the user's choice: it stays open until the map background,
    * its × button or Escape releases it. */
@@ -470,7 +471,7 @@ export function CascadeMap({
   const onKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
     const cur = vbRef.current;
     const pan = 90 * (cur.width / MAX_W);
-    if (e.key === "Escape") { setPinnedCard(null); setHoverCard(null); return; }
+    if (e.key === "Escape") { setModalSeed(null); setPinnedCard(null); setHoverCard(null); return; }
     if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomAt({ x: cur.x + cur.width / 2, y: cur.y + cur.height / 2 }, 0.7, true); }
     else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomAt({ x: cur.x + cur.width / 2, y: cur.y + cur.height / 2 }, 1.4, true); }
     else if (e.key === "0") { e.preventDefault(); flyTo({ ...OCEAN_VIEWBOX }); }
@@ -1064,12 +1065,63 @@ export function CascadeMap({
             <button
               type="button"
               className="cg-popcard-cta"
-              onClick={(e) => { e.stopPropagation(); pop.state.seed.onCta?.(); setPinnedCard(null); }}
+              onClick={(e) => { e.stopPropagation(); pop.state.seed.onCta?.(); setPinnedCard(null); setModalSeed(pop.state.seed); }}
             >
               {pop.state.seed.cta ?? "Open details"}
             </button>
           )}
           {!pop.pinned && <div className="cg-popcard-hint">Click or tap to pin</div>}
+        </div>
+      )}
+
+      {/* Details modal over the map — keeps the place readable even when the
+          side panel is scrolled or on a small screen. */}
+      {modalSeed && (
+        <div
+          className="cg-modal-backdrop"
+          onClick={() => setModalSeed(null)}
+        >
+          <div
+            className="cg-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={modalSeed.title}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="cg-popcard-x cg-modal-x"
+              aria-label="Close details"
+              onClick={() => setModalSeed(null)}
+            >
+              <X size={14} aria-hidden />
+            </button>
+            <div className="cg-modal-head">
+              <span className={`cg-popcard-dot cg-tone-${modalSeed.tone}`} aria-hidden />
+              <span className="cg-popcard-title">{modalSeed.title}</span>
+            </div>
+            <div className={`cg-popcard-status cg-tone-${modalSeed.tone}`}>{modalSeed.status}</div>
+            {modalSeed.meta.length > 0 && (
+              <div className="cg-popcard-meta">
+                {modalSeed.meta.map((m) => (
+                  <span key={m.label} className="cg-popcard-fact">
+                    <span className="cg-popcard-k">{m.label}</span>
+                    {m.value}
+                  </span>
+                ))}
+              </div>
+            )}
+            {modalSeed.body && <p className="cg-popcard-body">{modalSeed.body}</p>}
+            {modalSeed.onCta && (
+              <button
+                type="button"
+                className="cg-popcard-cta"
+                onClick={() => { modalSeed.onCta?.(); setModalSeed(null); }}
+              >
+                Open in side panel
+              </button>
+            )}
+          </div>
         </div>
       )}
 
