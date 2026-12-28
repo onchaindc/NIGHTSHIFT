@@ -52,6 +52,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Maximum revisions to return (1-25, default 10)"
+          - name: "question"
+            type: "string"
+            intents: ['*']
+            description: "The research question"
 
 input_schema:
   type: object
@@ -74,6 +78,12 @@ output_schema:
     - "available"
 
   properties:
+    source_count:
+      type: [number, "null"]
+    sources:
+      type: array
+    brief:
+      type: [string, "null"]
     available:
       type: "boolean"
     page:
@@ -127,14 +137,12 @@ intent_mapping:
   RESEARCH_QUERY_GENERAL:
     endpoint: "/api/miner/wikiwatch"
     input:
-      query: { from: query }
-      page: { from: page }
-      limit: { from: limit }
+      question: { from: question }
     output:
-      page: { path: page }
-      revisions: { path: revisions }
-      latestRevision: { path: latestRevision }
-      pageUrl: { path: pageUrl }
+      answer: { path: answer }
+      source_count: { path: source_count }
+      sources: { path: sources }
+      brief: { path: brief }
 semantics:
   supported_intents:
       - "RESEARCH_QUERY_GENERAL"

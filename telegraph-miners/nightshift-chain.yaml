@@ -17,31 +17,132 @@ docs:
 errors:
   message_path: "error"
 endpoints:
-  - path: "/api/miner/pack/chain"
-    external_path: "/api/miner/pack/chain"
+  - path: "/api/miner/onchain"
+    external_path: "/api/miner/onchain"
     method: "GET"
-    description: "Chain pack. Pass intent= plus address/tx/query."
+    description: "Native-coin balance (in Gwei) or tx count of an address at a block."
     intents:
       - "ONCHAIN_METRIC_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "address"
+            type: "string"
+            intents: ['*']
+            description: "Wallet address (0x…) or ENS name"
+          - name: "block"
+            type: "integer"
+            intents: ['*']
+            description: "Block number to read at"
+        optional:
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain: ethereum, polygon or arbitrum (default ethereum)"
+          - name: "metric"
+            type: "string"
+            intents: ['*']
+            description: "balance or tx_count (default balance)"
+  - path: "/api/miner/onchain"
+    external_path: "/api/miner/onchain"
+    method: "GET"
+    description: "Transaction lookup: status, sender, recipient, block and value."
+    intents:
       - "ONCHAIN_TX_LOOKUP_GENERAL"
+    params:
+      query:
+        required:
+          - name: "tx_hash"
+            type: "string"
+            intents: ['*']
+            description: "Transaction hash (0x + 64 hex)"
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain of the transaction"
+  - path: "/api/miner/onchain"
+    external_path: "/api/miner/onchain"
+    method: "GET"
+    description: "Wallet balance in whole units of the chain's coin or a token."
+    intents:
       - "WALLET_BALANCE_CHECK_GENERAL"
+    params:
+      query:
+        required:
+          - name: "address"
+            type: "string"
+            intents: ['*']
+            description: "Address or ENS name"
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain"
+        optional:
+          - name: "token"
+            type: "string"
+            intents: ['*']
+            description: "Token symbol or contract address; empty for the native coin"
+  - path: "/api/miner/onchain"
+    external_path: "/api/miner/onchain"
+    method: "GET"
+    description: "Total supply of a token, in whole tokens."
+    intents:
       - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
-      - "TOKEN_HOLDER_COUNT_GENERAL"
+    params:
+      query:
+        required:
+          - name: "token"
+            type: "string"
+            intents: ['*']
+            description: "Token symbol or contract address, and its chain"
+        optional:
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain of the token"
+  - path: "/api/miner/transfer"
+    external_path: "/api/miner/transfer"
+    method: "GET"
+    description: "Verify a transfer: destination-chain transaction, status, confirmations and value."
+    intents:
       - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "tx_hash"
+            type: "string"
+            intents: ['*']
+            description: "Transaction hash (0x + 64 hex)"
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain of the transaction"
+  - path: "/api/miner/gas"
+    external_path: "/api/miner/gas"
+    method: "GET"
+    description: "Current gas price for a chain, in gwei (or the chain's native fee units)."
+    intents:
       - "GAS_PRICE_GENERAL"
-      - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Blockchain network, e.g. ethereum"
+  - path: "/api/miner/validator"
+    external_path: "/api/miner/validator"
+    method: "GET"
+    description: "Beacon-chain validator facts: effective balance (gwei), status, slashing state."
+    intents:
       - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
     params:
       query:
         required:
-          - name: "intent"
-            type: "string"
+          - name: "validator_index"
+            type: "integer"
             intents: ['*']
-            description: "Catalog intent name"
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "Plain-language question or address/tx"
+            description: "Ethereum beacon-chain validator index"
 input_schema:
   type: object
   properties:
@@ -52,6 +153,24 @@ output_schema:
   type: object
   required: [available]
   properties:
+    balance_gwei:
+      type: [number, "null"]
+    tx_count:
+      type: [number, "null"]
+    effective_balance_gwei:
+      type: [number, "null"]
+    gas_price_gwei:
+      type: [number, "null"]
+    total_supply:
+      type: [number, "null"]
+    protocol_or_chain:
+      type: [string, "null"]
+    tvl_usd:
+      type: [number, "null"]
+    chain_tvl_usd:
+      type: [number, "null"]
+    as_of:
+      type: [string, "null"]
     available: { type: boolean }
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
@@ -83,77 +202,50 @@ output_schema:
 
 intent_mapping:
   ONCHAIN_METRIC_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/chain"
+    endpoint: "/api/miner/onchain"
     input:
-      query: { from: query }
       address: { from: address }
       block: { from: block }
       chain: { from: chain }
       metric: { from: metric }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
       balance_gwei: { path: balance_gwei }
+      address: { path: address }
+      block: { path: block }
+      chain: { path: chain }
       tx_count: { path: tx_count }
   ONCHAIN_TX_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/chain"
+    endpoint: "/api/miner/onchain"
     input:
-      query: { from: query }
       tx_hash: { from: tx_hash }
       chain: { from: chain }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      block_number: { path: block_number }
+      tx_hash: { path: tx_hash }
       status: { path: status }
+      from: { path: from }
+      to: { path: to }
+      block_number: { path: block_number }
       value_eth: { path: value_eth }
   WALLET_BALANCE_CHECK_GENERAL:
-    endpoint: "/api/miner/pack/chain"
+    endpoint: "/api/miner/onchain"
     input:
-      query: { from: query }
       address: { from: address }
       chain: { from: chain }
       token: { from: token }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      address: { path: address }
+      chain: { path: chain }
       balance: { path: balance }
+      token_symbol: { path: token_symbol }
+      as_of: { path: as_of }
   TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/chain"
+    endpoint: "/api/miner/onchain"
     input:
-      query: { from: query }
       token: { from: token }
-      chain: { from: chain }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
       total_supply: { path: total_supply }
-  TOKEN_HOLDER_COUNT_GENERAL:
-    endpoint: "/api/miner/pack/chain"
-    input:
-      query: { from: query }
-      token: { from: token }
-      chain: { from: chain }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
   CRYPTO_TRANSFER_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/chain"
+    endpoint: "/api/miner/transfer"
     input:
       query: { from: query }
       tx_hash: { from: tx_hash }
@@ -170,51 +262,27 @@ intent_mapping:
       status: { path: status }
       value_native: { path: value_native }
   GAS_PRICE_GENERAL:
-    endpoint: "/api/miner/pack/chain"
+    endpoint: "/api/miner/gas"
     input:
-      query: { from: query }
       chain: { from: chain }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      chain: { path: chain }
       gas_price_gwei: { path: gas_price_gwei }
-  CROSS_CHAIN_STATE_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/chain"
-    input:
-      query: { from: query }
-      chain: { from: chain }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
   VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/chain"
+    endpoint: "/api/miner/validator"
     input:
-      query: { from: query }
       validator_index: { from: validator_index }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
       effective_balance: { path: effective_balance_gwei }
 semantics:
   supported_intents:
-    - "ONCHAIN_METRIC_VERIFY_GENERAL"
-    - "ONCHAIN_TX_LOOKUP_GENERAL"
-    - "WALLET_BALANCE_CHECK_GENERAL"
-    - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
-    - "TOKEN_HOLDER_COUNT_GENERAL"
-    - "CRYPTO_TRANSFER_VERIFY_GENERAL"
-    - "GAS_PRICE_GENERAL"
-    - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
-    - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+      - "ONCHAIN_METRIC_VERIFY_GENERAL"
+      - "ONCHAIN_TX_LOOKUP_GENERAL"
+      - "WALLET_BALANCE_CHECK_GENERAL"
+      - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
+      - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+      - "GAS_PRICE_GENERAL"
+      - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"

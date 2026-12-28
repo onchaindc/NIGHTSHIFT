@@ -51,6 +51,14 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Bidding zone code (FI, EE, LV, LT, DE, AT); overrides the question"
+          - name: "node_or_zone"
+            type: "string"
+            intents: ['*']
+            description: "Pricing node or bidding zone, e.g. DE or AT"
+          - name: "interval_start"
+            type: "string"
+            intents: ['*']
+            description: "Start of the settlement interval (ISO datetime)"
 
 input_schema:
   type: object
@@ -71,6 +79,16 @@ output_schema:
     - "verified"
 
   properties:
+    node_or_zone:
+      type: [string, "null"]
+    market:
+      type: [string, "null"]
+    interval_start:
+      type: [string, "null"]
+    currency:
+      type: [string, "null"]
+    lmp_usd_per_mwh:
+      type: [number, "null"]
     verified:
       type: "boolean"
     price_eur_mwh:
@@ -140,13 +158,14 @@ intent_mapping:
   GRID_POWER_PRICE_GENERAL:
     endpoint: "/api/miner/gridpower"
     input:
-      query: { from: query }
-      area: { from: area }
+      node_or_zone: { from: node_or_zone }
+      interval_start: { from: interval_start }
     output:
-      price_eur_mwh: { path: price_eur_mwh }
-      hour_utc: { path: hour_utc }
-      day_average_eur: { path: day_average_eur }
-      area: { path: area }
+      lmp_usd_per_mwh: { path: lmp_usd_per_mwh }
+      node_or_zone: { path: node_or_zone }
+      market: { path: market }
+      interval_start: { path: interval_start }
+      currency: { path: currency }
 semantics:
   supported_intents:
       - "GRID_POWER_PRICE_GENERAL"

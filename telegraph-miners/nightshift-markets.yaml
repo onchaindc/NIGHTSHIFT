@@ -16,37 +16,213 @@ docs:
 errors:
   message_path: "error"
 endpoints:
-  - path: "/api/miner/pack/markets"
-    external_path: "/api/miner/pack/markets"
+  - path: "/api/miner/crypto"
+    external_path: "/api/miner/crypto"
     method: "GET"
-    description: "Markets pack. Pass intent= plus query."
+    description: "Current price of a crypto asset in US dollars."
     intents:
       - "CRYPTO_PRICE_USD"
+    params:
+      query:
+        required:
+          - name: "symbol"
+            type: "string"
+            intents: ['*']
+            description: "Asset symbol, e.g. BTC"
+  - path: "/api/miner/yield"
+    external_path: "/api/miner/yield"
+    method: "GET"
+    description: "Current supply APY of a lending pool, in basis points."
+    intents:
       - "CRYPTO_YIELD_RATE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "project"
+            type: "string"
+            intents: ['*']
+            description: "Lending protocol, e.g. aave-v3"
+          - name: "symbol"
+            type: "string"
+            intents: ['*']
+            description: "Asset of the pool, e.g. USDC"
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain of the pool, e.g. Ethereum"
+  - path: "/api/miner/tvl"
+    external_path: "/api/miner/tvl"
+    method: "GET"
+    description: "Total value locked in US dollars for a DeFi protocol, pool or chain."
+    intents:
       - "TVL_LOOKUP_GENERAL"
+    params:
+      query:
+        required:
+          - name: "protocol"
+            type: "string"
+            intents: ['*']
+            description: "DeFi protocol, pool or chain"
+  - path: "/api/miner/liquidity"
+    external_path: "/api/miner/liquidity"
+    method: "GET"
+    description: "Liquidity depth of a DEX pool, in USD."
+    intents:
       - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "pool"
+            type: "string"
+            intents: ['*']
+            description: "DEX pool address or name"
+          - name: "chain"
+            type: "string"
+            intents: ['*']
+            description: "Chain of the pool"
+  - path: "/api/miner/lending"
+    external_path: "/api/miner/lending"
+    method: "GET"
+    description: "Published loan interest rate quote (prime, 30y mortgage, fed funds), in percent."
+    intents:
       - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "rate"
+            type: "string"
+            intents: ['*']
+            description: "Which published rate"
+  - path: "/api/miner/stock"
+    external_path: "/api/miner/stock"
+    method: "GET"
+    description: "Current share price of a US-listed equity, in US dollars."
+    intents:
       - "STOCK_PRICE_US_EQUITY"
+    params:
+      query:
+        required:
+          - name: "ticker"
+            type: "string"
+            intents: ['*']
+            description: "Stock ticker, e.g. AAPL"
+  - path: "/api/miner/asx"
+    external_path: "/api/miner/asx"
+    method: "GET"
+    description: "Current share price of an ASX-listed equity, in Australian dollars."
+    intents:
       - "STOCK_PRICE_ASX_EQUITY"
+    params:
+      query:
+        required:
+          - name: "ticker"
+            type: "string"
+            intents: ['*']
+            description: "ASX ticker code, e.g. BHP"
+  - path: "/api/miner/fx"
+    external_path: "/api/miner/fx"
+    method: "GET"
+    description: "Live USD/EUR mid-market rate: how many euros one US dollar buys."
+    intents:
       - "FX_NOW_EUR"
+    params:
+      query:
+        required:
+          - name: "currency"
+            type: "string"
+            intents: ['*']
+            description: "Currency code quoted per US dollar: EUR"
+  - path: "/api/miner/fx"
+    external_path: "/api/miner/fx"
+    method: "GET"
+    description: "Live USD/CAD mid-market rate: how many Canadian dollars one US dollar buys."
+    intents:
       - "FX_NOW_CAD"
+    params:
+      query:
+        required:
+          - name: "currency"
+            type: "string"
+            intents: ['*']
+            description: "Currency code quoted per US dollar: CAD"
+  - path: "/api/miner/fx"
+    external_path: "/api/miner/fx"
+    method: "GET"
+    description: "Live USD/SEK mid-market rate: how many Swedish kronor one US dollar buys."
+    intents:
       - "FX_NOW_SEK"
+    params:
+      query:
+        required:
+          - name: "currency"
+            type: "string"
+            intents: ['*']
+            description: "Currency code quoted per US dollar: SEK"
+  - path: "/api/miner/fxconvert"
+    external_path: "/api/miner/fxconvert"
+    method: "GET"
+    description: "Convert an amount from one currency into another at the live rate."
+    intents:
       - "CURRENCY_EXCHANGE_CONVERT"
-      - "MACRO_ECONOMIC_INDICATOR_GENERAL"
+    params:
+      query:
+        required:
+          - name: "from_currency"
+            type: "string"
+            intents: ['*']
+            description: "Currency code to convert from, e.g. USD"
+          - name: "to_currency"
+            type: "string"
+            intents: ['*']
+            description: "Currency code to convert into, e.g. EUR"
+        optional:
+          - name: "amount"
+            type: "number"
+            intents: ['*']
+            description: "Amount to convert, in the source currency (default 1)"
+  - path: "/api/miner/gridpower"
+    external_path: "/api/miner/gridpower"
+    method: "GET"
+    description: "Wholesale electricity price for a bidding zone, day-ahead, in EUR/MWh and USD/MWh."
+    intents:
       - "GRID_POWER_PRICE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "node_or_zone"
+            type: "string"
+            intents: ['*']
+            description: "Pricing node or bidding zone, e.g. DE or AT"
+          - name: "interval_start"
+            type: "string"
+            intents: ['*']
+            description: "Start of the settlement interval (ISO datetime)"
+  - path: "/api/miner/hashprice"
+    external_path: "/api/miner/hashprice"
+    method: "GET"
+    description: "Bitcoin hashprice per PH/s per day, in sats and USD, at a block height."
+    intents:
       - "MINING_HASHPRICE_VERIFY_GENERAL"
+    params:
+      query:
+        optional:
+          - name: "block_height"
+            type: "integer"
+            intents: ['*']
+            description: "Bitcoin block height; latest when omitted"
+  - path: "/api/miner/marketdata"
+    external_path: "/api/miner/marketdata"
+    method: "GET"
+    description: "Market data for an asset: market cap and 24h volume in USD."
+    intents:
       - "FINANCIAL_DATA_GENERAL"
     params:
       query:
         required:
-          - name: "intent"
+          - name: "asset"
             type: "string"
             intents: ['*']
-            description: "Catalog intent name"
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "Plain-language question"
+            description: "Company, token or market"
 input_schema:
   type: object
   properties:
@@ -57,6 +233,62 @@ output_schema:
   type: object
   required: [available]
   properties:
+    rate:
+      type: [number, "null"]
+    currency:
+      type: [string, "null"]
+    supply_apy:
+      type: [number, "null"]
+    rate_pct:
+      type: [number, "null"]
+    node_or_zone:
+      type: [string, "null"]
+    market:
+      type: [string, "null"]
+    interval_start:
+      type: [string, "null"]
+    lmp_usd_per_mwh:
+      type: [number, "null"]
+    hashprice_sats_per_ph_day:
+      type: [number, "null"]
+    hashrate_eh_s:
+      type: [number, "null"]
+    hashprice_usd_per_ph_day:
+      type: [number, "null"]
+    block_height:
+      type: [number, "null"]
+    market_cap_usd:
+      type: [number, "null"]
+    volume_24h_usd:
+      type: [number, "null"]
+    metrics:
+      type: [string, "null"]
+    as_of:
+      type: [string, "null"]
+    asset:
+      type: [string, "null"]
+    project:
+      type: [string, "null"]
+    symbol:
+      type: [string, "null"]
+    chain:
+      type: [string, "null"]
+    liquidity_usd:
+      type: [number, "null"]
+    converted_amount:
+      type: [number, "null"]
+    price_usd:
+      type: [number, "null"]
+    price_aud:
+      type: [number, "null"]
+    protocol_or_chain:
+      type: [string, "null"]
+    tvl_usd:
+      type: [number, "null"]
+    chain_tvl_usd:
+      type: [number, "null"]
+    total_supply:
+      type: [number, "null"]
     available: { type: boolean }
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
@@ -88,228 +320,125 @@ output_schema:
 
 intent_mapping:
   CRYPTO_PRICE_USD:
-    endpoint: "/api/miner/pack/markets"
+    endpoint: "/api/miner/crypto"
     input:
-      query: { from: query }
       symbol: { from: symbol }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
       price_usd: { path: price_usd }
   CRYPTO_YIELD_RATE_GENERAL:
-    endpoint: "/api/miner/pack/markets"
+    endpoint: "/api/miner/yield"
     input:
-      query: { from: query }
-      protocol: { from: protocol }
-      chain: { from: chain }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      best_apy: { path: best_apy }
-      best_pool: { path: best_pool }
-      best_tvl_usd: { path: best_tvl_usd }
-  TVL_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      protocol: { from: protocol }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      tvl_usd: { path: tvl_usd }
-  LIQUIDITY_DEPTH_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  LOAN_INTEREST_RATE_QUOTE_GENERAL:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      region: { from: region }
-      rate: { from: rate }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      prime_rate_pct: { path: prime_rate_pct }
-      mortgage_30y_apr_pct: { path: mortgage_30y_apr_pct }
-      fed_funds_upper_pct: { path: fed_funds_upper_pct }
-      personal_loan_apr_pct: { path: personal_loan_apr_pct }
-  STOCK_PRICE_US_EQUITY:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      ticker: { from: ticker }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  STOCK_PRICE_ASX_EQUITY:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      code: { from: code }
-      ticker: { from: ticker }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      price_aud: { path: price_aud }
-      change_pct: { path: change_pct }
-      trade_date: { path: trade_date }
-      as_of: { path: as_of }
-      market_state: { path: market_state }
-  FX_NOW_EUR:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      base: { from: base }
-      symbols: { from: symbols }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      rates: { path: rates }
-      rate_date: { path: rate_date }
-  FX_NOW_CAD:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      base: { from: base }
-      symbols: { from: symbols }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      rates: { path: rates }
-      rate_date: { path: rate_date }
-  FX_NOW_SEK:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      base: { from: base }
-      symbols: { from: symbols }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      rates: { path: rates }
-      rate_date: { path: rate_date }
-  CURRENCY_EXCHANGE_CONVERT:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      amount: { from: amount }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-  MACRO_ECONOMIC_INDICATOR_GENERAL:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      indicator: { from: indicator }
-      country: { from: country }
-      year: { from: year }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      latest_value: { path: latest_value }
-      latest_year: { path: latest_year }
-      indicator: { path: indicator }
-      country_iso: { path: country_iso }
-  GRID_POWER_PRICE_GENERAL:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      area: { from: area }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      price_eur_mwh: { path: price_eur_mwh }
-      hour_utc: { path: hour_utc }
-      day_average_eur: { path: day_average_eur }
-      area: { path: area }
-  MINING_HASHPRICE_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      block_height: { from: block_height }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      hashprice_sats_per_ph_day: { path: hashprice_sats_per_ph_day }
-  FINANCIAL_DATA_GENERAL:
-    endpoint: "/api/miner/pack/markets"
-    input:
-      query: { from: query }
-      asset: { from: asset }
+      project: { from: project }
       symbol: { from: symbol }
-      intent: { from: intent }
+      chain: { from: chain }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      market_cap: { path: market_cap }
-      volume: { path: volume }
-      price: { path: price }
-      exchange: { path: exchange }
+      supply_apy: { path: supply_apy }
+  TVL_LOOKUP_GENERAL:
+    endpoint: "/api/miner/tvl"
+    input:
+      protocol: { from: protocol }
+    output:
+      protocol_or_chain: { path: protocol_or_chain }
+      tvl_usd: { path: tvl_usd }
+      chain_tvl_usd: { path: chain_tvl_usd }
+      as_of: { path: as_of }
+  LIQUIDITY_DEPTH_VERIFY_GENERAL:
+    endpoint: "/api/miner/liquidity"
+    input:
+      pool: { from: pool }
+      chain: { from: chain }
+    output:
+      liquidity_usd: { path: liquidity_usd }
+  LOAN_INTEREST_RATE_QUOTE_GENERAL:
+    endpoint: "/api/miner/lending"
+    input:
+      rate: { from: rate }
+    output:
+      rate_pct: { path: rate_pct }
+  STOCK_PRICE_US_EQUITY:
+    endpoint: "/api/miner/stock"
+    input:
+      ticker: { from: ticker }
+    output:
+      price_usd: { path: price_usd }
+  STOCK_PRICE_ASX_EQUITY:
+    endpoint: "/api/miner/asx"
+    input:
+      ticker: { from: ticker }
+    output:
+      price_aud: { path: price_aud }
+  FX_NOW_EUR:
+    endpoint: "/api/miner/fx"
+    input:
+      currency: { from: currency }
+    output:
+      rate: { path: rate }
+  FX_NOW_CAD:
+    endpoint: "/api/miner/fx"
+    input:
+      currency: { from: currency }
+    output:
+      rate: { path: rate }
+  FX_NOW_SEK:
+    endpoint: "/api/miner/fx"
+    input:
+      currency: { from: currency }
+    output:
+      rate: { path: rate }
+  CURRENCY_EXCHANGE_CONVERT:
+    endpoint: "/api/miner/fxconvert"
+    input:
+      from_currency: { from: from_currency }
+      to_currency: { from: to_currency }
+      amount: { from: amount }
+    output:
+      converted_amount: { path: converted_amount }
+  GRID_POWER_PRICE_GENERAL:
+    endpoint: "/api/miner/gridpower"
+    input:
+      node_or_zone: { from: node_or_zone }
+      interval_start: { from: interval_start }
+    output:
+      lmp_usd_per_mwh: { path: lmp_usd_per_mwh }
+      node_or_zone: { path: node_or_zone }
+      market: { path: market }
+      interval_start: { path: interval_start }
+      currency: { path: currency }
+  MINING_HASHPRICE_VERIFY_GENERAL:
+    endpoint: "/api/miner/hashprice"
+    input:
+      block_height: { from: block_height }
+    output:
+      hashprice_sats_per_ph_day: { path: hashprice_sats_per_ph_day }
+      block_height: { path: block_height }
+      hashrate_eh_s: { path: hashrate_eh_s }
+      hashprice_usd_per_ph_day: { path: hashprice_usd_per_ph_day }
+  FINANCIAL_DATA_GENERAL:
+    endpoint: "/api/miner/marketdata"
+    input:
+      asset: { from: asset }
+    output:
+      asset: { path: asset }
+      market_cap_usd: { path: market_cap_usd }
+      volume_24h_usd: { path: volume_24h_usd }
+      metrics: { path: metrics }
+      as_of: { path: as_of }
 semantics:
   supported_intents:
-    - "CRYPTO_PRICE_USD"
-    - "CRYPTO_YIELD_RATE_GENERAL"
-    - "TVL_LOOKUP_GENERAL"
-    - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
-    - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
-    - "STOCK_PRICE_US_EQUITY"
-    - "STOCK_PRICE_ASX_EQUITY"
-    - "FX_NOW_EUR"
-    - "FX_NOW_CAD"
-    - "FX_NOW_SEK"
-    - "CURRENCY_EXCHANGE_CONVERT"
-    - "MACRO_ECONOMIC_INDICATOR_GENERAL"
-    - "GRID_POWER_PRICE_GENERAL"
-    - "MINING_HASHPRICE_VERIFY_GENERAL"
-    - "FINANCIAL_DATA_GENERAL"
+      - "CRYPTO_PRICE_USD"
+      - "CRYPTO_YIELD_RATE_GENERAL"
+      - "TVL_LOOKUP_GENERAL"
+      - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
+      - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
+      - "STOCK_PRICE_US_EQUITY"
+      - "STOCK_PRICE_ASX_EQUITY"
+      - "FX_NOW_EUR"
+      - "FX_NOW_CAD"
+      - "FX_NOW_SEK"
+      - "CURRENCY_EXCHANGE_CONVERT"
+      - "GRID_POWER_PRICE_GENERAL"
+      - "MINING_HASHPRICE_VERIFY_GENERAL"
+      - "FINANCIAL_DATA_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"
