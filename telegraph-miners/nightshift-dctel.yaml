@@ -1,0 +1,170 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-dctel
+protocol: "generic"
+name: "Nightshift Datacenter Telemetry (operator PUE report + open-meteo, keyless)"
+description: >-
+  Facility telemetry for one named datacenter site, answered from the sources that actually publish
+  the numbers, read live at question time: quarterly and trailing-twelve-month PUE parsed at answer
+  time from the operator's own published datacenter efficiency report (datacenters.google/efficiency,
+  keyless — 27 campuses, each row quoted verbatim), plus the site's outdoor ambient conditions read
+  live from open-meteo (api.open-meteo.com, keyless) and assessed against the ASHRAE A1 thermal
+  envelope (recommended air inlet 18-27 C, allowable 15-32 C) as a cooling-readiness signal — ambient
+  inside the recommended envelope is what supports economizer free cooling. pue_ttm, pue_quarterly and
+  the label (telemetry_reported / site_not_in_index / pue_unavailable) carry the canonical signals.
+  Coverage honesty: per-hall rack inlet temperature, power draw and backup-generator state are not
+  published by any public source and are returned null with the limit stated — never guessed, never
+  synthesized. A site the miner does not serve is answered site_not_in_index with the served list; a
+  failed report read is upstream_error with every scored field null.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 4
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_PARAM_VALUE"
+    message: "The site name or question to look up; over 300 characters is rejected."
+    param: "query"
+    property: "length"
+    operator: "lte"
+    value_num: 300
+  - code: "RATE_LIMIT"
+    message: "Keep under the stated requests per second per client."
+    property: "rate"
+    operator: "lte"
+    value_num: 4
+    window_seconds: 1
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/dctel"
+    external_path: "/api/miner/dctel"
+    method: "GET"
+    description: "DATACENTER_TELEMETRY_VERIFY_GENERAL: PUE (quarterly + TTM) for one served campus, read live from the operator's efficiency report, with outdoor ambient and ASHRAE A1 cooling assessment."
+    intents:
+      - "DATACENTER_TELEMETRY_VERIFY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question in plain language; the site is also read from here"
+        optional:
+          - name: "site"
+            type: "string"
+            intents: ['*']
+            description: "The campus site name (e.g. Council Bluffs, Iowa); overrides the question"
+          - name: "location"
+            type: "string"
+            intents: ['*']
+            description: "Alias for site"
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The question in plain language"
+    site:
+      type: string
+      description: "The campus site name"
+output_schema:
+  type: "object"
+  required:
+    - "available"
+    - "verified"
+    - "verdict"
+    - "label"
+    - "as_of"
+  properties:
+    site:
+      type: ["string", "null"]
+      description: "The campus as the operator's report names it."
+    country:
+      type: ["string", "null"]
+    pue_quarterly:
+      type: ["number", "null"]
+      description: "Latest published quarterly PUE for the campus, quoted verbatim from the report."
+    pue_ttm:
+      type: ["number", "null"]
+      description: "Trailing-twelve-month PUE for the campus."
+    pue_fleet_quarterly:
+      type: ["number", "null"]
+    pue_fleet_ttm:
+      type: ["number", "null"]
+      description: "The operator's fleet-wide TTM PUE from the same report."
+    report_label:
+      type: ["string", "null"]
+      description: "Which yearly report the numbers were read from."
+    ambient_temp_c:
+      type: ["number", "null"]
+      description: "Outdoor ambient at the site, read live (open-meteo)."
+    ambient_humidity_pct:
+      type: ["number", "null"]
+    cooling_state:
+      type: ["string", "null"]
+      description: "within_recommended_envelope | above_recommended_within_allowable | above_allowable_envelope_hot | below_recommended_envelope_cold"
+    cooling_reference:
+      type: ["string", "null"]
+      description: "The ASHRAE A1 envelope the state is judged against."
+    rack_inlet_temp_c:
+      type: "null"
+      description: "Always null — no public source publishes per-hall rack inlet temperature."
+    power_draw_kw:
+      type: "null"
+      description: "Always null — no public source publishes facility power draw."
+    backup_generator_state:
+      type: "null"
+      description: "Always null — no public source publishes generator readiness."
+    verdict:
+      type: ["string", "null"]
+      enum:
+        - "answered"
+        - "site_not_in_index"
+        - "pue_unavailable"
+        - "upstream_error"
+    label:
+      type: ["string", "null"]
+      description: "SCORED FIELD: telemetry_reported | site_not_in_index | pue_unavailable."
+    summary:
+      type: ["string", "null"]
+      description: "SCORED FIELD: one-sentence verdict with the numbers and the coverage limit."
+    answer:
+      type: ["string", "null"]
+      description: "Same text as summary."
+    sources:
+      type: "array"
+      description: "The named keyless sources the answer was read from."
+    as_of:
+      type: ["string", "null"]
+      description: "ISO timestamp of the read."
+    confidence:
+      type: ["number", "null"]
+    reason:
+      type: ["string", "null"]
+    available:
+      type: "boolean"
+    verified:
+      type: "boolean"
+
+intent_mapping:
+  DATACENTER_TELEMETRY_VERIFY_GENERAL:
+    endpoint: "/api/miner/dctel"
+    input:
+      site: { from: site }
+      query: { from: query }
+    output:
+      pue_ttm: { path: pue_ttm }
+      pue_quarterly: { path: pue_quarterly }
+      label: { path: label }
+      verdict: { path: verdict }
+      summary: { path: summary }
+      cooling_state: { path: cooling_state }
+semantics:
+  supported_intents:
+      - "DATACENTER_TELEMETRY_VERIFY_GENERAL"
