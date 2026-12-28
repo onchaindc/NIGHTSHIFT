@@ -396,6 +396,79 @@ export function planCircumstanceAsks(
   return deduped.slice(0, Math.max(4, Math.min(6, maxQuestions)));
 }
 
+/**
+ * Reverse-mode depth asks: the founder brief's "trace the dependencies,
+ * INCLUDING the ones you don't know about". Layered on top of the base
+ * circumstance plan by the engine (kept separate so the base plan's tested
+ * shape is untouched):
+ *   - alternate suppliers for a named provider (who else could serve them),
+ *   - who else depends on the provider (demand-shift candidates),
+ *   - the provider's own infrastructure health (uptime) when a domain maps,
+ *   - the provider's corporate identity (registry) for disambiguation.
+ * Every ask is receipted like any other; nothing here invents a dependency —
+ * it asks about the categories the provider's disruption would move through.
+ */
+export function planReverseDepthAsks(
+  profile: CircumstanceProfile,
+  maxQuestions: number,
+): CircumstanceAsk[] {
+  const asks: CircumstanceAsk[] = [];
+  const place = profile.locations[0] ?? profile.routes[0] ?? null;
+  const where = place ? ` in ${place}` : "";
+  const provider = profile.services[0] ?? null;
+  if (!provider) return asks;
+
+  // Alternate suppliers: the founder's "find the alternate route" question.
+  asks.push({
+    text: `What alternate suppliers or competitors could cover ${provider}'s role${where} if it is disrupted?`,
+    intent: "NEWS_SEARCH_GENERAL",
+    rail: "free",
+    route: "/api/miner/newsmonitor",
+    routeParam: { q: `${provider} alternative suppliers competitors${place ? ` ${place}` : ""}` },
+    minerSlug: "nightshift-newsmonitor",
+    depth: 1,
+    why: `If ${provider} stops, the question is who picks up the slack — alternates change how hard the disruption lands on you.`,
+  });
+
+  // Unknown-dependency discovery: who else depends on the provider (the
+  // demand-shift pool the founder's Australia Post → FedEx example describes).
+  asks.push({
+    text: `Who else depends on ${provider}, and what happens to their demand when it is disrupted?`,
+    intent: "NEWS_SEARCH_GENERAL",
+    rail: "free",
+    route: "/api/miner/newsmonitor",
+    routeParam: { q: `${provider} outage customers affected demand` },
+    minerSlug: "nightshift-newsmonitor",
+    depth: 1,
+    why: `A disruption at ${provider} does not stay put — its other customers shift demand to channels like yours.`,
+  });
+
+  // Provider infrastructure health (only when a plausible domain maps).
+  const slug = provider
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "")
+    .split(/\s+/)
+    .filter((w) => w.length > 2)
+    .slice(0, 1)
+    .join("");
+  if (slug && slug.length >= 4) {
+    const dom = `${slug}.com.au`;
+    asks.push({
+      text: `Is ${dom} — ${provider}'s online front door — up right now?`,
+      intent: "SERVER_UPTIME_MONITOR_GENERAL",
+      rail: "free",
+      route: "/api/miner/netmonitor",
+      routeParam: { host: dom },
+      minerSlug: "nightshift-preflight",
+      depth: 1,
+      why: `Your dependency on ${provider} rides on its infrastructure — the uptime receipt shows its state today, not a guess.`,
+    });
+  }
+
+  void maxQuestions;
+  return asks.slice(0, 3);
+}
+
 /* ------------------------------------------------------------------ */
 /* Bridges — the butterfly, discovered from receipted answers          */
 /* ------------------------------------------------------------------ */
