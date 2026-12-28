@@ -42,6 +42,9 @@ export interface CascadeNode {
   order: 0 | 1 | 2 | 3;
   lat: number;
   lng: number;
+  /** True when lat/lng is an approximate aggregate anchor, not a verified
+   *  place (founder brief: never display a misleading exact position). */
+  approx?: boolean;
   evidence: EvidenceItem[];
   metrics?: { label: string; value: string; source: SourceRef }[];
   assumptions?: string[];
@@ -116,7 +119,9 @@ export interface Incident {
   sector: string;
   status: "active" | "resolving" | "contained";
   summary: string;
-  location: { city: string; state: string; lat: number; lng: number };
+  /** National/multi-site incidents carry an approximate aggregate anchor
+   *  plus approx: true — the map says so instead of implying precision. */
+  location: { city: string; state: string; lat: number; lng: number; approx?: boolean };
   startedAt: string;
   /** Statutory / regulatory context, honestly labelled. */
   soci?: string;
@@ -547,7 +552,7 @@ export const INCIDENTS: Incident[] = [
     startedAt: "2026-12-16",
     summary:
       "A cyber attack involving the third-party loyalty/marketing platform Yotpo Ltd affected a growing list of Australian brands — Kathmandu, Rip Curl and David Jones confirmed affected via their own alerts; Bonds remains unconfirmed; more than a dozen brands traced to the vendor (Bloomberg, ABC). Vendor timeline (Bazaarvoice notice via the Guardian): unauthorised access 15–22 October 2026, business customers notified 10–11 December, access and extraction confirmed 13 December, contained 14 December; passwords and payment data were not exposed. This is the shared-infrastructure pattern: one vendor, many otherwise unrelated businesses. Each brand's affected status is listed per its own disclosure or the vendor trace; simultaneity is NOT treated as evidence of one shared attack beyond what the trace itself establishes.",
-    location: { city: "Multiple brands", state: "national", lat: -47.5, lng: 118 },
+    location: { city: "Multiple brands", state: "national", lat: -31.5, lng: 145.8, approx: true },
     dependencies: ["loyalty marketing platforms", "ecommerce third-party vendors"],
     nodes: [
       {
@@ -556,8 +561,12 @@ export const INCIDENTS: Incident[] = [
         kind: "infrastructure",
         status: "confirmed",
         order: 0,
-        lat: -47.5,
-        lng: 118,
+        // National vendor: the brands it reached span the country, so the
+        // pin is an approximate inland anchor — flagged approx, never a
+        // misleadingly precise (or ocean) position.
+        lat: -31.5,
+        lng: 145.8,
+        approx: true,
         dependencies: ["loyalty marketing platforms"],
         evidence: [
           { statement: "Hacks of more than a dozen Australian businesses traced to third-party service provider Yotpo Ltd.", kind: "reported", source: SRC.bloombergYotpo },
@@ -901,7 +910,7 @@ export const INCIDENTS: Incident[] = [
     startedAt: "2023-11-10",
     summary:
       "A cyber attack disconnected DP World Australia's four container terminals — Sydney (Botany), Melbourne, Brisbane and Fremantle — from the internet on 10–13 November 2023, halting port operations and creating a backlog of 30,137 containers, cleared by 20 November, ten days after detection. Operations resumed 13 November. The incident is the documented analogue used by Cascade's port-disruption simulations.",
-    location: { city: "Four ports", state: "multi", lat: -32.0, lng: 135.0 },
+    location: { city: "Four ports", state: "multi", lat: -32.83, lng: 141.23, approx: true },
     soci: "Statutory context: maritime ports are critical infrastructure under Australia's Security of Critical Infrastructure Act framework; stated as context, not as a finding about this incident.",
     dependencies: ["container ports", "freight & logistics", "supermarket supply chain"],
     nodes: [
@@ -911,8 +920,12 @@ export const INCIDENTS: Incident[] = [
         kind: "org",
         status: "confirmed",
         order: 0,
-        lat: -32.0,
-        lng: 135.0,
+        // Multi-site operator: the pin is the centroid of the four named
+        // terminals, flagged approx — the terminals themselves carry exact
+        // positions on their own nodes.
+        lat: -32.83,
+        lng: 141.23,
+        approx: true,
         sectors: ["logistics"],
         evidence: [
           { statement: "DP World Australia disconnected its ports from the internet to prevent ongoing unauthorised access after the attack.", kind: "confirmed", source: SRC.asisDpworld },
@@ -928,8 +941,11 @@ export const INCIDENTS: Incident[] = [
         kind: "money",
         status: "confirmed",
         order: 2,
-        lat: -32.0,
-        lng: 135.0,
+        // A backlog spread across four ports: approximate aggregate anchor,
+        // flagged approx like the origin.
+        lat: -32.83,
+        lng: 141.23,
+        approx: true,
         sectors: ["logistics"],
         evidence: [
           { statement: "DP World Australia cleared 100% of the backlog, comprising some 30,137 containers, by 20 November — ten days after detection.", kind: "confirmed", source: SRC.dpworldStatement },
