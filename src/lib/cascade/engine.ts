@@ -112,6 +112,15 @@ const HOST_RE = /\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24})\b/gi;
 const ASX_RE = /\b([A-Z]{2,4})\.AX\b/g;
 const COUNTRIES = ["Australia", "United States", "United Kingdom", "New Zealand", "Japan", "China", "Germany", "Singapore", "India", "Canada"];
 
+/** Geo words an IP-geo or fingerprint read leaks into answers — never orgs,
+ *  never worth a depth-2 branch. */
+const GEO_STOP = new Set([
+  "washington", "oregon", "nevada", "texas", "california", "florida", "virginia", "georgia", "ohio", "arizona",
+  "london", "sydney", "melbourne", "brisbane", "perth", "adelaide", "auckland", "tokyo", "osaka", "singapore",
+  "hong kong", "new york", "los angeles", "chicago", "toronto", "vancouver", "frankfurt", "amsterdam", "dublin",
+  "north america", "south america", "europe", "asia", "oceania", "unknown", "reserved", "private", "local",
+]);
+
 /** Extract candidate entities from any (already sanitized) text. Orgs are
  *  capitalized runs filtered against a stoplist — heuristic, transparent,
  *  and only ever used to NAME follow-up questions. */
@@ -369,7 +378,7 @@ export function planQuestions(seed: string, entities: EngineEntity[], peers: Pee
   const dnsPeer = peers.find((p) => p.capabilities.includes("DNS_RECORD_LOOKUP_GENERAL"));
   const dnsTarget = hosts[0] ?? (primary ? orgDomain(primary) : null);
   if (dnsPeer && dnsTarget) {
-    asks.push({ text: `What do DNS records show for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "paid", minerId: dnsPeer.id, minerSlug: dnsPeer.slug, depth: 1, params: { domain: dnsTarget } });
+    asks.push({ text: `What do DNS records show for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "paid", minerId: dnsPeer.id, minerSlug: dnsPeer.slug, depth: 1, params: { domain: dnsTarget, record_type: "A" } });
   } else if (dnsTarget) {
     asks.push({ text: `What are the DNS records for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "free", route: "/api/miner/dns", routeParam: { domain: dnsTarget }, minerSlug: "nightshift-dns", depth: 1 });
   }
@@ -570,6 +579,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         if (!cleaned || cleaned.length < 4) continue;
         const key = cleaned.toLowerCase();
         if (seenOrgs.has(key) || key === "nightshift") continue;
+        if (GEO_STOP.has(key) || COUNTRIES.some((c) => c.toLowerCase() === key)) continue;
         seenOrgs.add(key);
         depth2Branches += 1;
         const deeper: PlannedAsk = {

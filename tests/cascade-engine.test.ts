@@ -85,6 +85,9 @@ describe("engine question planning (dynamic, not per-incident)", () => {
     const ents = extractEntities(sanitizeAnswerText(SEED));
     const withPeer = planQuestions(SEED, ents, [{ id: "7083", name: "Spillway", slug: "spillway-financials", base_url: "https://spillway.example", capabilities: ["FINANCIAL_DATA_GENERAL"], costPerCall: 0.02 }], 6);
     expect(withPeer.some((p) => p.rail === "paid" && p.minerSlug === "spillway-financials")).toBe(true);
+    const dnsPeer = planQuestions(SEED, ents, [{ id: "7039", name: "Footing", slug: "osuwon-footing", base_url: "https://footing.example", capabilities: ["DNS_RECORD_LOOKUP_GENERAL"], costPerCall: 0.01 }], 6)
+      .find((p) => p.minerSlug === "osuwon-footing");
+    expect(dnsPeer?.params).toMatchObject({ domain: "woolworths.com.au", record_type: "A" });
     const withoutPeer = planQuestions(SEED, ents, [], 6);
     expect(withoutPeer.some((p) => p.rail === "paid")).toBe(false);
   });
