@@ -174,6 +174,36 @@ export function CascadeMap({
     rafRef.current = requestAnimationFrame(step);
   }, [stopFly]);
 
+  /* Bring a place picked from the list — or a question picked from the
+   *  answer list — into view when it sits outside the current map window. */
+  const autoFocusKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = selectedDiscoveryId ? `disc:${selectedDiscoveryId}` : selectedNodeId ? `node:${selectedNodeId}` : null;
+    if (!key) {
+      autoFocusKey.current = null;
+      return;
+    }
+    if (autoFocusKey.current === key) return;
+    autoFocusKey.current = key;
+    let pt: { x: number; y: number } | null = null;
+    if (selectedDiscoveryId) {
+      const dn = discoveryNodes?.find((n) => n.id === selectedDiscoveryId);
+      if (dn) pt = { x: dn.x, y: dn.y };
+    } else if (selectedNodeId) {
+      const n = nodes.find((x) => x.id === selectedNodeId) ?? sim?.nodes.find((x) => x.id === selectedNodeId);
+      if (n) pt = project(n.lng, n.lat);
+    }
+    if (!pt) return;
+    const v = vbRef.current;
+    const inside =
+      pt.x > v.x + v.width * 0.1 && pt.x < v.x + v.width * 0.9 &&
+      pt.y > v.y + v.height * 0.1 && pt.y < v.y + v.height * 0.9;
+    if (inside) return;
+    const w = Math.min(v.width, 620);
+    const h = w * RATIO;
+    flyTo({ x: pt.x - w / 2, y: pt.y - h / 2, width: w, height: h }, 420);
+  }, [selectedNodeId, selectedDiscoveryId, discoveryNodes, nodes, sim, flyTo]);
+
   /** Client (px) → SVG user units, letterboxing-aware. */
   const toSvg = useCallback((clientX: number, clientY: number) => {
     const svg = svgRef.current;
