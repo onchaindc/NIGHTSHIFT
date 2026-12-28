@@ -115,6 +115,49 @@ output_schema:
       type: [string, "null"]
     intent_served:
       type: [string, "null"]
+intent_mapping:
+  SERVER_UPTIME_MONITOR_GENERAL:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "SERVER_UPTIME_MONITOR_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  API_HEALTH_CHECK_GENERAL:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "API_HEALTH_CHECK_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  SSL_VERIFICATION_CERT:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "SSL_VERIFICATION_CERT", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  DNS_RECORD_LOOKUP_GENERAL:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "DNS_RECORD_LOOKUP_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  EMAIL_SECURITY_GENERAL:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "EMAIL_SECURITY_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  URL_SAFE_GENERAL:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "URL_SAFE_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  URL_SCAN_VERDICT:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "URL_SCAN_VERDICT", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  IP_GEOLOCATION_GENERAL:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "IP_GEOLOCATION_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  THREAT_INTELLIGENCE_INDICATOR:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "THREAT_INTELLIGENCE_INDICATOR", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  CVE_LOOKUP_CVSS:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "CVE_LOOKUP_CVSS", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  CRYPTO_PRICE_USD:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "CRYPTO_PRICE_USD", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  WALLET_BALANCE_CHECK_GENERAL:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "WALLET_BALANCE_CHECK_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  FX_NOW_EUR:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "FX_NOW_EUR", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  WEATHER_CHECK_TEMPERATURE:
+    request: { method: GET, path: /api/miner/pack/wide, query: { intent: "WEATHER_CHECK_TEMPERATURE", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
 semantics:
   supported_intents:
     - "SERVER_UPTIME_MONITOR_GENERAL"
