@@ -145,6 +145,10 @@ output_schema:
       type:
         - "string"
         - "null"
+    rate_pct:
+      type:
+        - "number"
+        - "null"
 
 intent_mapping:
   LOAN_INTEREST_RATE_QUOTE_GENERAL:
