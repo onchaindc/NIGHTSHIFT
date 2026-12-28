@@ -19,7 +19,7 @@
  * no probabilities are invented, no causation is claimed.
  */
 
-import { extractEntities, sanitizeEntity } from "@/lib/cascade/engine";
+import { extractEntities, ORG_OUTLETS, sanitizeEntity } from "@/lib/cascade/engine";
 
 /* ------------------------------------------------------------------ */
 /* The profile — what the user's own words say about them              */
@@ -206,7 +206,7 @@ export function parseCircumstances(raw: string): CircumstanceProfile {
   // the ask text and its dedupe key are clean.
   const named = new Set<string>();
   const addService = (raw: string) => {
-    const cleaned = sanitizeEntity(raw.trim().replace(/[.,;:!?"]+$/, ""));
+    const cleaned = sanitizeEntity(raw.trim().replace(/[.,;:!?\x22]+$/, ""));
     if (cleaned && servicePlausible(cleaned)) named.add(cleaned);
   };
   for (const m of text.matchAll(SERVICE_TRIGGERS)) addService(m[1]);
@@ -401,10 +401,13 @@ export function planCircumstanceAsks(
 /* ------------------------------------------------------------------ */
 
 export interface CircumstanceBridge {
-  /** The disruption reported elsewhere (e.g. Australia Post). */
+  /** The disruption reported elsewhere (e.g. Australia Post, Woolworths). */
   from: string;
-  /** The user's named dependency the consequence could flow through. */
+  /** The user's dependency the consequence could flow through — a named
+   *  service (Australia Post) or their product supply (strawberries). */
   to: string;
+  /** What kind of user dependency carries the ripple. */
+  toKind: "service" | "product";
   /** The receipted node that mentioned both names. */
   viaNodeId: string;
   /** Plain-language, honestly-labelled mechanism. */
@@ -413,60 +416,93 @@ export interface CircumstanceBridge {
 
 /**
  * Find ripple candidates: a receipted answer (confirmed/estimate) that names
- * BOTH a disruption org AND one of the user's own dependencies. Co-occurrence
- * in a dated, sourced report is evidence of a POSSIBLE demand/capacity ripple
- * — labelled as such, never as causation. This is how "Australia Post outage
- * → FedEx demand shift" is discovered dynamically rather than hardcoded.
+ * BOTH a disruption org AND one of the user's own dependencies — a named
+ * service (Australia Post) or the product they sell (strawberries: a
+ * supermarket supply-chain report naming both Woolworths and fruit IS the
+ * butterfly reaching a roadside seller, and was previously invisible).
+ * Co-occurrence in a dated, sourced report is evidence of a POSSIBLE
+ * demand/capacity ripple — labelled as such, never as causation.
  */
 export function computeBridges(
-  nodes: Array<{ id: string; status: string; answerExcerpt?: string | null }>,
-  userServices: string[],
+  nodes: Array<{ id: string; status: string; answerExcerpt?: string | null; answerText?: string | null }>,
+  profile: CircumstanceProfile,
 ): CircumstanceBridge[] {
   const bridges: CircumstanceBridge[] = [];
-  const services = userServices.map((s) => s.toLowerCase());
-  if (services.length === 0) return bridges;
-
-  // News outlets publish the reports — they appear in nearly every answer
-  // and are never the DISRUPTION side of a ripple. Excluding them keeps the
-  // bridge panel free of "TradingView → GoDaddy"-style false positives.
-  const OUTLETS = new Set([
-    "reuters", "bloomberg", "abc", "abc news", "the age", "smh", "sydney morning herald", "guardian", "the guardian",
-    "abc.net.au", "tradingview", "investing.com", "yahoo", "yahoo finance", "news.com.au", "9news", "7news",
-    "afr", "financial review", "itnews", "cyber daily", "daily telegraph", "herald sun", "sky news", "cnbc",
-    "infrastructure magazine", "air cargo news", "ins magazine", "world bank",
-  ]);
+  const services = profile.services;
+  const products = profile.products;
+  if (services.length === 0 && products.length === 0) return bridges;
 
   const seen = new Set<string>();
+  const addBridge = (from: string, to: string, toKind: CircumstanceBridge["toKind"], viaNodeId: string) => {
+    const key = `${from.toLowerCase()}→${to.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const subject = toKind === "service"
+      ? `${from}'s disruption pushes demand or load toward ${to}`
+      : `${from}'s disruption moves ${to} supply, demand or prices`;
+    bridges.push({
+      from,
+      to,
+      toKind,
+      viaNodeId,
+      note: `A receipted report names both ${from} and ${to}. If ${subject}, the effect could reach you through that dependency — a possible ripple, not a measured fact.`,
+    });
+  };
+
   for (const node of nodes) {
     if (node.status !== "confirmed" && node.status !== "estimate") continue;
     const text = (node.answerExcerpt ?? "").toLowerCase();
     if (!text) continue;
+    // The receipt's own source names the PUBLICATION — words from it can
+    // never be the disruption side of a ripple.
+    const outletWords = new Set<string>();
+    for (const w of text.split(/[^a-z0-9]+/)) {
+      if (ORG_OUTLETS.has(w)) outletWords.add(w);
+    }
+    const isOrgEligible = (value: string, lower: string) => {
+      if (lower.length <= 2) return false;
+      if (outletWords.has(lower)) return false;
+      // Place names, product nouns and the user's own channel words are never
+      // the disruption side of a ripple (the pre-existing SERVICE_STOP guard).
+      if (SERVICE_STOP.has(lower)) return false;
+      const words = lower.split(/\s+/);
+      // Multi-word names ending in "post" are real organisations the outlet
+      // word "post" would otherwise erase (Australia Post, Deutsche Post) —
+      // the flagship bridge actor of the founder brief.
+      const endsInPost = words.length >= 2 && words[words.length - 1] === "post";
+      return endsInPost || !words.some((w) => ORG_OUTLETS.has(w));
+    };
+
+    // Named-service dependencies: the founder's Australia Post → FedEx shape.
     for (const service of services) {
-      if (!text.includes(service.toLowerCase())) continue;
-      // Other named organisations in the same receipted answer become the
-      // "from" side of a candidate bridge.
+      const serviceLower = service.toLowerCase();
+      if (!text.includes(serviceLower)) continue;
       for (const ent of extractEntities(node.answerExcerpt ?? "")) {
         if (ent.kind !== "org") continue;
-        const from = ent.value;
-        const fromLower = from.toLowerCase();
-        if (fromLower === service.toLowerCase()) continue;
-        if (services.includes(fromLower)) continue;
-        if (SERVICE_STOP.has(fromLower)) continue;
-        if (OUTLETS.has(fromLower)) continue;
-        if (fromLower.split(/\s+/).some((w) => OUTLETS.has(w))) continue;
-        const key = `${fromLower}→${service.toLowerCase()}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        bridges.push({
-          from,
-          to: userServices.find((s) => s.toLowerCase() === service.toLowerCase())!,
-          viaNodeId: node.id,
-          note: `A receipted report names both ${from} and ${service}. If ${from}'s disruption pushes demand toward ${service}, capacity and delivery times could shift — a possible ripple, not a measured fact.`,
-        });
+        const fromLower = ent.value.toLowerCase();
+        if (fromLower === serviceLower || services.some((s) => s.toLowerCase() === fromLower)) continue;
+        if (!isOrgEligible(ent.value, fromLower)) continue;
+        addBridge(ent.value, service, "service", node.id);
+      }
+    }
+
+    // Product dependencies: a supply-chain report naming the product (or its
+    // produce family) beside a named org is the ripple reaching what they sell.
+    for (const product of products) {
+      const productLower = product.toLowerCase();
+      const root = productLower.replace(/(ies|es|s)$/, "");
+      const productHit = text.includes(productLower) || (root.length >= 5 && text.includes(root));
+      if (!productHit) continue;
+      for (const ent of extractEntities(node.answerExcerpt ?? "")) {
+        if (ent.kind !== "org") continue;
+        const fromLower = ent.value.toLowerCase();
+        if (services.some((s) => s.toLowerCase() === fromLower)) continue;
+        if (!isOrgEligible(ent.value, fromLower)) continue;
+        addBridge(ent.value, product, "product", node.id);
       }
     }
   }
-  return bridges.slice(0, 3);
+  return bridges.slice(0, 4);
 }
 
 /* ------------------------------------------------------------------ */
@@ -499,4 +535,92 @@ export function generateFollowUps(profile: CircumstanceProfile, rawText: string)
     out.push("What exactly do you sell or make?");
   }
   return out.slice(0, 3);
+}
+
+/* ------------------------------------------------------------------ */
+/* Anchors — where the user's circumstance sits on the map             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Coordinates for the canonical places the parser recognises. Cities are
+ * their real GDA centroids; states use inland centroids. This is the ONLY
+ * geo table Cascade owns: a circumstance is pinned where its own words put
+ * it, and when no place is stated the pin is DECLARED unknown — anchored
+ * offshore with an explicit label, never silently dropped in the sea.
+ */
+export const AU_PLACE_COORDS: Record<string, { lng: number; lat: number }> = {
+  // Capital cities
+  sydney: { lng: 151.2093, lat: -33.8688 },
+  melbourne: { lng: 144.9631, lat: -37.8136 },
+  brisbane: { lng: 153.0251, lat: -27.4698 },
+  perth: { lng: 115.8605, lat: -31.9505 },
+  adelaide: { lng: 138.5999, lat: -34.9286 },
+  canberra: { lng: 149.1281, lat: -35.2809 },
+  hobart: { lng: 147.3272, lat: -42.8821 },
+  darwin: { lng: 130.8411, lat: -12.4633 },
+  // Regional cities
+  newcastle: { lng: 151.7765, lat: -32.9283 },
+  wollongong: { lng: 150.8931, lat: -34.4278 },
+  geelong: { lng: 144.3648, lat: -38.147 },
+  "gold coast": { lng: 153.4003, lat: -28.0024 },
+  cairns: { lng: 145.7681, lat: -16.9203 },
+  townsville: { lng: 146.2653, lat: -19.259 },
+  ballarat: { lng: 143.8503, lat: -37.5622 },
+  bendigo: { lng: 144.2791, lat: -36.757 },
+  launceston: { lng: 147.1394, lat: -41.439 },
+  bunbury: { lng: 115.6353, lat: -33.3266 },
+  mandurah: { lng: 115.7203, lat: -32.5274 },
+  toowoomba: { lng: 151.9507, lat: -27.5609 },
+  rockhampton: { lng: 150.5169, lat: -23.3791 },
+  "alice springs": { lng: 133.7751, lat: -23.6982 },
+  broome: { lng: 122.2378, lat: -17.9553 },
+  // States and territories (inland centroids)
+  "western australia": { lng: 121.5, lat: -25.5 },
+  "south australia": { lng: 135.5, lat: -29.0 },
+  "new south wales": { lng: 147.0, lat: -33.5 },
+  queensland: { lng: 145.0, lat: -22.5 },
+  victoria: { lng: 145.0, lat: -37.0 },
+  tasmania: { lng: 146.8, lat: -42.2 },
+  "northern territory": { lng: 133.5, lat: -19.5 },
+  "australian capital territory": { lng: 149.1, lat: -35.3 },
+};
+
+/** Where an unstated location is pinned: open ocean south-west of WA, inside
+ *  the canvas, carrying an explicit "not geolocated" label in the UI. */
+export const UNKNOWN_LOCATION_ANCHOR = { lng: 114.0, lat: -42.5 };
+
+export interface CircumstanceAnchor {
+  lng: number;
+  lat: number;
+  /** True when the place came from the user's own words. */
+  place: string | null;
+  /** True when NO place was stated and this is the declared-unknown pin. */
+  declaredUnknown: boolean;
+}
+
+/** State/territory names — checked AFTER cities so "Perth, Western
+ *  Australia" pins to the city, not the state's inland centroid. */
+const STATE_NAMES = new Set([
+  "western australia", "south australia", "new south wales", "queensland", "victoria",
+  "tasmania", "northern territory", "australian capital territory",
+]);
+
+/** Pick the anchor for a circumstance: the first stated place that has real
+ *  coordinates, cities preferred over state centroids regardless of the
+ *  order the parser happened to collect them in. */
+export function circumstanceAnchor(profile: CircumstanceProfile | null): CircumstanceAnchor {
+  const named: string[] = [...(profile?.locations ?? []), ...(profile?.routes ?? [])];
+  const lower = named.map((p) => p.toLowerCase());
+  for (const pass of ["city", "state"] as const) {
+    for (const key of lower) {
+      if (pass === "city" && STATE_NAMES.has(key)) continue;
+      if (pass === "state" && !STATE_NAMES.has(key)) continue;
+      const coords = AU_PLACE_COORDS[key];
+      if (coords) {
+        const display = named.find((p) => p.toLowerCase() === key) ?? key;
+        return { ...coords, place: display, declaredUnknown: false };
+      }
+    }
+  }
+  return { ...UNKNOWN_LOCATION_ANCHOR, place: null, declaredUnknown: true };
 }
