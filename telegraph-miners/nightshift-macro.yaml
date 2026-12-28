@@ -53,6 +53,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Country name or ISO3; overrides the question"
+          - name: "year"
+            type: "string"
+            intents: ['*']
+            description: "Year for a specific reported year; absent for the latest (canonical intent param)"
 
 input_schema:
   type: object
@@ -157,6 +161,7 @@ intent_mapping:
   MACRO_ECONOMIC_INDICATOR_GENERAL:
     endpoint: "/api/miner/macro"
     input:
+      year: { from: year }
       query: { from: query }
       indicator: { from: indicator }
       country: { from: country }

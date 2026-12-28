@@ -110,6 +110,7 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   tgn: "Telegraph network knowledge: live node catalogs + curated facts (TELEGRAPH_KNOWLEDGE_GENERAL)",
   gridpower: "wholesale electricity day-ahead prices — FI/EE/LV/LT/DE/AT (GRID_POWER_PRICE_GENERAL)",
   storm: "US severe-weather alerts (STORM_ALERT_GENERAL)",
+  "wide-pack": "wide pack dispatcher (53-intent facade over the fleet's specialists)",
 };
 
 const SPECIALIST_SLUG_LIST = Object.keys(SPECIALIST_SLUGS).join(", ");

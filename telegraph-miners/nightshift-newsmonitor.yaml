@@ -44,6 +44,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "The topic to monitor — the content words drive the feed filtering"
+          - name: "topic"
+            type: "string"
+            intents: ['*']
+            description: "Topic or region for the headlines; same as the query (canonical intent param)"
 
 input_schema:
   type: object
@@ -108,6 +112,7 @@ intent_mapping:
   NEWS_SEARCH_GENERAL:
     endpoint: "/api/miner/newsmonitor"
     input:
+      topic: { from: topic }
       query: { from: query }
     output:
       count: { path: count }
@@ -115,6 +120,7 @@ intent_mapping:
   NEWS_HEADLINES_GENERAL:
     endpoint: "/api/miner/newsmonitor"
     input:
+      topic: { from: topic }
       query: { from: query }
     output:
       count: { path: count }
