@@ -1,0 +1,176 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-wide
+protocol: "generic"
+name: Nightshift Wide Pack (multi-intent façade over live specialists)
+description: >-
+  One miner, 53 catalog intents. Dispatches each intent to the matching
+  Nightshift specialist route on the same deploy (netmonitor, ssl, dns, onchain,
+  crypto, fx, weather, threat, registry, and others). Keyless upstreams only.
+  Pass intent=<CATALOG_NAME> plus the usual query fields.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 4
+cache_ttl_sec: 60
+circuit_threshold: 8
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/pack/wide"
+    external_path: "/api/miner/pack/wide"
+    method: "GET"
+    description: "Multi-intent pack. Requires intent= catalog name plus query fields."
+    intents:
+      - "SERVER_UPTIME_MONITOR_GENERAL"
+      - "API_HEALTH_CHECK_GENERAL"
+      - "SSL_VERIFICATION_CERT"
+      - "DNS_RECORD_LOOKUP_GENERAL"
+      - "EMAIL_SECURITY_GENERAL"
+      - "URL_SAFE_GENERAL"
+      - "URL_SCAN_VERDICT"
+      - "IP_GEOLOCATION_GENERAL"
+      - "THREAT_INTELLIGENCE_INDICATOR"
+      - "THREAT_IP_REPUTATION_GENERAL"
+      - "CVE_LOOKUP_CVSS"
+      - "VULNERABILITY_TRIAGE_GENERAL"
+      - "ONCHAIN_METRIC_VERIFY_GENERAL"
+      - "ONCHAIN_TX_LOOKUP_GENERAL"
+      - "WALLET_BALANCE_CHECK_GENERAL"
+      - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
+      - "TOKEN_HOLDER_COUNT_GENERAL"
+      - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+      - "GAS_PRICE_GENERAL"
+      - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
+      - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+      - "CRYPTO_PRICE_USD"
+      - "CRYPTO_YIELD_RATE_GENERAL"
+      - "TVL_LOOKUP_GENERAL"
+      - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
+      - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
+      - "STOCK_PRICE_US_EQUITY"
+      - "STOCK_PRICE_ASX_EQUITY"
+      - "FX_NOW_EUR"
+      - "FX_NOW_CAD"
+      - "FX_NOW_SEK"
+      - "CURRENCY_EXCHANGE_CONVERT"
+      - "MACRO_ECONOMIC_INDICATOR_GENERAL"
+      - "GRID_POWER_PRICE_GENERAL"
+      - "MINING_HASHPRICE_VERIFY_GENERAL"
+      - "FINANCIAL_DATA_GENERAL"
+      - "WEATHER_CHECK_TEMPERATURE"
+      - "WEATHER_FORECAST_GENERAL"
+      - "WEATHER_FORECAST_VERIFY_GENERAL"
+      - "STORM_ALERT_GENERAL"
+      - "AIR_QUALITY_INDEX_GENERAL"
+      - "NEWS_HEADLINES_GENERAL"
+      - "NEWS_SEARCH_GENERAL"
+      - "SENTIMENT_ANALYSIS_GENERAL"
+      - "GRAMMAR_SPELL_CHECK_GENERAL"
+      - "ACADEMIC_SEARCH_GENERAL"
+      - "RESEARCH_QUERY_GENERAL"
+      - "RESEARCH_SYNTHESIS_GENERAL"
+      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
+      - "REGULATORY_FILING_MONITOR_GENERAL"
+      - "SPORTS_SCORE_GENERAL"
+      - "PACKAGE_STATUS_GENERAL"
+      - "TELEGRAPH_KNOWLEDGE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "intent"
+            type: "string"
+            intents: ['*']
+            description: "Catalog intent name"
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "Plain-language question or primary subject"
+input_schema:
+  type: object
+  properties:
+    query:
+      type: string
+    intent:
+      type: string
+  additionalProperties: true
+output_schema:
+  type: object
+  required:
+    - available
+  properties:
+    available:
+      type: boolean
+    verified:
+      type: [boolean, "null"]
+    verdict:
+      type: [string, "null"]
+    answer:
+      type: [string, "null"]
+    confidence:
+      type: [number, "null"]
+    reason:
+      type: [string, "null"]
+    intent_served:
+      type: [string, "null"]
+semantics:
+  supported_intents:
+    - "SERVER_UPTIME_MONITOR_GENERAL"
+    - "API_HEALTH_CHECK_GENERAL"
+    - "SSL_VERIFICATION_CERT"
+    - "DNS_RECORD_LOOKUP_GENERAL"
+    - "EMAIL_SECURITY_GENERAL"
+    - "URL_SAFE_GENERAL"
+    - "URL_SCAN_VERDICT"
+    - "IP_GEOLOCATION_GENERAL"
+    - "THREAT_INTELLIGENCE_INDICATOR"
+    - "THREAT_IP_REPUTATION_GENERAL"
+    - "CVE_LOOKUP_CVSS"
+    - "VULNERABILITY_TRIAGE_GENERAL"
+    - "ONCHAIN_METRIC_VERIFY_GENERAL"
+    - "ONCHAIN_TX_LOOKUP_GENERAL"
+    - "WALLET_BALANCE_CHECK_GENERAL"
+    - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
+    - "TOKEN_HOLDER_COUNT_GENERAL"
+    - "CRYPTO_TRANSFER_VERIFY_GENERAL"
+    - "GAS_PRICE_GENERAL"
+    - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
+    - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+    - "CRYPTO_PRICE_USD"
+    - "CRYPTO_YIELD_RATE_GENERAL"
+    - "TVL_LOOKUP_GENERAL"
+    - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
+    - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
+    - "STOCK_PRICE_US_EQUITY"
+    - "STOCK_PRICE_ASX_EQUITY"
+    - "FX_NOW_EUR"
+    - "FX_NOW_CAD"
+    - "FX_NOW_SEK"
+    - "CURRENCY_EXCHANGE_CONVERT"
+    - "MACRO_ECONOMIC_INDICATOR_GENERAL"
+    - "GRID_POWER_PRICE_GENERAL"
+    - "MINING_HASHPRICE_VERIFY_GENERAL"
+    - "FINANCIAL_DATA_GENERAL"
+    - "WEATHER_CHECK_TEMPERATURE"
+    - "WEATHER_FORECAST_GENERAL"
+    - "WEATHER_FORECAST_VERIFY_GENERAL"
+    - "STORM_ALERT_GENERAL"
+    - "AIR_QUALITY_INDEX_GENERAL"
+    - "NEWS_HEADLINES_GENERAL"
+    - "NEWS_SEARCH_GENERAL"
+    - "SENTIMENT_ANALYSIS_GENERAL"
+    - "GRAMMAR_SPELL_CHECK_GENERAL"
+    - "ACADEMIC_SEARCH_GENERAL"
+    - "RESEARCH_QUERY_GENERAL"
+    - "RESEARCH_SYNTHESIS_GENERAL"
+    - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
+    - "REGULATORY_FILING_MONITOR_GENERAL"
+    - "SPORTS_SCORE_GENERAL"
+    - "PACKAGE_STATUS_GENERAL"
+    - "TELEGRAPH_KNOWLEDGE_GENERAL"
+  signal_mapping:
+    label_field: "verdict"
+    confidence_field: "confidence"
+    reason_field: "reason"
