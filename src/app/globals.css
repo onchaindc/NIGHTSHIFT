@@ -914,6 +914,7 @@ html.dark .cg {
 /* Incident picker */
 .cg-picker { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .cg-picker-label { flex: none; font-size: 12px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cg-ink-faint); }
+.cg-picker-select { display: none; }
 .cg-picker-scroll {
   display: flex; gap: 6px; overflow-x: auto; padding: 2px; margin: -2px;
   scrollbar-width: none; -webkit-overflow-scrolling: touch;
@@ -973,7 +974,9 @@ html.dark .cg {
 .cg-seg-sm button { min-height: 30px; padding: 4px 10px; font-size: 12.5px; border-radius: 8px; }
 .cg-seg-tabs {
   display: flex; width: 100%; padding: 0; gap: 2px; border: 0; border-radius: 0;
-  border-bottom: 1px solid var(--cg-edge); background: transparent;
+  border-bottom: 1px solid var(--cg-edge); background: var(--cg-panel);
+  /* stays put while the panel scrolls, so switching tabs is always one tap */
+  position: sticky; top: 0; z-index: 6;
 }
 .cg-seg-tabs button {
   flex: 1 1 0; min-height: 36px; padding: 6px 4px 10px; font-size: 12.5px; border-radius: 0;
@@ -1005,6 +1008,7 @@ html.dark .cg {
 }
 .cg-textbtn:hover { color: var(--cg-ink); }
 .cg-focus { border-radius: 11px; }
+.cg-play { min-height: 36px; padding: 6px 12px; border-radius: 11px; }
 .cg-back { align-self: flex-start; }
 .cg-btn:focus-visible, .cg-seg button:focus-visible, .cg-iconbtn:focus-visible, .cg-select:focus-visible, .cg-pill:focus-visible, .cg-ex:focus-visible, .cg-choice:focus-visible, .cg-row:focus-visible, .cg-textbtn:focus-visible, .cg-details > summary:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--cg-teal) 70%, transparent); outline-offset: 2px;
@@ -1188,6 +1192,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 34px 60px -42px rgba(4, 8, 16, 0.65);
 }
 .cg-mapwrap svg { position: relative; z-index: 1; display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+.cg-mapwrap svg:focus-visible { outline: 2px solid color-mix(in srgb, var(--cg-teal) 70%, transparent); outline-offset: -3px; border-radius: 20px; }
 .cg-vig { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(78% 78% at 50% 46%, rgba(0, 0, 0, 0) 66%, rgba(0, 0, 0, 0.4) 100%); }
 .cg-mapwrap svg.cg-grabbing { cursor: grabbing; }
 .cg-mapcap {
@@ -1267,19 +1272,23 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 .cg-scroll::-webkit-scrollbar { width: 8px; }
 .cg-scroll::-webkit-scrollbar-thumb { background: var(--cg-edge-strong); border-radius: 8px; }
 
+/* Panel tabs ride below the sticky site header on small screens */
+@media (max-width: 1023px) {
+  .cg-dossier .cg-seg-tabs { top: 3.5rem; }
+}
+
 /* Small screens */
 @media (max-width: 640px) {
-  .cg-ask { padding: 16px; border-radius: 18px; }
-  .cg-lede { font-size: 14px; }
+  .cg-ask { padding: 12px 13px; border-radius: 18px; }
+  .cg-lede { display: none; }
   .cg-bar { padding: 12px; }
-  .cg-picker { align-items: flex-start; flex-direction: column; gap: 6px; }
-  .cg-picker-scroll { width: 100%; }
+  .cg-picker { gap: 8px; }
+  .cg-picker-select { display: block; flex: 1 1 auto; min-width: 0; min-height: 38px; padding: 7px 32px 7px 11px; font-size: 13px; }
+  .cg-picker-scroll { display: none; }
   .cg-seg-tabs button { font-size: 12px; padding: 7px 4px; }
   .cg-stat { flex: 1 1 30%; padding: 9px 11px 10px; border-left: 0; }
   .cg-legend { padding: 6px 9px; font-size: 10.5px; gap: 3px 9px; border-radius: 14px; max-width: calc(100% - 66px); }
-  .cg-ask { padding: 12px 13px; }
   .cg-title { font-size: 1.6rem; }
-  .cg-lede { font-size: 13.5px; }
   .cg-examples > div { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0 4px; margin: -2px 0 -4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .cg-examples > div::-webkit-scrollbar { display: none; }
   .cg-ex { white-space: nowrap; flex: none; }
