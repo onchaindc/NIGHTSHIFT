@@ -210,6 +210,14 @@ export function CascadeMap({
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [modalSeed, setModalSeed] = useState<PopSeed | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const hoverHideTimer = useRef<number | null>(null);
+  const cancelHideHover = useCallback(() => {
+    if (hoverHideTimer.current) { window.clearTimeout(hoverHideTimer.current); hoverHideTimer.current = null; }
+  }, []);
+  const scheduleHideHover = useCallback(() => {
+    cancelHideHover();
+    hoverHideTimer.current = window.setTimeout(() => setHoverCard(null), 200);
+  }, [cancelHideHover]);
 
   useEffect(() => {
     if (!modalSeed) return;
@@ -556,11 +564,11 @@ export function CascadeMap({
           onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); setPinnedCard({ seed, at: { x, y } }); setHoverCard(null); }}
           onPointerEnter={(e) => {
             setHoverId(n.id);
-            if (e.pointerType !== "touch") setHoverCard({ seed, at: { x, y } });
+            if (e.pointerType !== "touch") { cancelHideHover(); setHoverCard({ seed, at: { x, y } }); }
           }}
           onPointerLeave={() => {
             setHoverId((h) => (h === n.id ? null : h));
-            setHoverCard((h) => (h?.seed.key === seed.key ? null : h));
+            scheduleHideHover();
           }}
         >
           <rect
@@ -618,11 +626,11 @@ export function CascadeMap({
         }}
         onPointerEnter={(e) => {
           setHoverId(n.id);
-          if (e.pointerType !== "touch") setHoverCard({ seed, at: { x, y } });
+          if (e.pointerType !== "touch") { cancelHideHover(); setHoverCard({ seed, at: { x, y } }); }
         }}
         onPointerLeave={() => {
           setHoverId((h) => (h === n.id ? null : h));
-          setHoverCard((h) => (h?.seed.key === seed.key ? null : h));
+          scheduleHideHover();
         }}
       >
         {(isOrigin || isSim) && (
@@ -741,13 +749,13 @@ export function CascadeMap({
           style={{ cursor: "pointer" }}
           onPointerEnter={(ev) => {
             if (ev.pointerType === "touch") return;
-            setHoverCard({ seed, client: relPx(ev.clientX, ev.clientY) });
+            cancelHideHover(); setHoverCard({ seed, client: relPx(ev.clientX, ev.clientY) });
           }}
           onPointerMove={(ev) => {
             if (ev.pointerType === "touch") return;
-            setHoverCard({ seed, client: relPx(ev.clientX, ev.clientY) });
+            cancelHideHover(); setHoverCard({ seed, client: relPx(ev.clientX, ev.clientY) });
           }}
-          onPointerLeave={() => setHoverCard((h) => (h?.seed.key === seed.key ? null : h))}
+          onPointerLeave={() => scheduleHideHover()}
           onClick={(ev) => ev.stopPropagation()}
         />
         <path
@@ -961,7 +969,7 @@ export function CascadeMap({
                   onPointerEnter={(e) => {
                     if (e.pointerType !== "touch") setHoverCard({ seed, at: { x: n.x, y: n.y } });
                   }}
-                  onPointerLeave={() => setHoverCard((h) => (h?.seed.key === seed.key ? null : h))}
+                  onPointerLeave={() => scheduleHideHover()}
                 >
                   {selected && <circle cx={n.x} cy={n.y} r={r + 5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />}
                   {isSeed ? (
@@ -1059,6 +1067,8 @@ export function CascadeMap({
           style={{ left: popPos.left, top: popPos.top, width: popPos.width }}
           role={pop.pinned ? "dialog" : undefined}
           aria-label={pop.state.seed.title}
+          onPointerEnter={() => { if (!pop.pinned) cancelHideHover(); }}
+          onPointerLeave={() => { if (!pop.pinned) scheduleHideHover(); }}
         >
           <div className="cg-popcard-head">
             <span className={`cg-popcard-dot cg-tone-${pop.state.seed.tone}`} aria-hidden />
@@ -1095,7 +1105,18 @@ export function CascadeMap({
               {pop.state.seed.cta ?? "Open details"}
             </button>
           )}
-          {!pop.pinned && <div className="cg-popcard-hint">Click or tap to pin</div>}
+          {!pop.pinned && (
+            <div className="cg-popcard-hoverrow">
+              <button
+                type="button"
+                className="cg-popcard-pin"
+                onClick={(e) => { e.stopPropagation(); setPinnedCard(pop.state); setHoverCard(null); cancelHideHover(); }}
+              >
+                Pin
+              </button>
+              <span className="cg-popcard-hint">Hover to keep open</span>
+            </div>
+          )}
         </div>
       )}
 
