@@ -110,6 +110,12 @@ const ORG_STOP = new Set([
   "llc", "ltd", "plc", "pty", "holdings", "international", "global", "solutions",
   "tls", "rsa", "ecdsa", "sha", "sha256", "sha384", "root", "intermediate", "wildcard",
   "issuer", "authority", "cert", "certificate", "chain", "records", "record", "query",
+  // Australian place words: "Western Australia" was extracted as an ORG on a
+  // live run (seed note + a near-miss depth-2 branch "…about Western?"). A
+  // state/territory name is geography, never a story actor; place words die
+  // here so the meaningful-word filter erases the whole candidate.
+  "western", "eastern", "southern", "northern", "south", "north", "east", "west",
+  "new", "wales", "victoria", "queensland", "tasmania", "territory", "holland", "zealand",
 ]);
 
 /** Headline noise: words that news/rss titles carry in bulk and that must
@@ -134,6 +140,27 @@ const ORG_NOISE = new Set([
   "demand", "prices", "costs", "cost", "headlines", "headline", "outage", "outages", "disruption", "disruptions",
   "delays", "delayed", "shipping", "cargo", "freight", "logistics", "exports", "imports", "industry", "industries",
   "businesses", "business", "supermarkets", "supermarket", "workers", "services", "trading", "trade",
+  // Collective nouns a headline uses for the PUBLIC, never an actor with a
+  // name — each one became a junk depth-2 question live ("What new public
+  // reporting exists about Aussies?" came from a cricket headline).
+  "aussies", "aussie", "people", "australians", "american", "americans", "shoppers", "residents",
+  "consumers", "users", "drivers", "commuters", "buyers", "sellers", "households", "families",
+  "authorities", "officials", "experts", "analysts", "government", "public", "community",
+]);
+
+/** News outlets and publications — they PUBLISH the reports and appear in
+ *  nearly every answer. An outlet is never an actor in the story: never a
+ *  depth-2 branch, never a ripple-bridge endpoint ("Information Age" and
+ *  "Infrastructure Magazine" both became junk questions live because the
+ *  outlet printed the article). Matched per word, like the bridge filter. */
+export const ORG_OUTLETS = new Set([
+  "reuters", "bloomberg", "abc", "abc.net.au", "the age", "smh", "sydney morning herald", "guardian", "the guardian",
+  "tradingview", "investing.com", "yahoo", "yahoo finance", "news.com.au", "9news", "7news", "nine news",
+  "afr", "financial review", "itnews", "cyber daily", "daily telegraph", "herald sun", "sky news", "cnbc",
+  "information age", "infrastructure magazine", "air cargo news", "ins magazine", "world bank",
+  "sbs", "sbs news", "the australian", "australian financial review", "perth now", "news hub",
+  "outlet", "press", "wire", "radio", "times", "tribune", "courier", "mail", "sun", "herald", "age", "post",
+  "telegraph", "gazette", "bulletin", "chronicle", "monitor", "observer", "independent", "express",
 ]);
 // Suffix words ("Woolworths Group", "BHP Group") are legitimate org material —
 // they stay OUT of the poisoning set (ORG_STOP only checks membership, it
@@ -141,7 +168,7 @@ const ORG_NOISE = new Set([
 
 const ORG_RE = /\b([A-Z][a-zA-Z&.'-]+(?:\s+[A-Z][a-zA-Z&.'-]+){0,2})\b/g;
 const AMOUNT_RE = /(?:A?\$\s?|US\$\s?|AUD\s)\d[\d.,]*(?:\s?(?:million|billion|m|bn))?/gi;
-const PCT_RE = /\b\d[\d.,]*\s?(?:%|per cent|percent)\b/gi;
+const PCT_RE = /\b\d[\d.,]*\s?(?:%|per cent|percent)(?![a-z])/gi;
 const MONTHS = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*";
 const DATE_RE = new RegExp(`\\b(?:\\d{1,2}\\s+)?${MONTHS}\\.?(?:\\s+\\d{1,2})?(?:,?\\s*\\d{4})?\\b`, "g");
 const CVE_RE = /\bCVE-\d{4}-\d{4,7}\b/gi;
@@ -189,13 +216,15 @@ export function extractEntities(text: string): EngineEntity[] {
     if (/['’]s$/.test(candidate)) continue;
     if (candidate.includes(".")) continue;
     const words = candidate.split(/\s+/);
-    // Any headline-noise word poisons the whole run: "Update December" and
-    // "December 2026" are fragments, not organisations. Multi-word names
-    // ENDING in "post" are the exception — Australia Post, Deutsche Post,
-    // Washington Post are real organisations the noise word "post" would
-    // otherwise erase (the founder brief's flagship dependency).
-    const endsInPost = words.length >= 2 && words[words.length - 1].toLowerCase() === "post";
-    if (words.some((w) => ORG_NOISE.has(w.toLowerCase())) && !endsInPost) continue;
+    // Any headline-noise or outlet word poisons the whole run: "Update
+    // December" and "December 2026" are fragments, "Information Age" is the
+    // publication. One exception: multi-word names ENDING in "post" —
+    // Australia Post, Deutsche Post are real organisations the noise/outlet
+    // words would otherwise erase (the founder brief's flagship dependency).
+    const lastLower = words[words.length - 1].toLowerCase();
+    const endsInNoise = words.length >= 2 && lastLower === "post";
+    if (words.some((w) => ORG_NOISE.has(w.toLowerCase())) && lastLower !== "post") continue;
+    if (words.some((w) => ORG_OUTLETS.has(w.toLowerCase())) && !endsInNoise) continue;
     const meaningful = words.filter((w) => !ORG_STOP.has(w.toLowerCase()));
     if (meaningful.length === 0) continue;
     // Single all-caps tokens are usually acronyms/noise; require either a
@@ -304,6 +333,10 @@ export interface EngineNode {
   /** Plain-language reason this question matters to the user's circumstance
    *  (circumstances mode). Absent for incident runs. */
   why?: string | null;
+  /** Figures (amounts, percentages) the receipted answer carries verbatim —
+   *  the receipted material for "quantify where evidence allows". Absent or
+   *  empty when the miner's answer carried none. */
+  figures?: EngineFigure[];
 }
 
 export interface EngineEdge {
@@ -315,6 +348,31 @@ export interface EngineEdge {
   minerId: string | null;
   rail: "free" | "paid" | "planned";
   receipt: EngineReceipt | null;
+}
+
+export interface EngineFigure {
+  kind: "amount" | "percent";
+  text: string;
+}
+
+/** Figures a receipted answer carries — the ONLY numbers Cascade ever shows
+ *  as consequence scale, because each one sits inside a dated, sourced
+ *  receipt. Amounts and percentages extracted verbatim, never summed, never
+ *  extrapolated, capped so a chatty answer cannot flood the panel. */
+export function extractFigures(text: string): EngineFigure[] {
+  const out: EngineFigure[] = [];
+  const seen = new Set<string>();
+  const push = (kind: EngineFigure["kind"], raw: string) => {
+    const t = raw.replace(/\s+/g, " ").trim();
+    if (!t) return;
+    const key = `${kind}:${t.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ kind, text: t });
+  };
+  for (const m of text.matchAll(AMOUNT_RE)) push("amount", m[0]);
+  for (const m of text.matchAll(PCT_RE)) push("percent", m[0]);
+  return out.slice(0, 6);
 }
 
 export interface EngineNote {
@@ -597,6 +655,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
     let status: FindingStatus;
     let answerEntities: EngineEntity[] = [];
     let answerExcerpt: string | null = null;
+    let answerFigures: EngineFigure[] = [];
     if (run.dryRun) {
       receipt = { httpStatus: null, verdict: null, confidence: null, source: null, retrievedAt: null, costUsd: null, rail: "planned" };
       status = "unknown";
@@ -617,6 +676,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         };
         const answerText = envelope && typeof envelope.answer === "string" ? sanitizeAnswerText(envelope.answer) : "";
         answerEntities = extractEntities(answerText);
+        answerFigures = extractFigures(answerText);
         answerExcerpt = answerText.slice(0, 280) || null;
       }
       status = statusFromEnvelope(envelope);
@@ -655,6 +715,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
           };
           const answerText = typeof env.answer === "string" ? sanitizeAnswerText(env.answer) : "";
           answerEntities = extractEntities(answerText);
+          answerFigures = extractFigures(answerText);
           answerExcerpt = answerText.slice(0, 280) || null;
           status = statusFromEnvelope(env);
         }
@@ -681,6 +742,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
       receipt,
       answerExcerpt,
       why: ask.why ?? null,
+      figures: answerFigures.length > 0 ? answerFigures : undefined,
     };
     run.nodes.push(node);
     run.edges.push({ from: fromId, to: id, relation: "asks", question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, rail: receipt.rail === "planned" ? "planned" : ask.rail, receipt });
@@ -691,8 +753,13 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
     // the headline-noise filter — junk fragments never become questions.
     if (ask.depth === 1 && (status === "confirmed" || status === "estimate") && depth2Branches < MAX_DEPTH2_BRANCHES) {
       let perAnswerBranches = 0;
+      // The receipt's own source line names the PUBLICATION ("Information
+      // Age", "World Bank API…") — an org candidate that appears inside the
+      // source string is the reporter, not a story actor, and never branches.
+      const sourceLower = (receipt.source ?? "").toLowerCase();
       for (const ent of answerEntities.filter((e) => e.kind === "org")) {
         if (depth2Branches >= MAX_DEPTH2_BRANCHES || perAnswerBranches >= MAX_DEPTH2_PER_ANSWER) break;
+        if (sourceLower && ent.value.length > 2 && sourceLower.includes(ent.value.toLowerCase())) continue;
         // An answer's org run may carry stop-words, headline noise or TLS/DNS
         // jargon — clean the candidate before it can become a question (answers
         // are data, and data can be fragmentary).
@@ -739,7 +806,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   if (mode === "circumstances") {
     const profile = parseCircumstances(seedText);
     run.circumstances = profile;
-    run.bridges = computeBridges(run.nodes, profile.services);
+    run.bridges = computeBridges(run.nodes, profile);
     run.followUps = generateFollowUps(profile, seedText);
     if (run.bridges.length > 0) {
       note(`${run.bridges.length} candidate ripple bridge(s) found in receipted answers — labelled possible, never causal`);
