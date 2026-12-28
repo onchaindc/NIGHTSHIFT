@@ -249,15 +249,28 @@ interface ModelOutcome {
  * limit, 5xx, unparseable/invalid JSON) hands off to the next. Every
  * failure is recorded so the honest-unavailable verdict, if all three fail,
  * names exactly what happened to each provider.
+ *
+ * Latency contract (2026-12-29): this route serves RESEARCH_QUERY_GENERAL,
+ * the third-largest intent on the network — a validator probe that waits
+ * half a minute is a failed probe. Each hop now runs under its own budget
+ * (12 s) and the whole chain under one total budget (22 s), so a slow
+ * Hunyuan generation hands off to Seed instead of eating the ask. The
+ * handler additionally serves repeat questions from an in-process cache.
  */
+const CHAIN_TOTAL_MS = 22_000;
+const HOP_BUDGET_MS = 12_000;
+
 async function callReplyModel(grounding: string | null, query: string, systemOverride?: string): Promise<ModelOutcome> {
+  const chainStart = Date.now();
+  const hopBudget = (): number =>
+    Math.max(2_500, Math.min(HOP_BUDGET_MS, CHAIN_TOTAL_MS - (Date.now() - chainStart)));
   const input = grounding
     ? { system: systemOverride ?? DATA_SYSTEM, user: grounding, temperature: 0.15, maxTokens: 1_100 }
     : { system: GENERIC_SYSTEM, user: query, temperature: 0.2, maxTokens: 2_000 };
   const failures: string[] = [];
 
   try {
-    const out = await hunyuanStructured(input, ReplySchema);
+    const out = await withDeadline(hunyuanStructured(input, ReplySchema), hopBudget(), "reply model (Hunyuan)");
     return {
       data: out.data,
       model: out.chat.model,
@@ -269,7 +282,7 @@ async function callReplyModel(grounding: string | null, query: string, systemOve
   }
 
   try {
-    const out = await bytedanceStructured(input, ReplySchema);
+    const out = await withDeadline(bytedanceStructured(input, ReplySchema), hopBudget(), "reply model (Seed)");
     return {
       data: out.data,
       model: out.chat.model,
@@ -281,7 +294,7 @@ async function callReplyModel(grounding: string | null, query: string, systemOve
   }
 
   try {
-    const chat = await nvidiaChat({ ...input, jsonMode: true });
+    const chat = await withDeadline(nvidiaChat({ ...input, jsonMode: true }), hopBudget(), "reply model (NVIDIA)");
     const parsed = extractJsonObject(chat.content);
     const checked = ReplySchema.safeParse(parsed);
     if (!checked.success) {
@@ -333,6 +346,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       answer({ verdict: "query_not_identified", confidence: 0.01, reason: "No research question supplied — nothing to investigate." }),
       { headers: jsonHeaders(60, 600) },
+    );
+  }
+
+  // Repeat questions answer from the in-process cache (10 min TTL): the
+  // deployed jsonHeaders already advertise s-maxage, but Vercel does not
+  // cache dynamic serverless responses by that header alone, and the
+  // measured repeat call still cost a full model round (28 s). Validator
+  // retries and duplicate asks must be near-instant (2026-12-29).
+  const cacheKey = query.toLowerCase().replace(/\s+/g, " ").trim();
+  const cached = RESEARCH_ANSWER_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < RESEARCH_CACHE_TTL_MS) {
+    return NextResponse.json(
+      { ...(cached.body as Record<string, unknown>), served_from_cache: true },
+      { headers: jsonHeaders(120, 1_800) },
     );
   }
 
@@ -467,30 +494,44 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         ? `Answer produced but ALL ${citations.length} supplied citations failed to resolve when fetched live${correctiveRetry ? " even after a corrective retry" : ""} — the narrative is unconfirmed; treat it as unsupported, not as sourced.`
         : `Answer produced with ${verifiedCount}/${citations.length} citations verified live (HTTP-reachable at answer time).`;
 
-  return NextResponse.json(
-    answer({
-      available: true,
-      verdict: "ok",
-      source: providerLabel,
-      question: query,
-      answer: data.answer,
-      citations,
-      citation_count: citations.length,
-      verified_citation_count: verifiedCount,
-      // The intents' published field list, from the same citation ledger.
-      source_count: citations.length,
-      sources: citations.map((c) => c.url),
-      brief: data.answer ? data.answer.replace(/\s+/g, " ").trim().slice(0, 160) : null,
-      verification,
-      coverage_ratio: citations.length ? Math.round(coverage * 100) / 100 : null,
-      model: outcome.model,
-      corrective_retry: correctiveRetry,
-      intent_hint: intentHint,
-      confidence,
-      reason,
-    }),
-    { headers: jsonHeaders(300, 1_800) },
-  );
+  const body = answer({
+    available: true,
+    verdict: "ok",
+    source: providerLabel,
+    question: query,
+    answer: data.answer,
+    citations,
+    citation_count: citations.length,
+    verified_citation_count: verifiedCount,
+    // The intents' published field list, from the same citation ledger.
+    source_count: citations.length,
+    sources: citations.map((c) => c.url),
+    brief: data.answer ? data.answer.replace(/\s+/g, " ").trim().slice(0, 160) : null,
+    verification,
+    coverage_ratio: citations.length ? Math.round(coverage * 100) / 100 : null,
+    model: outcome.model,
+    corrective_retry: correctiveRetry,
+    intent_hint: intentHint,
+    confidence,
+    reason,
+  });
+  cacheResearchAnswer(cacheKey, body);
+  return NextResponse.json(body, { headers: jsonHeaders(300, 1_800) });
+}
+
+/** Repeat-question answer cache: keyed on the normalized question, TTL 10
+ *  min, capped at 200 entries (oldest evicted). Only successful answers are
+ *  stored — a failed read is re-attempted, never cached. */
+const RESEARCH_CACHE_TTL_MS = 10 * 60_000;
+const RESEARCH_ANSWER_CACHE = new Map<string, { body: unknown; at: number }>();
+const RESEARCH_CACHE_MAX = 200;
+
+function cacheResearchAnswer(key: string, body: unknown): void {
+  if (RESEARCH_ANSWER_CACHE.size >= RESEARCH_CACHE_MAX) {
+    const oldest = [...RESEARCH_ANSWER_CACHE.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+    if (oldest) RESEARCH_ANSWER_CACHE.delete(oldest[0]);
+  }
+  RESEARCH_ANSWER_CACHE.set(key, { body, at: Date.now() });
 }
 
 function seriesCountLabel(citations: Array<{ url: string; claim: string }>): string {

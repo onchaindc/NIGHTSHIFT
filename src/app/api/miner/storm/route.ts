@@ -37,6 +37,50 @@ const STATES: Record<string, string> = {
 const NAME_TO_CODE: Record<string, string> = Object.fromEntries(Object.entries(STATES).map(([code, name]) => [name.toLowerCase(), code]));
 const NON_US = ["australia", "sydney", "melbourne", "london", "canada", "toronto", "germany", "france", "japan", "india", "brazil", "uk", "britain", "new zealand"];
 
+/** Major US cities → state code. The intent's questions name places
+ *  ("Miami", "Miami FL", "Chicago, IL") far more often than bare state
+ *  names, and the validator's Dec-28 run failed exactly those: only full
+ *  state names resolved. Longest keys win so "new york city" lands before
+ *  "new york". */
+const CITY_TO_STATE: Record<string, string> = {
+  "new york": "NY", nyc: "NY", brooklyn: "NY", buffalo: "NY", albany: "NY", yonkers: "NY",
+  "los angeles": "CA", "san francisco": "CA", "san diego": "CA", "san jose": "CA",
+  fresno: "CA", sacramento: "CA", "long beach": "CA", oakland: "CA", anaheim: "CA",
+  chicago: "IL", aurora: "IL", naperville: "IL",
+  houston: "TX", "san antonio": "TX", dallas: "TX", austin: "TX", "el paso": "TX",
+  "fort worth": "TX", "corpus christi": "TX", galveston: "TX", lubbock: "TX", plano: "TX",
+  phoenix: "AZ", tucson: "AZ", mesa: "AZ", scottsdale: "AZ", tempe: "AZ",
+  philadelphia: "PA", pittsburgh: "PA", allentown: "PA", erie: "PA",
+  jacksonville: "FL", miami: "FL", tampa: "FL", orlando: "FL", "st petersburg": "FL",
+  "st. petersburg": "FL", "fort lauderdale": "FL", tallahassee: "FL", naples: "FL",
+  "cape coral": "FL", "palm beach": "FL", gainesville: "FL", "sarasota": "FL",
+  columbus: "OH", cleveland: "OH", cincinnati: "OH", toledo: "OH", akron: "OH", dayton: "OH",
+  "las vegas": "NV", reno: "NV", henderson: "NV",
+  "oklahoma city": "OK", tulsa: "OK",
+  nashville: "TN", memphis: "TN", knoxville: "TN", chattanooga: "TN",
+  "kansas city": "MO", "st louis": "MO", "st. louis": "MO", springfield: "MO",
+  denver: "CO", "colorado springs": "CO", "salt lake city": "UT", provo: "UT",
+  boston: "MA", worcester: "MA", cambridge: "MA",
+  detroit: "MI", "ann arbor": "MI", lansing: "MI", "grand rapids": "MI",
+  charlotte: "NC", raleigh: "NC", durham: "NC", greensboro: "NC",
+  indianapolis: "IN", "south bend": "IN",
+  seattle: "WA", spokane: "WA", tacoma: "WA",
+  portland: "OR", eugene: "OR",
+  "new orleans": "LA", "baton rouge": "LA", lafayette: "LA",
+  birmingham: "AL", montgomery: "AL", mobile: "AL", huntsville: "AL",
+  atlanta: "GA", savannah: "GA", augusta: "GA", macon: "GA",
+  louisville: "KY", lexington: "KY",
+  baltimore: "MD", "saint paul": "MN", minneapolis: "MN", "des moines": "IA",
+  milwaukee: "WI", madison: "WI", "little rock": "AR", jackson: "MS",
+  charleston: "SC", columbia: "SC", "virginia beach": "VA", richmond: "VA", arlington: "VA",
+  wilmington: "DE", newark: "NJ", "atlantic city": "NJ", honolulu: "HI", anchorage: "AK", "san juan": "PR",
+};
+
+/** Two-letter tokens that must never read as state codes at the end of a
+ *  phrase — they are common English words first ("what should we do"). Codes
+ *  that rarely end a sentence (FL, IL, TX, CA, NY …) are absent on purpose. */
+const TAIL_STOP_WORDS = new Set(["in", "on", "at", "or", "me", "ok", "hi", "be", "it", "as", "do", "up", "so", "no", "an", "am", "if", "is", "to", "by", "of", "my", "oh", "we", "he", "ah", "um", "us", "go", "ha"]);
+
 export interface StormAnswer {
   available: boolean;
   verified: boolean;
@@ -99,6 +143,16 @@ function resolveArea(areaParam: string, query: string): string | null {
   for (const [code, name] of Object.entries(STATES)) {
     if (text.includes(name.toLowerCase())) return code.toUpperCase();
   }
+  // City names — longest first so "new york city" wins over "new york".
+  const cityEntry = Object.entries(CITY_TO_STATE)
+    .sort((a, b) => b[0].length - a[0].length)
+    .find(([city]) => new RegExp(`\\b${city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
+  if (cityEntry) return cityEntry[1];
+  // Trailing two-letter state code — "Miami FL", "Chicago, IL". The match is
+  // anchored to the END of the location text so ordinary words never read as
+  // codes; common-word codes are additionally stopped (see TAIL_STOP_WORDS).
+  const tail = text.match(/(?:^|[\s,])([a-z]{2})[\s.,!?.]*$/);
+  if (tail && STATES[tail[1]] && !TAIL_STOP_WORDS.has(tail[1])) return tail[1].toUpperCase();
   const abbrev = text.match(/\b(?:state of |in |for )([a-z]{2})\b/);
   if (abbrev && STATES[abbrev[1]]) return abbrev[1].toUpperCase();
   return null;
@@ -144,7 +198,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       answer({
         verdict: "area_not_resolved",
         confidence: 0.05,
-        reason: `No US state or territory resolved from the question — served: US states + DC + PR/GU/VI/AS/MP via NWS active alerts.`,
+        reason: `No US state, territory or major US city resolved from the question — served: US states + DC + PR/GU/VI/AS/MP via NWS active alerts, with the largest US cities mapped to their state.`,
       }),
       { headers: jsonHeaders(60, 600) },
     );

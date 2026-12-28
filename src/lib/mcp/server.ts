@@ -89,6 +89,8 @@ const SPECIALIST_SLUGS: Record<string, string> = {
   recall: "product recall check (PRODUCT_RECALL_CHECK)",
   filing: "regulatory filing monitor (REGULATORY_FILING_MONITOR_GENERAL)",
   counterparty: "disclosed counterparties (B2B_IDENTITY_ENRICHMENT_GENERAL)",
+  dctel: "datacenter telemetry (DATACENTER_TELEMETRY_VERIFY_GENERAL)",
+  portaudit: "passive port audit (PORT_SCAN_AUDIT_GENERAL)",
   event: "event hazard verification (EVENT_HAZARD_VERIFY)",
   fleet: "aircraft movement check (AIRCRAFT_MOVEMENT_CHECK)",
   hashprice: "mining hashprice (MINING_HASHPRICE_VERIFY_GENERAL)",

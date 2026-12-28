@@ -261,7 +261,35 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // Qualifier must sit in all-mechanism position: start/space, then the
     // qualifier char, then "all", then whitespace/;/end. A bare \b before
     // "-"/"+" never fires (both non-word chars) — " -all" would not match.
-    const spfQualifier = spfRecord?.match(/(?:^|\s)([+~?-])all(?=[\s;]|$)/i)?.[1] ?? null;
+    const ownSpfQualifier = spfRecord?.match(/(?:^|\s)([+~?-])all(?=[\s;]|$)/i)?.[1] ?? null;
+    // RFC 7208 §6.1: a record without an all mechanism but with
+    // redirect=<host> borrows the target record's evaluation, INCLUDING its
+    // all qualifier. gmail.com publishes exactly this shape
+    // ("v=spf1 redirect=_spf.google.com"), so reading the bare apex record
+    // used to report "all-qualifier absent" and drive an honest domain
+    // (gmail.com) into the unprotected bucket. include: does NOT borrow all
+    // — its match scope ends inside the include — so only redirect is
+    // followed, bounded at 3 hops / 6 lookups. (2026-12-29)
+    let spfQualifier = ownSpfQualifier;
+    let spfRedirectChain: string[] = [];
+    if (spfRecord && !spfQualifier) {
+      let current = spfRecord;
+      for (let hop = 0, lookups = 0; hop < 3 && lookups < 6; hop += 1) {
+        const redirect = current.match(/(?:^|\s)redirect=([a-z0-9._-]+)(?=[\s;]|$)/i)?.[1];
+        if (!redirect) break;
+        const hopSettle = await settle(dnsClient.resolveTxt(redirect));
+        lookups += 1;
+        const next = hopSettle.ok ? (joinTxt(hopSettle.value ?? []) ?? []).find((t) => t.toLowerCase().startsWith("v=spf1")) ?? null : null;
+        spfRedirectChain.push(redirect);
+        if (!next) break;
+        const hopQualifier = next.match(/(?:^|\s)([+~?-])all(?=[\s;]|$)/i)?.[1] ?? null;
+        if (hopQualifier) {
+          spfQualifier = hopQualifier;
+          break;
+        }
+        current = next;
+      }
+    }
     const spfStrict = spfQualifier === "-" || spfQualifier === "~";
     const dmarcRecord = (dmarcTxt ?? []).find((t) => t.toLowerCase().startsWith("v=dmarc1")) ?? null;
     const dmarcPolicy = dmarcRecord?.match(/\bp=([a-z]+)/i)?.[1]?.toLowerCase() ?? null;
@@ -298,7 +326,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
     const facts: string[] = [];
     facts.push(mxPresent ? `MX → ${mxHosts.slice(0, 3).join(", ")}` : "no MX records");
-    facts.push(spfRecord ? `SPF present (all-qualifier ${spfQualifier ?? "absent"})` : "no SPF record");
+    facts.push(
+      spfRecord
+        ? `SPF present (all-qualifier ${spfQualifier ?? "absent"}${spfRedirectChain.length ? `, followed redirect ${spfRedirectChain.join(" → ")}` : ""})`
+        : "no SPF record",
+    );
     facts.push(dmarcRecord ? `DMARC p=${dmarcPolicy ?? "unspecified"}` : "no DMARC record");
     facts.push(dkimFound.length
       ? `DKIM selectors with published keys found: ${dkimFound.join(", ")}${dkimEmptyKey.length ? ` (plus ${dkimEmptyKey.length} selector name(s) answering with empty-key DKIM records — p= empty, no valid key)` : ""}`
