@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getJson, getText, jsonHeaders, param, roundNum } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -353,4 +354,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 }
 
 // minerId 0 = the node assigns the registration id at registration.
-export const GET = minerRoute({ slug: "nightshift-hashprice", minerId: 0, intents: ["MINING_HASHPRICE_VERIFY_GENERAL"] }, handle);
+const route = minerRoute({ slug: "nightshift-hashprice", minerId: 0, intents: ["MINING_HASHPRICE_VERIFY_GENERAL"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);
