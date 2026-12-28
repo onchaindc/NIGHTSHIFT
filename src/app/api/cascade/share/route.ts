@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { persistence } from "@/lib/storage";
-import type { EngineRun } from "@/lib/cascade/engine";
 
 export const runtime = "nodejs";
 
@@ -18,14 +17,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch {
     return NextResponse.json({ error: "body must be JSON: { snapshot }" }, { status: 400 });
   }
-  const snapshot = body?.snapshot ?? body;
+  const snapshot = body?.snapshot;
+  if (snapshot === undefined) {
+    return NextResponse.json({ error: "snapshot is required" }, { status: 400 });
+  }
   let json = "";
   try {
     json = JSON.stringify(snapshot);
   } catch {
     return NextResponse.json({ error: "snapshot must be JSON-serialisable" }, { status: 400 });
   }
-  if (json.length === 0 || json === "undefined") {
+  if (!json || json === "undefined") {
     return NextResponse.json({ error: "snapshot is required" }, { status: 400 });
   }
   if (json.length > MAX_SNAPSHOT_BYTES) {
@@ -56,9 +58,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!id || !/^[a-zA-Z0-9-]{8,64}$/.test(id)) {
     return NextResponse.json({ error: "id is required" }, { status: 400 });
   }
-  let doc: { id?: string; snapshot?: unknown } | null = null;
+  let doc: { snapshot?: unknown } | null = null;
   try {
-    doc = await persistence().readNamed<{ id?: string; snapshot?: unknown }>(shareName(id));
+    doc = await persistence().readNamed<{ snapshot?: unknown }>(shareName(id));
   } catch (err) {
     return NextResponse.json(
       { error: `could not read the share: ${err instanceof Error ? err.message : "unknown"}` },
@@ -73,6 +75,3 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     { headers: { "Cache-Control": "no-store" } },
   );
 }
-
-// Keep the type referenced so future callers can import it from here if needed.
-export type { EngineRun as CascadeEngineRun } from "@/lib/cascade/engine";

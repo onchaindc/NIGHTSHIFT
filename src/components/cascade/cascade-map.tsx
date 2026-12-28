@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Minimize2, Minus, Plus, Scan, X } from "lucide-react";
 
 import { AU_STATES, OCEAN_VIEWBOX } from "@/lib/cascade/australia-geo";
-import { project } from "@/lib/cascade/cascade-ui";
+import { orderLabel, project } from "@/lib/cascade/cascade-ui";
 import type { CascadeEdge, CascadeNode } from "@/lib/cascade/incidents";
 import type { Detonation } from "@/lib/cascade/cascade-ui";
 import type { DiscoveryMapEdge, DiscoveryMapNode } from "@/lib/cascade/discovery-view";
@@ -117,13 +117,6 @@ const KIND_PLAIN: Record<string, string> = {
   region: "Region or public",
   industry: "Industry",
 };
-
-function orderPlain(order: number): string {
-  if (order <= 0) return "Starting point";
-  if (order === 1) return "One step away";
-  if (order === 2) return "Two steps away";
-  return "Three steps away";
-}
 
 /** Thin graticule every 10 degrees, drawn in the map's own projection. */
 const GRATICULE: string[] = (() => {
@@ -609,7 +602,7 @@ export function CascadeMap({
       tone,
       meta: [
         { label: "Type", value: KIND_PLAIN[n.kind] ?? n.kind },
-        { label: "Distance", value: orderPlain(n.order) },
+        { label: "Distance", value: orderLabel(n.order) },
         ...(n.approx ? [{ label: "Location", value: "Approximate anchor" }] : []),
       ],
       body: isSim
