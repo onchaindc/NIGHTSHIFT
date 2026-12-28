@@ -146,6 +146,23 @@ describe("answerPortAudit — passive audit with honest scan-mode statement", ()
     expect(a.confidence).toBe(0.6);
   });
 
+  it("a null MX (RFC 7505) is a finding, not a mail exchanger with an empty name", async () => {
+    __setPortAuditProbesForTests({
+      https: async () => OPEN_443,
+      http: async () => REDIRECT_80,
+      doh: async (_host: string, type: string) =>
+        type === "MX"
+          ? { status: 0, data: { Answer: [{ name: "example.com", type: 15, data: "0 ." }] } }
+          : null,
+      crtsh: async () => null,
+    });
+    const a = await answerPortAudit({ host: "example.com" });
+    expect(a.verdict).toBe("audit_complete");
+    expect(a.mail_exchangers).toBeNull();
+    expect(a.summary).toContain("null MX (RFC 7505)");
+    expect(a.summary).not.toContain("1 mail exchanger");
+  });
+
   it("an empty host is refused with instructions", async () => {
     const a = await answerPortAudit({});
     expect(a.verdict).toBe("host_unresolvable");
