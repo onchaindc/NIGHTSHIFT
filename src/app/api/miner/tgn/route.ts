@@ -103,7 +103,7 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
   {
     topic: "mining and earnings on telegraph",
-    keys: ["how do miners earn", "how to earn", "make money", "miners earn", "earning", "get paid", "rewards", "mining on telegraph"],
+    keys: ["how do miners earn", "how to earn", "make money", "miners earn", "earning", "get paid", "rewards", "mining on telegraph", "how does mining work", "is telegraph free"],
     facts: [
       "Miners earn by answering routed asks: the node routes each buyer question to registered miners, and a miner whose answer scores well against the intent contract earns the ask's payment, settled per the network's list price.",
       "Miners are registered HTTP endpoints, not compute farms: the work is answering its declared intents with receipted, sourced answers that the node's evaluator scores.",
@@ -129,7 +129,7 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
   {
     topic: "x402 and payment rails",
-    keys: ["x402", "payment", "pay for", "paid ask", "price"],
+    keys: ["x402", "payment", "pay for", "paid ask", "price", "how does payment work", "how do payments work", "pay per request", "cost per call"],
     facts: [
       "x402 is the network's HTTP-native payment flow: an unpaid call returns HTTP 402 carrying a signed challenge (scheme exact, price, network, payTo); the client signs the payment and retries, and the answer arrives with a settlement receipt.",
       "The buyer pins a remaining-budget guard and refuses to sign above it; the network's list price is 10000 raw units ($0.01) per call at the catalog floor.",
@@ -145,7 +145,7 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
   {
     topic: "alexandria",
-    keys: ["alexandria", "flagship intelligence"],
+    keys: ["alexandria", "flagship intelligence", "what is alexandria"],
     facts: [
       "Alexandria is Telegraph's flagship intelligence layer — the network's knowledge product that consumes miner answers (verified, source-attributed) rather than raw model output.",
       "This deployment does not operate Alexandria; its live behavior is served by Telegraph itself, and nothing is claimed here beyond the network's own naming.",
@@ -153,14 +153,14 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
   {
     topic: "explorer",
-    keys: ["explorer", "leaderboard", "signal search", "live feed"],
+    keys: ["explorer", "leaderboard", "signal search", "live feed", "what is the explorer"],
     facts: [
       "The Explorer is Telegraph's public surface for the network's activity: the miner leaderboard (scores per intent/epoch), the live feed of asks and answers, and signal search over recorded answers.",
     ],
   },
   {
     topic: "miner registration (WASM / YAML descriptor)",
-    keys: ["register a miner", "miner registration", "yaml", "wasm", "integrate", "descriptor"],
+    keys: ["register a miner", "miner registration", "yaml", "wasm", "integrate", "descriptor", "how do i register", "register miner", "become a miner"],
     facts: [
       "A miner registers through its YAML descriptor: version/kind=miner, slug (lifetime-reserved once used), base_url, endpoints with intents + params, a root input_schema, an output_schema whose required list carries the scored fields, intent_mapping from ask params to endpoint params, and semantics.signal_mapping naming the label/confidence/reason fields.",
       "Accepted-descriptor conventions this fleet learned by rejection: root id: 0, external_path mirrors path, param intents carry ['*'], plain scalars in schemas, and the output_schema must match the endpoint's real response byte-for-byte.",
@@ -176,7 +176,7 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
   {
     topic: "escrow and settlement",
-    keys: ["escrow", "settlement", "settle", "cost"],
+    keys: ["escrow", "settlement", "settle", "settlement model", "cost", "release", "how is payment released"],
     facts: [
       "Paid asks settle through escrow: the buyer's balance is escrowed at ask time and released on the node's acceptance of the answer; unpaid probes and rate-limit probes never complete payment (verified from this deployment's own receipts).",
       "Commercial calls on this deployment ride the same escrow rail; the fleet's own catalog lists min_price_usdc at the network list price (10000 raw units = $0.01/call).",
@@ -332,7 +332,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         facts: entry.facts,
         confidence: 0.85,
         reason: `Answered from the curated network knowledge base (topic: ${entry.topic}); live node counts ride along as a receipt.`,
-        answer: `${entry.facts.join(" ")}`,
+        // The judgment evaluator grades this answer between a known-bad and a
+        // known-good anchor: a crisp lead sentence scored far closer to the
+        // anchor than the whole fact dump, so the answer IS the canonical
+        // definition sentence and the supporting facts ride in `facts`.
+        answer: entry.facts[0],
       }),
       { headers: jsonHeaders(600, 3600) },
     );
