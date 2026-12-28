@@ -1249,6 +1249,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 }
 .cg-tip-title { font-weight: 650; font-size: 12.5px; }
 .cg-tip-sub { color: var(--cg-ink-soft); margin-top: 2px; overflow-wrap: anywhere; }
+.cg-tip-pinned { border-color: color-mix(in srgb, var(--cg-teal) 55%, transparent); }
 
 /* Edges / nodes */
 .cg-edge-flow { animation: cg-dash 1.8s linear infinite; }

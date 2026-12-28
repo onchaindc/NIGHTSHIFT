@@ -32,7 +32,16 @@ import {
 } from "@/lib/cascade/cascade-ui";
 import { project } from "@/lib/cascade/cascade-ui";
 import type { EngineRun } from "@/lib/cascade/engine";
-import { discoveryViewFromRun, engineRunJson, seedFromIncident } from "@/lib/cascade/discovery-view";
+import {
+  assumptionActive,
+  discoveryViewFromRun,
+  engineRunJson,
+  narrativeFromRun,
+  scenariosFromRun,
+  seedFromIncident,
+  type DiscoveryScenario,
+} from "@/lib/cascade/discovery-view";
+import { circumstanceAnchor } from "@/lib/cascade/circumstances";
 import type { Incident } from "@/lib/cascade/incidents";
 
 export interface CascadeSeed {
@@ -209,6 +218,14 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [engineSelected, setEngineSelected] = useState<string | null>(null);
   const [showEngineOverlay, setShowEngineOverlay] = useState(true);
   const [jsonCopied, setJsonCopied] = useState(false);
+  /* Scenario layer on dynamic runs (founder brief): best/baseline/worst as
+   * switchable assumption sets on the receipted substrate; the map redraws
+   * as they change. Named discScenario — the curated sim owns `scenario`. */
+  const [discScenario, setDiscScenario] = useState<DiscoveryScenario>("baseline");
+  const [bridgeOverrides, setBridgeOverrides] = useState<Record<string, boolean>>({});
+  /* Follow-up answers: the user types an ANSWER per question — appended to
+   * their description as a labelled line, not the question text itself. */
+  const [followUpAnswer, setFollowUpAnswer] = useState<Record<number, string>>({});
 
   const incident = useMemo(() => seed.incidents.find((i) => i.id === incidentId) ?? seed.incidents[0], [seed.incidents, incidentId]);
   const steps = useMemo(() => (incident ? replaySteps(incident) : []), [incident]);
@@ -257,6 +274,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     setEngineBusy(true);
     setEngineError(null);
     setEngineSelected(null);
+    setBridgeOverrides({});
+    setFollowUpAnswer({});
+    setDiscScenario("baseline");
     setTab("ask");
     fetch("/api/cascade/engine", {
       method: "POST",
@@ -269,13 +289,54 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       .finally(() => setEngineBusy(false));
   }, [engineBusy, seedText, incident, engineMaxQ, engineMode]);
 
-  /** The run projected onto map coordinates around the incident's origin. */
-  const discoveryView = useMemo(() => {
-    if (!engineRun || !incident) return null;
-    const origin = incident.nodes.find((n) => n.order === 0) ?? incident.nodes[0];
-    if (!origin) return null;
-    return discoveryViewFromRun(engineRun, project(origin.lng, origin.lat));
+  /** The run anchored where the user's own words put them (city before state
+   *  centroid), the incident origin otherwise — never the wrong place. */
+  const discoveryAnchor = useMemo(() => {
+    if (!engineRun) return null;
+    if (engineRun.mode === "circumstances") {
+      const a = circumstanceAnchor(engineRun.circumstances ?? null);
+      return { point: project(a.lng, a.lat), declaredUnknown: a.declaredUnknown, place: a.place };
+    }
+    const origin = incident?.nodes.find((n) => n.order === 0) ?? incident?.nodes[0];
+    return origin ? { point: project(origin.lng, origin.lat), declaredUnknown: false, place: null } : null;
   }, [engineRun, incident]);
+
+  const discoveryView = useMemo(() => {
+    if (!engineRun || !discoveryAnchor) return null;
+    return discoveryViewFromRun(engineRun, discoveryAnchor.point);
+  }, [engineRun, discoveryAnchor]);
+
+  /* The seven-step brief — the investigation told as a story, any entry point. */
+  const narrative = useMemo(
+    () => (engineRun ? narrativeFromRun(engineRun, engineRun.bridges ?? [], engineRun.mode === "circumstances" ? engineRun.circumstances ?? null : null) : null),
+    [engineRun],
+  );
+
+  const scenarioView = useMemo(() => (engineRun ? scenariosFromRun(engineRun, discScenario) : null), [engineRun, discScenario]);
+
+  /** Ripple edges for the assumptions currently ON: dashed threads from the
+   *  receipt that carries each bridge to the circumstance anchor. */
+  const rippleEdges = useMemo(() => {
+    if (!engineRun || !scenarioView || !discoveryView || !discoveryAnchor) return [];
+    const pos = new Map(discoveryView.nodes.map((n) => [n.id, { x: n.x, y: n.y }]));
+    const anchor = discoveryAnchor.point;
+    const out: Array<{ x1: number; y1: number; x2: number; y2: number; label: string }> = [];
+    for (const a of scenarioView.assumptions) {
+      if (!assumptionActive(scenarioView, a.id, bridgeOverrides)) continue;
+      const bridge = (engineRun.bridges ?? []).find((bb) => `${bb.from.toLowerCase()}→${bb.to.toLowerCase()}` === a.id);
+      if (!bridge) continue; // scenario-level assumptions carry no edge
+      const p = pos.get(bridge.viaNodeId);
+      if (!p) continue;
+      out.push({ x1: p.x, y1: p.y, x2: anchor.x, y2: anchor.y, label: `possible ripple (assumption on): ${bridge.from} → ${bridge.to}` });
+    }
+    return out;
+  }, [engineRun, scenarioView, discoveryView, discoveryAnchor, bridgeOverrides]);
+
+  const anchorNote = useMemo(() => {
+    if (!engineRun || engineRun.mode !== "circumstances" || !discoveryAnchor) return null;
+    if (discoveryAnchor.declaredUnknown) return "location not stated — pinned here, not geolocated";
+    return discoveryAnchor.place ? `anchored at ${discoveryAnchor.place} — from your words` : null;
+  }, [engineRun, discoveryAnchor]);
 
   const engineNode = engineRun && engineSelected ? engineRun.nodes.find((n) => n.id === engineSelected) : null;
 
@@ -680,6 +741,8 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               discoveryEdges={showEngineOverlay && discoveryView ? discoveryView.edges : undefined}
               selectedDiscoveryId={engineSelected}
               onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); }}
+              rippleEdges={showEngineOverlay ? rippleEdges : undefined}
+              anchorNote={showEngineOverlay ? anchorNote : null}
               wrapClassName="h-[clamp(340px,46vh,470px)] lg:h-[clamp(420px,60vh,620px)]"
             />
 
@@ -1110,6 +1173,89 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                         </p>
                       </div>
 
+                      {narrative && (
+                        <div className="cg-card">
+                          <h3 className="cg-section">The brief — seven answers to seven questions</h3>
+                          <p className="cg-meta mt-1">Every line comes from this run's own receipts or from your own words. Click a line to open its receipt.</p>
+                          {narrative.map((step) => (
+                            <div key={step.id} className="mt-3">
+                              <div className="text-[13px] font-bold" style={{ color: "var(--cg-amber)" }}>{step.title}</div>
+                              {step.lines.length === 0 && (
+                                <p className="cg-prose mt-1 cg-muted">Nothing in this run answers that yet.</p>
+                              )}
+                              {step.lines.map((line, i) => (
+                                <p
+                                  key={i}
+                                  className="cg-prose mt-1"
+                                  style={{ color: line.kind === "unknown" ? "var(--cg-ink-faint)" : line.kind === "possible" ? "var(--cg-violet)" : undefined }}
+                                >
+                                  {line.kind === "fact" && <span style={{ color: "var(--cg-amber)" }}>▪ </span>}
+                                  {line.kind === "possible" && <span>◇ possible — </span>}
+                                  {line.kind === "unknown" && <span>◻ unknown — </span>}
+                                  {line.nodeId ? (
+                                    <button
+                                      type="button"
+                                      className="cg-textbtn"
+                                      style={{ color: "inherit", padding: 0, textDecoration: "underline", textDecorationStyle: "dotted" }}
+                                      onClick={() => setEngineSelected(line.nodeId!)}
+                                    >
+                                      {line.text}
+                                    </button>
+                                  ) : (
+                                    line.text
+                                  )}
+                                </p>
+                              ))}
+                              {step.id === "next" && scenarioView && (
+                                <div className="mt-2.5">
+                                  <div className="cg-seg cg-seg-sm" role="group" aria-label="Scenario">
+                                    {(["best", "baseline", "worst"] as DiscoveryScenario[]).map((s) => (
+                                      <button key={s} type="button" aria-pressed={discScenario === s} onClick={() => setDiscScenario(s)}>
+                                        {s === "best" ? "Best case" : s === "baseline" ? "Most likely" : "Worst case"}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <p className="cg-prose mt-2 text-ink">{scenarioView.label}</p>
+                                  <p className="cg-meta mt-1">{scenarioView.note}</p>
+                                  <div className="mt-2 flex flex-col gap-1.5">
+                                    {scenarioView.assumptions.map((a) => {
+                                      const on = assumptionActive(scenarioView, a.id, bridgeOverrides);
+                                      return (
+                                        <label
+                                          key={a.id}
+                                          className={`cg-card flex items-start gap-2.5${on ? "" : " opacity-60"}`}
+                                          style={{ cursor: "pointer", borderColor: on ? "var(--cg-violet)" : undefined }}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={on}
+                                            onChange={(e) => setBridgeOverrides((prev) => ({ ...prev, [a.id]: e.target.checked }))}
+                                            style={{ marginTop: 4, accentColor: "var(--cg-violet)" }}
+                                          />
+                                          <span>
+                                            <span className="cg-meta" style={{ color: on ? "var(--cg-violet)" : undefined }}>
+                                              assumption {on ? "on" : "off"} — switch it, the map redraws
+                                            </span>
+                                            <span className="mt-1 block cg-prose">{a.text}</span>
+                                            {on && discScenario === "worst" && a.continuation && (
+                                              <span className="mt-1 block cg-prose" style={{ color: "var(--cg-violet)" }}>{a.continuation}</span>
+                                            )}
+                                          </span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                  <p className="cg-meta mt-1.5">
+                                    Receipted facts never change with scenarios. Violet dashed threads on the map are the ripples your switched-on
+                                    assumptions carry — a scenario is an assumption set, not a forecast; no probabilities are attached.
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {engineRun.mode === "circumstances" && engineRun.circumstances && (() => {
                         const cp = engineRun.circumstances;
                         const understood = [
@@ -1121,56 +1267,55 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                           ...cp.hosts.map((h) => `web: ${h}`),
                         ];
                         return (
-                          <>
-                            <div>
-                              <h3 className="cg-section">What Cascade understood about you</h3>
-                              {understood.length > 0 ? (
-                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                  {understood.map((u) => <Chip key={u} tone="teal">{u}</Chip>)}
-                                </div>
-                              ) : (
-                                <p className="cg-prose mt-2">Not enough to go on yet. The questions below help sharpen the next run.</p>
-                              )}
-                            </div>
-
-                            {(engineRun.followUps?.length ?? 0) > 0 && (
-                              <div>
-                                <h3 className="cg-section">Answer any of these to sharpen the picture</h3>
-                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                  {engineRun.followUps!.map((fq) => (
-                                    <button
-                                      key={fq}
-                                      type="button"
-                                      className="cg-ex"
-                                      onClick={() => setSeedText((prev) => (prev.includes(fq) ? prev : `${prev.replace(/\s*$/, "")} ${fq}`.trim()))}
-                                    >
-                                      {fq}
-                                    </button>
-                                  ))}
-                                </div>
+                          <div>
+                            <h3 className="cg-section">What Cascade understood about you</h3>
+                            {understood.length > 0 ? (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {understood.map((u) => <Chip key={u} tone="teal">{u}</Chip>)}
                               </div>
+                            ) : (
+                              <p className="cg-prose mt-2">Not enough to go on yet. The questions below help sharpen the next run.</p>
                             )}
-
-                            {(engineRun.bridges?.length ?? 0) > 0 && (
-                              <div>
-                                <h3 className="cg-section">Possible ripples — a butterfly effect</h3>
-                                <div className="mt-2 flex flex-col gap-2">
-                                  {engineRun.bridges!.map((b) => (
-                                    <div key={`${b.from}-${b.to}`} className="cg-card cg-card-violet">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <Chip tone="violet">Possible ripple</Chip>
-                                        <span className="cg-link-title"><span>{b.from}</span><ArrowRight size={13} aria-hidden className="shrink-0 text-ink-faint" /><span>{b.to}</span></span>
-                                      </div>
-                                      <p className="cg-prose mt-1.5">{b.note}</p>
-                                    </div>
-                                  ))}
-                                </div>
-                                <p className="cg-meta mt-1.5">These are candidates to check, not facts.</p>
-                              </div>
-                            )}
-                          </>
+                          </div>
                         );
                       })()}
+
+                      {(engineRun.followUps?.length ?? 0) > 0 && (
+                        <div>
+                          <h3 className="cg-section">Cascade asks you back — answer any of these, then run again</h3>
+                          <div className="mt-2 flex flex-col gap-2">
+                            {engineRun.followUps!.map((fq, i) => {
+                              const val = followUpAnswer[i] ?? "";
+                              const added = seedText.includes(`${fq} Answer:`);
+                              return (
+                                <div key={fq} className="cg-card">
+                                  <p className="cg-prose text-ink">{fq}</p>
+                                  <div className="mt-1.5 flex gap-1.5">
+                                    <input
+                                      type="text"
+                                      className="cg-input flex-1"
+                                      value={val}
+                                      disabled={added}
+                                      placeholder="your answer…"
+                                      aria-label={`answer to: ${fq}`}
+                                      onChange={(e) => setFollowUpAnswer((prev) => ({ ...prev, [i]: e.target.value }))}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="cg-btn"
+                                      disabled={!val.trim() || added}
+                                      onClick={() => setSeedText((prev) => `${prev.replace(/\s*$/, "")} ${fq} Answer: ${val.trim()}`.trim())}
+                                    >
+                                      {added ? "Added" : "Add"}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <p className="cg-meta mt-1.5">Your answers become part of your description — the next run plans different questions from them.</p>
+                        </div>
+                      )}
 
                       {engineRun.nodes.length > 1 && (
                         <div>
@@ -1195,6 +1340,11 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                                 )}
                                 {n.answerExcerpt && (
                                   <span className="cg-prose mt-1.5 block">“{n.answerExcerpt}”</span>
+                                )}
+                                {(n.figures?.length ?? 0) > 0 && (
+                                  <span className="mt-1.5 flex flex-wrap gap-1.5">
+                                    {n.figures!.map((f) => <Chip key={f.text} tone="amber">figure in receipt: {f.text}</Chip>)}
+                                  </span>
                                 )}
                                 {n.source && <span className="cg-source mt-1 block">Source: {n.source}</span>}
                               </button>
