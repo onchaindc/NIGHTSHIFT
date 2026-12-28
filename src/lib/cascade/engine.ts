@@ -125,6 +125,15 @@ const ORG_NOISE = new Set([
   "data", "leak", "leaked", "dump", "forum", "post", "claims", "claim", "sale", "sales", "customer", "customers",
   "loyalty", "program", "records", "million", "billion", "market", "media", "statement", "confirmed", "denies",
   "quarter", "annual", "results", "profit", "revenue", "shares", "stock", "price",
+  // Headline verbs and commodity/sector nouns that answers quote in bulk —
+  // each one erased a real run with junk branches like "What new public
+  // reporting exists about Supply?" or "FedEx Enhances?".
+  "enhances", "launches", "expands", "announces", "gains", "jumps", "rises", "falls", "slides", "surges",
+  "plans", "wins", "faces", "sues", "hits", "cuts", "raises", "opens", "closes", "buys", "acquires", "bites",
+  "fruit", "fruits", "produce", "vegetables", "farmers", "farmer", "growers", "grower", "supply", "supplies",
+  "demand", "prices", "costs", "cost", "headlines", "headline", "outage", "outages", "disruption", "disruptions",
+  "delays", "delayed", "shipping", "cargo", "freight", "logistics", "exports", "imports", "industry", "industries",
+  "businesses", "business", "supermarkets", "supermarket", "workers", "services", "trading", "trade",
 ]);
 // Suffix words ("Woolworths Group", "BHP Group") are legitimate org material —
 // they stay OUT of the poisoning set (ORG_STOP only checks membership, it
@@ -175,6 +184,10 @@ export function extractEntities(text: string): EngineEntity[] {
   }
   for (const m of text.matchAll(ORG_RE)) {
     const candidate = m[1].trim();
+    // Possessives ("Perth's") and host-shaped tokens ("SMH.com.au") are
+    // fragments, never organisations.
+    if (/['’]s$/.test(candidate)) continue;
+    if (candidate.includes(".")) continue;
     const words = candidate.split(/\s+/);
     // Any headline-noise word poisons the whole run: "Update December" and
     // "December 2026" are fragments, not organisations. Multi-word names
