@@ -112,6 +112,22 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
         </div>
       </header>
 
+      <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        {[
+          { n: "1", t: "Pick a workflow", d: "Choose the investigation that fits your deal." },
+          { n: "2", t: "Run the pre-flight", d: "Free probes of every route, no spend." },
+          { n: "3", t: "Read the dossier", d: "Verified facts, named gaps, cited sources." },
+        ].map((s) => (
+          <div key={s.n} className="flex items-start gap-3 rounded-2xl border border-edge bg-panel px-4 py-3">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-teal/10 text-[12px] font-semibold text-teal">{s.n}</span>
+            <span className="min-w-0">
+              <span className="block text-[12.5px] font-medium text-ink">{s.t}</span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-ink-faint">{s.d}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+
       <section aria-label="Investigation types" className="mt-8">
         <h2 className="x-label">Start a specialised investigation</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-2">
