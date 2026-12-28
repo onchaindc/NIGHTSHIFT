@@ -708,12 +708,12 @@ export default async function OverviewPage() {
           money, the live watch, the deployment rails. Full-width sections (the
           workspace directory and the network band below) sit outside the split;
           40px separates zones, 24px separates blocks inside a column. */}
-      <div className="mt-10 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_312px] lg:gap-10">
-        <div className="flex min-w-0 flex-col gap-6">
+      <div className="mt-8 grid items-start gap-4 sm:gap-5 lg:grid-cols-12 lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-4 sm:gap-5 lg:col-span-8">
           {/* Records are personal: signed out, the column carries the sign-in
               card instead of a peek at someone else's (or fixture) data. */}
           {!signedIn && (
-            <div className="rounded-xl border border-edge bg-panel px-5 py-5 sm:px-6">
+            <div className="rounded-2xl border border-edge bg-panel px-5 py-5 sm:px-6">
               <p className="text-[13.5px] font-semibold text-ink">Your files live behind your wallet.</p>
               <p className="mt-1.5 max-w-[54ch] text-[12.5px] leading-relaxed text-ink-soft">
                 Sign in once and this page fills with the investigations you opened, the answers that came back, and
@@ -725,17 +725,21 @@ export default async function OverviewPage() {
             </div>
           )}
 
-          {signedIn &&
-            (work.ok && !workSourcesFailed ? (
-              <WorkSection rows={work.value} failed={false} breakdown={breakdown && breakdown.ok ? breakdown.value : null} />
-            ) : (
-              <WorkSection rows={[]} failed breakdown={null} />
-            ))}
-
-          {/* Actions before outcomes: the quick rows sit between the work list
-              and the outcomes list, so on every screen size the page reads
-              work → act → what came back. */}
-          {quickAccess.ok ? <QuickAccessSection actions={quickAccess.value} /> : <FailureNote what="quick access" />}
+          {/* Bento row: work list (wide) + quick access (narrow) side by side
+              on desktop, stacked on mobile. */}
+          <div className="grid gap-4 sm:gap-5 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              {signedIn &&
+                (work.ok && !workSourcesFailed ? (
+                  <WorkSection rows={work.value} failed={false} breakdown={breakdown && breakdown.ok ? breakdown.value : null} />
+                ) : (
+                  <WorkSection rows={[]} failed breakdown={null} />
+                ))}
+            </div>
+            <div className="lg:col-span-1">
+              {quickAccess.ok ? <QuickAccessSection actions={quickAccess.value} /> : <FailureNote what="quick access" />}
+            </div>
+          </div>
 
           {signedIn &&
             (recent.ok && !recentSourcesFailed ? (
@@ -752,7 +756,7 @@ export default async function OverviewPage() {
           )}
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-20 lg:self-start">
+        <aside className="flex min-w-0 flex-col gap-4 sm:gap-5 lg:col-span-4 lg:sticky lg:top-20 lg:self-start">
           {/* The context rail, grouped money → live watch → config: spend, the
               providers under watch, and the deployment rails — infrastructure
               belongs at the end. */}
