@@ -23,6 +23,15 @@
  *     organisation, capped at three depth-2 branches per run.
  */
 
+import {
+  computeBridges,
+  generateFollowUps,
+  parseCircumstances,
+  planCircumstanceAsks,
+  type CircumstanceBridge,
+  type CircumstanceProfile,
+} from "@/lib/cascade/circumstances";
+
 const MAX_QUESTIONS = 6;
 const MIN_QUESTIONS = 4;
 const MAX_DEPTH = 2;
@@ -168,8 +177,12 @@ export function extractEntities(text: string): EngineEntity[] {
     const candidate = m[1].trim();
     const words = candidate.split(/\s+/);
     // Any headline-noise word poisons the whole run: "Update December" and
-    // "December 2026" are fragments, not organisations.
-    if (words.some((w) => ORG_NOISE.has(w.toLowerCase()))) continue;
+    // "December 2026" are fragments, not organisations. Multi-word names
+    // ENDING in "post" are the exception — Australia Post, Deutsche Post,
+    // Washington Post are real organisations the noise word "post" would
+    // otherwise erase (the founder brief's flagship dependency).
+    const endsInPost = words.length >= 2 && words[words.length - 1].toLowerCase() === "post";
+    if (words.some((w) => ORG_NOISE.has(w.toLowerCase())) && !endsInPost) continue;
     const meaningful = words.filter((w) => !ORG_STOP.has(w.toLowerCase()));
     if (meaningful.length === 0) continue;
     // Single all-caps tokens are usually acronyms/noise; require either a
@@ -272,6 +285,12 @@ export interface EngineNode {
   source: string | null;
   date: string | null;
   receipt: EngineReceipt | null;
+  /** Sanitized excerpt of what the miner actually said — the raw material
+   *  for the plain-language briefing and the ripple-bridge analysis. */
+  answerExcerpt?: string | null;
+  /** Plain-language reason this question matters to the user's circumstance
+   *  (circumstances mode). Absent for incident runs. */
+  why?: string | null;
 }
 
 export interface EngineEdge {
@@ -293,6 +312,15 @@ export interface EngineNote {
 export interface EngineRun {
   seedFinding: string;
   incidentId: string | null;
+  /** Which direction of investigation produced this run. */
+  mode?: "incident" | "circumstances";
+  /** Circumstances mode only: what the engine understood about the user. */
+  circumstances?: CircumstanceProfile;
+  /** Circumstances mode only: candidate ripples found in receipted answers
+   *  (a disruption org and a user dependency named in the same report). */
+  bridges?: CircumstanceBridge[];
+  /** Circumstances mode only: plain-language questions to refine the next run. */
+  followUps?: string[];
   startedAt: string;
   finishedAt: string;
   killSwitch: boolean;
@@ -312,7 +340,8 @@ export interface EngineRun {
   notes: EngineNote[];
 }
 
-interface PlannedAsk {
+/** One planned ask: a question, its miner lane, and how deep it sits. */
+export interface PlannedAsk {
   text: string;
   intent: string;
   rail: "free" | "paid";
@@ -323,8 +352,11 @@ interface PlannedAsk {
   minerSlug?: string | null;
   depth: 1 | 2;
   deriveFrom?: string;
+  /** Plain-language relevance note (circumstances planner). */
+  why?: string;
 }
 
+/** A peer miner that can serve paid asks, resolved from the live registry. */
 interface PeerCandidate {
   id: string;
   name: string;
@@ -466,6 +498,11 @@ export interface RunOptions {
    *  every peer ask is receipted as unavailable, never faked. Surfaces that
    *  must guarantee $0.00 spend (anonymous MCP callers) set this. */
   allowPaidRail?: boolean;
+  /** "incident" (default): the seed is a finding, questions grow outward.
+   *  "circumstances": the seed is the USER'S SITUATION — the engine parses
+   *  what they depend on, probes each dependency, and reports candidate
+   *  ripples. Both directions of the founder's brief. */
+  mode?: "incident" | "circumstances";
   now?: () => Date;
 }
 
@@ -479,9 +516,11 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   const note = (n: string) => notes.push({ at: now().toISOString(), note: n });
 
   const capUsd = engineBudgetCapUsd();
+  const mode = opts.mode ?? "incident";
   const run: EngineRun = {
     seedFinding: seedFinding.slice(0, 500),
     incidentId: opts.incidentId ?? null,
+    mode,
     startedAt,
     finishedAt: startedAt,
     killSwitch: engineKillSwitch(),
@@ -504,8 +543,15 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
 
   const { peers, note: peerNote } = await resolvePaidPeers();
   if (peerNote) note(peerNote);
-  const planned = planQuestions(seedText, seedEntities, peers, opts.maxQuestions ?? MAX_QUESTIONS);
-  note(`planned ${planned.length} follow-up question(s) from the seed's own entities`);
+  const planned =
+    mode === "circumstances"
+      ? planCircumstanceAsks(parseCircumstances(seedText), opts.maxQuestions ?? MAX_QUESTIONS)
+      : planQuestions(seedText, seedEntities, peers, opts.maxQuestions ?? MAX_QUESTIONS);
+  note(
+    mode === "circumstances"
+      ? "circumstances mode: planned asks from what the user depends on (named providers, products, region, channel categories)"
+      : `planned ${planned.length} follow-up question(s) from the seed's own entities`,
+  );
 
   const seenOrgs = new Set(seedEntities.filter((e) => e.kind === "org").map((e) => e.value.toLowerCase()));
   let depth2Branches = 0;
@@ -537,6 +583,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
     let receipt: EngineReceipt;
     let status: FindingStatus;
     let answerEntities: EngineEntity[] = [];
+    let answerExcerpt: string | null = null;
     if (run.dryRun) {
       receipt = { httpStatus: null, verdict: null, confidence: null, source: null, retrievedAt: null, costUsd: null, rail: "planned" };
       status = "unknown";
@@ -557,6 +604,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         };
         const answerText = envelope && typeof envelope.answer === "string" ? sanitizeAnswerText(envelope.answer) : "";
         answerEntities = extractEntities(answerText);
+        answerExcerpt = answerText.slice(0, 280) || null;
       }
       status = statusFromEnvelope(envelope);
     } else if (ask.rail === "paid" && opts.allowPaidRail === false) {
@@ -594,6 +642,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
           };
           const answerText = typeof env.answer === "string" ? sanitizeAnswerText(env.answer) : "";
           answerEntities = extractEntities(answerText);
+          answerExcerpt = answerText.slice(0, 280) || null;
           status = statusFromEnvelope(env);
         }
       } catch (err) {
@@ -617,6 +666,8 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
       source: receipt.source,
       date: receipt.retrievedAt,
       receipt,
+      answerExcerpt,
+      why: ask.why ?? null,
     };
     run.nodes.push(node);
     run.edges.push({ from: fromId, to: id, relation: "asks", question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, rail: receipt.rail === "planned" ? "planned" : ask.rail, receipt });
@@ -666,6 +717,20 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   for (const ask of planned) {
     if (nodeSeq >= planned.length + MAX_DEPTH2_BRANCHES + 8) break; // structural hard stop
     await executeAsk(ask, "seed");
+  }
+
+  // Circumstances mode post-analysis: candidate ripples (butterfly effect)
+  // found only where a receipted answer named both a disruption and one of
+  // the user's own dependencies, plus the plain-language follow-up questions
+  // the user's text left open.
+  if (mode === "circumstances") {
+    const profile = parseCircumstances(seedText);
+    run.circumstances = profile;
+    run.bridges = computeBridges(run.nodes, profile.services);
+    run.followUps = generateFollowUps(profile, seedText);
+    if (run.bridges.length > 0) {
+      note(`${run.bridges.length} candidate ripple bridge(s) found in receipted answers — labelled possible, never causal`);
+    }
   }
 
   run.finishedAt = now().toISOString();
