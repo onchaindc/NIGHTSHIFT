@@ -215,15 +215,16 @@ async function edgarShares(ticker: string): Promise<number | null> {
     }
     const cachedShares = sharesCache.get(cik);
     if (cachedShares && now - cachedShares.at < 86_400_000) return cachedShares.shares;
-    const res = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
+    // companyconcept returns ONLY the shares-outstanding concept (a few KB)
+    // — companyfacts ships the entity's whole XBRL history (tens of MB).
+    const res = await fetch(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/dei/EntityCommonStockSharesOutstanding.json`, {
       headers: { "User-Agent": SEC_UA, Accept: "application/json" },
       signal: AbortSignal.timeout(20_000),
       cache: "no-store",
     });
     if (!res.ok) return null;
-    const facts = (await res.json()) as { facts?: { dei?: { EntityCommonStockSharesOutstanding?: { units?: Record<string, Array<{ val: number; end: string }>> } } } };
-    const units = facts.facts?.dei?.EntityCommonStockSharesOutstanding?.units ?? {};
-    const all = Object.values(units).flat();
+    const concept = (await res.json()) as { units?: Record<string, Array<{ val: number; end: string }>> };
+    const all = Object.values(concept.units ?? {}).flat();
     const latest = all.sort((a, b) => (a.end > b.end ? -1 : 1))[0];
     if (!latest || typeof latest.val !== "number" || latest.val <= 0) return null;
     sharesCache.set(cik, { shares: latest.val, at: now });
