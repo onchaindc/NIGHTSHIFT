@@ -76,10 +76,7 @@ input_schema:
 output_schema:
   type: "object"
   required:
-    - "verified"
-    - "tvl_usd"
-    - "hashprice_sats_per_ph_day"
-    - "effective_balance"
+    - "available"
   properties:
     tvl_usd:
       type:
@@ -107,6 +104,86 @@ output_schema:
       type:
         - "string"
         - "null"
+    available:
+      type:
+        - "boolean"
+    protocol:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    protocol_or_chain:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    slug:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    tvl:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    total_value_locked_usd:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    total_tvl_usd:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    category:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    chains:
+      type:
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+    as_of:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+
 intent_mapping:
   TVL_LOOKUP_GENERAL:
     endpoint: "/api/miner/tvl"
