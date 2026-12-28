@@ -151,6 +151,7 @@ interface GeoHit {
   country?: string;
   country_code?: string;
   admin1?: string;
+  feature_code?: string;
 }
 
 interface ResolvedLocation {
@@ -161,11 +162,15 @@ interface ResolvedLocation {
   stateCode: string | null;  // US state code when the location is US territory
   lat: number | null;
   lon: number | null;
+  /** "point" = a city/place (NWS point query, city-level truth);
+   *  "state" = a state-level ask (NWS area query). */
+  granularity: "point" | "state";
 }
 
 function usInstantResolve(areaParam: string, query: string): string | null {
   const stated = areaParam.trim().toLowerCase();
   if (/^[a-z]{2}$/.test(stated) && STATES[stated]) return stated.toUpperCase();
+  if (NAME_TO_CODE[stated]) return NAME_TO_CODE[stated].toUpperCase();
   const text = `${stated} ${query}`.toLowerCase();
   for (const [code, name] of Object.entries(STATES)) {
     if (text.includes(name.toLowerCase())) return code.toUpperCase();
@@ -197,36 +202,68 @@ async function geocode(place: string): Promise<GeoHit | null> {
 async function resolveLocation(areaParam: string, query: string): Promise<ResolvedLocation | null> {
   const text = `${areaParam} ${query}`.trim();
   if (!text) return null;
-  // 1) instant US state/city resolution — also strips "FL"/"Florida" tails
+
+  // 1) A bare US state ask ("Florida", "FL", "state of Texas") is resolved
+  //    at state granularity without a geocode round-trip.
+  const stated = areaParam.trim().toLowerCase();
+  const statedState =
+    (/^[a-z]{2}$/.test(stated) && STATES[stated] ? stated.toUpperCase() : null) ??
+    (NAME_TO_CODE[stated] ? NAME_TO_CODE[stated].toUpperCase() : null);
+  if (statedState) {
+    const stateName = STATES[statedState.toLowerCase()];
+    let lat: number | null = null;
+    let lon: number | null = null;
+    try {
+      const hit = await geocode(stateName);
+      if (hit) { lat = hit.latitude; lon = hit.longitude; }
+    } catch { /* forecast falls back to alert-only below */ }
+    return { label: stateName, country: "United States", countryCode: "US", admin1: stateName, stateCode: statedState, lat, lon, granularity: "state" };
+  }
+
+  // 2) Everything else geocodes globally (cached 1 h): cities, towns,
+  //    provinces and non-US places all resolve; the feature code decides
+  //    point vs area granularity. Candidates fall back from the full
+  //    phrase ("Miami, Florida") to its head ("Miami") to the query text.
+  const candidates = [areaParam.trim(), areaParam.split(",")[0].trim(), query.trim()]
+    .filter((c) => c.length >= 2)
+    .filter((c, i, arr) => arr.indexOf(c) === i);
+  let hit: GeoHit | null = null;
+  for (const candidate of candidates) {
+    try {
+      hit = await geocode(candidate);
+    } catch { hit = null; }
+    if (hit) break;
+  }
+
+  if (hit) {
+    const cc = (hit.country_code ?? "").toUpperCase();
+    const isUSArea = cc === "US" || cc === "PR" || cc === "GU" || cc === "VI" || cc === "AS" || cc === "MP";
+    let stateCode: string | null = null;
+    if (isUSArea) {
+      stateCode = NAME_TO_CODE[(hit.admin1 ?? "").toLowerCase()] ?? null;
+      if (!stateCode && cc !== "US") stateCode = cc;
+    }
+    const placeLike = (hit.feature_code ?? "PPL").startsWith("PPL");
+    const label = [hit.name, hit.admin1 && hit.admin1 !== hit.name ? hit.admin1 : null, hit.country].filter(Boolean).join(", ");
+    return {
+      label,
+      country: hit.country ?? null,
+      countryCode: cc || null,
+      admin1: hit.admin1 ?? null,
+      stateCode,
+      lat: hit.latitude,
+      lon: hit.longitude,
+      granularity: placeLike ? "point" : "state",
+    };
+  }
+
+  // 3) Geocoder down — the instant US tables keep the classic paths alive
+  //    (state-level area query; the forecast simply degrades).
   const usCode = usInstantResolve(areaParam, query);
   if (usCode) {
-    return { label: STATES[usCode.toLowerCase()], country: "United States", countryCode: "US", admin1: STATES[usCode.toLowerCase()], stateCode: usCode, lat: null, lon: null };
+    return { label: STATES[usCode.toLowerCase()], country: "United States", countryCode: "US", admin1: STATES[usCode.toLowerCase()], stateCode: usCode, lat: null, lon: null, granularity: "state" };
   }
-  // 2) global geocode of the stated place text
-  const candidate = areaParam.trim() || query.trim();
-  const hit = await geocode(candidate);
-  if (!hit) return null;
-  const cc = (hit.country_code ?? "").toUpperCase();
-  const isUSArea = cc === "US" || cc === "PR" || cc === "GU" || cc === "VI" || cc === "AS" || cc === "MP";
-  let stateCode: string | null = null;
-  if (isUSArea) {
-    const admin1Lower = (hit.admin1 ?? "").toLowerCase();
-    stateCode = NAME_TO_CODE[admin1Lower] ?? null;
-    if (!stateCode && cc !== "US") stateCode = cc;
-    if (!stateCode && cc === "US") {
-      // geocoder returned a US place without admin1 — try the US tables once more
-      stateCode = usInstantResolve(hit.admin1 ?? "", hit.name);
-    }
-  }
-  return {
-    label: [hit.name, hit.admin1, hit.country].filter(Boolean).join(", "),
-    country: hit.country ?? null,
-    countryCode: cc || null,
-    admin1: hit.admin1 ?? null,
-    stateCode,
-    lat: hit.latitude,
-    lon: hit.longitude,
-  };
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -461,12 +498,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   let failedSources: string[] = [];
   let gdacsCount = 0;
 
-  // --- NWS (US only) ---
+  // --- NWS (US states/territories) ---
+  // A city/place ask reads the point feed (city-level truth — a Miami
+  // question must not inherit another Florida county's Flood Warning); a
+  // state ask reads the area feed. Point queries win whenever coordinates
+  // and point granularity are available.
   let nwsStormCount = 0;
   let nwsOtherCount = 0;
-  if (loc.stateCode || loc.countryCode === "US") {
+  if (loc.countryCode === "US" || loc.stateCode) {
+    const usePoint = loc.granularity === "point" && loc.lat !== null && loc.lon !== null;
     try {
-      const alerts = await nwsAlerts(loc.stateCode, loc.lat, loc.lon);
+      const alerts = await nwsAlerts(usePoint ? null : loc.stateCode, usePoint ? loc.lat : null, usePoint ? loc.lon : null);
       if (alerts.length > 0 && !alertSources.includes("NWS")) alertSources.push("NWS");
       for (const f of alerts) {
         const p = f.properties ?? {};
