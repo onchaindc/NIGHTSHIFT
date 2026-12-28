@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { promises as dns } from "node:dns";
 import { extractIp, getJson, jsonHeaders, param, roundNum } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -473,4 +474,8 @@ async function cymruIntel(ip: string): Promise<CymruIntel | null> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-ipgeo", minerId: 6246, intents: ["IP_GEOLOCATION_GENERAL"] }, handle);
+const route = minerRoute({ slug: "nightshift-ipgeo", minerId: 6246, intents: ["IP_GEOLOCATION_GENERAL"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

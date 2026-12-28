@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonHeaders, param } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -268,4 +269,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   );
 }
 
-export const GET = minerRoute({ slug: "nightshift-asx", minerId: 0, intents: ["STOCK_PRICE_ASX_EQUITY"] }, handle);
+const route = minerRoute({ slug: "nightshift-asx", minerId: 0, intents: ["STOCK_PRICE_ASX_EQUITY"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

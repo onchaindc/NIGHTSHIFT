@@ -16,6 +16,7 @@ export const UA =
 import http from "node:http";
 import https from "node:https";
 import zlib from "node:zlib";
+import { NextRequest, NextResponse } from "next/server";
 
 /** Test transport override — installed by hermetic route tests (see
  *  tests/forecast-utc-window.test.ts). A match takes over the request and
@@ -214,6 +215,91 @@ export function param(url: URL, names: string[]): string {
     if (v && v.trim()) return v.trim();
   }
   return "";
+}
+
+/** Question-shaped keys a JSON body may carry — a POST ask from the network
+ *  can arrive under any of these names, so every one is honoured. */
+const BODY_QUESTION_KEYS = [
+  "query", "q", "question", "text", "message", "prompt", "input", "content",
+  "body", "data", "topic", "symbol", "code", "name", "host", "url", "domain",
+  "page", "cve", "tx", "tx_hash", "hash", "area", "base", "from", "to",
+  "rate", "region", "country", "indicator", "protocol", "chain", "pool",
+  "company", "entity", "organisation", "organization", "ip", "address",
+  "city", "state", "lat", "lon", "zip", "intent", "mode", "amount",
+];
+
+/** Flatten an arbitrary request body into URL search params so a GET-shaped
+ *  miner handler can serve a POST ask unchanged. Accepts JSON objects (any
+ *  shape — known keys are copied verbatim, the first readable string wins as
+ *  `query` when no known key carries one), raw strings (the question itself),
+ *  arrays (first string wins), and form-encoded bodies. Nothing here is ever
+ *  executed; the values only become query parameters. */
+export async function bodyToParams(req: NextRequest): Promise<URLSearchParams> {
+  const out = new URLSearchParams();
+  let payload: unknown = null;
+  try {
+    const raw = await req.text();
+    if (!raw.trim()) return out;
+    const ctype = req.headers.get("content-type") ?? "";
+    if (ctype.includes("application/json") || raw.trimStart().startsWith("{") || raw.trimStart().startsWith("[")) {
+      payload = JSON.parse(raw) as unknown;
+    } else if (ctype.includes("application/x-www-form-urlencoded")) {
+      for (const [k, v] of new URLSearchParams(raw)) out.set(k, v.slice(0, 2000));
+      return out;
+    } else {
+      payload = raw;
+    }
+  } catch {
+    return out;
+  }
+  const add = (k: string, v: unknown) => {
+    if (v === null || v === undefined) return;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+      out.set(k, String(v).slice(0, 2000));
+    }
+  };
+  if (typeof payload === "string") {
+    out.set("query", payload.slice(0, 2000));
+    return out;
+  }
+  if (Array.isArray(payload)) {
+    const s = payload.find((x) => typeof x === "string" && x.trim());
+    if (typeof s === "string") out.set("query", s.slice(0, 2000));
+    return out;
+  }
+  if (payload && typeof payload === "object") {
+    const obj = payload as Record<string, unknown>;
+    let fallbackQuery: string | null = null;
+    for (const [k, v] of Object.entries(obj)) {
+      add(k, v);
+      if (typeof v === "string" && v.trim() && fallbackQuery === null && v.length <= 2000) fallbackQuery = v;
+    }
+    if (![...BODY_QUESTION_KEYS].some((k) => out.get(k)) && fallbackQuery) {
+      out.set("query", fallbackQuery);
+    }
+    // One level of nesting: {meta:{symbol:"BHP"}} still reaches the handler.
+    for (const [k, v] of Object.entries(obj)) {
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) {
+          if (!out.get(sk)) add(sk, sv);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Serve a miner route's GET handler from a POST ask: the body is flattened
+ *  into query params and the GET path is reused byte-for-byte, so the
+ *  envelope, activity recording and honesty semantics are identical. */
+export function postToGet(getHandler: (req: NextRequest) => Promise<NextResponse>): (req: NextRequest) => Promise<NextResponse> {
+  return async (req: NextRequest) => {
+    const params = await bodyToParams(req);
+    const url = new URL(req.url);
+    for (const [k, v] of params) if (!url.searchParams.get(k)) url.searchParams.set(k, v);
+    const getReq = new NextRequest(url, { method: "GET", headers: req.headers });
+    return getHandler(getReq);
+  };
 }
 
 /** A hostname token inside free text (news.ycombinator.com, example.co.uk…). */

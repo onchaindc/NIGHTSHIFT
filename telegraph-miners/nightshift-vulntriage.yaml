@@ -1,0 +1,207 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-vulntriage
+protocol: "generic"
+name: Nightshift CVE Triage (NVD 2.0 + CISA KEV + FIRST EPSS, keyless)
+description: >-
+  Triages one CVE with a receipted keyless read of NVD's 2.0 API enriched by the
+  CISA KEV feed and FIRST's EPSS score: CVSS base score and vector, severity,
+  the triage verdict (actively_exploited / exploited_disclosed / no_known_exploit),
+  EPSS score and percentile, KEV listing with its date added and remediation due
+  date, known ransomware use, affected products and patch references, all dated
+  by the NVD published/last-modified stamps. An unknown CVE id is an honest
+  negative (unknown_cve); a request without a CVE id is cve_not_identified —
+  nothing is scored or guessed. Sources: NVD 2.0 API, CISA KEV feed, FIRST EPSS
+  (all keyless). Every answer carries verified, label, confidence, reason and
+  the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/vulntriage"
+    external_path: "/api/miner/vulntriage"
+    method: "GET"
+    description: "Triage one CVE: severity, EPSS, known exploitation."
+    intents:
+      - "VULNERABILITY_TRIAGE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question in plain language; the CVE id is also read from here"
+        optional:
+          - name: "cve"
+            type: "string"
+            intents: ['*']
+            description: "CVE id (CVE-YYYY-NNNN); overrides the question"
+
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The question in plain language"
+    cve:
+      type: string
+      description: "CVE id to triage (overrides the question)"
+
+output_schema:
+  type: "object"
+  required:
+    - "available"
+    - "verified"
+  properties:
+    available:
+      type: "boolean"
+    verified:
+      type: "boolean"
+    cve_id:
+      type:
+        - "string"
+        - "null"
+    cvss_base_score:
+      type:
+        - "number"
+        - "null"
+    cvss_vector:
+      type:
+        - "string"
+        - "null"
+    severity:
+      type:
+        - "string"
+        - "null"
+    triage:
+      type:
+        - "string"
+        - "null"
+    epss_score:
+      type:
+        - "number"
+        - "null"
+    epss_percentile:
+      type:
+        - "string"
+        - "null"
+    kev_listed:
+      type:
+        - "boolean"
+        - "null"
+    kev_via:
+      type:
+        - "string"
+        - "null"
+    kev_date_added:
+      type:
+        - "string"
+        - "null"
+    kev_due_date:
+      type:
+        - "string"
+        - "null"
+    known_ransomware:
+      type:
+        - "string"
+        - "null"
+    affected_count:
+      type:
+        - "number"
+        - "null"
+    affected_products:
+      type:
+        - "array"
+        - "null"
+    patch_refs:
+      type:
+        - "array"
+        - "null"
+    references_count:
+      type:
+        - "number"
+        - "null"
+    published:
+      type:
+        - "string"
+        - "null"
+    last_modified:
+      type:
+        - "string"
+        - "null"
+    description:
+      type:
+        - "string"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    sources:
+      type:
+        - "array"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+    as_of:
+      type:
+        - "string"
+        - "null"
+    summary:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "triaged"
+        - "cve_not_identified"
+        - "unknown_cve"
+        - "upstream_error"
+    confidence:
+      type:
+        - "number"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    answer:
+      type:
+        - "string"
+        - "null"
+
+intent_mapping:
+  VULNERABILITY_TRIAGE_GENERAL:
+    endpoint: "/api/miner/vulntriage"
+    input:
+      query: { from: query }
+      cve: { from: cve }
+    output:
+      cvss_base_score: { path: cvss_base_score }
+      severity: { path: severity }
+      triage: { path: triage }
+      epss_score: { path: epss_score }
+      kev_listed: { path: kev_listed }
+semantics:
+  supported_intents:
+      - "VULNERABILITY_TRIAGE_GENERAL"

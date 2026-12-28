@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cached, jsonHeaders, param, roundNum, rpc } from "@/lib/minerx";
 import { namehash } from "viem";
 import { lookupToken, type TokenEntry } from "@/lib/onchain-tokens";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -528,14 +529,17 @@ export async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute(
+const route = minerRoute(
   {
     slug: "nightshift-onchain-state",
     minerId: 0, // assigned at registration (registration pending faucet gas)
     intents: ["ONCHAIN_METRIC_VERIFY_GENERAL", "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", "ONCHAIN_TX_LOOKUP_GENERAL", "WALLET_BALANCE_CHECK_GENERAL"],
   },
-  handle,
+  handle
 );
-
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);
 /** Hermetic test seam: the dispatch plus the injectable-RPC serve(). */
 export const __onchainInternalsForTests = { serve, decodeString, decodeUint, decodeAddress, INTENT_ALIASES };
