@@ -38,11 +38,15 @@ endpoints:
     params:
       query:
         required:
+          - name: "asset"
+            type: "string"
+            intents: ['*']
+            description: "The company, token or market to look up"
+        optional:
           - name: "query"
             type: "string"
             intents: ['*']
-            description: "The question in plain language; the ticker is also read from here"
-        optional:
+            description: "Compatibility question text"
           - name: "symbol"
             type: "string"
             intents: ['*']
@@ -55,11 +59,14 @@ endpoints:
 input_schema:
   type: object
   required:
-  - query
+  - asset
   properties:
+    asset:
+      type: string
+      description: "The company, token or market to look up"
     query:
       type: string
-      description: "The question in plain language"
+      description: "Compatibility question text"
     symbol:
       type: string
       description: "Ticker symbol"
