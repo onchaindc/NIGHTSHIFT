@@ -93,7 +93,7 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
   }, [refresh]);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
+    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
       <header className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-8 sm:px-8 sm:py-10">
         <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full bg-teal/10 blur-3xl" />
         <div aria-hidden className="pointer-events-none absolute -bottom-16 -left-12 size-56 rounded-full bg-amber/10 blur-3xl" />
@@ -112,7 +112,7 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
         </div>
       </header>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-3">
+              <div className="mt-5 grid gap-3 sm:grid-cols-3">
         {[
           { n: "1", t: "Pick a workflow", d: "Choose the investigation that fits your deal." },
           { n: "2", t: "Run the pre-flight", d: "Free probes of every route, no spend." },
@@ -130,7 +130,7 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
 
       <section aria-label="Investigation types" className="mt-8">
         <h2 className="x-label">Start a specialised investigation</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-2">
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {workflows.map((w) => (
             <TypeCard key={w.type} workflow={w} />
           ))}
