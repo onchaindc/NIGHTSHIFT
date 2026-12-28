@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAllow404, jsonHeaders, param, postJson, roundNum } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -240,4 +241,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 // network sees is unchanged whether recording succeeds or fails.
 // minerId 0 = the node assigns the registration id when this specialist is
 // registered; the roster entry lands then.
-export const GET = minerRoute({ slug: "nightshift-package", minerId: 0, intents: ["PACKAGE_SUPPLY_RISK_CHECK"] }, handle);
+const route = minerRoute({ slug: "nightshift-package", minerId: 0, intents: ["PACKAGE_SUPPLY_RISK_CHECK"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

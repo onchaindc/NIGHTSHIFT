@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cached } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -174,4 +175,8 @@ export async function handle(req: NextRequest): Promise<NextResponse> {
 
 // minerId 0: not yet registered on the Telegraph network — same staged
 // registration path as the other keyless specialists.
-export const GET = minerRoute({ slug: "nightshift-wikiwatch", minerId: 0, intents: ["WIKI_REVISIONS_GENERAL"] }, handle);
+const route = minerRoute({ slug: "nightshift-wikiwatch", minerId: 0, intents: ["RESEARCH_QUERY_GENERAL"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

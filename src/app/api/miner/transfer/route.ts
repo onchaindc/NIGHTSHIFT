@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonHeaders, param, rpc } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -249,14 +250,17 @@ export async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute(
+const route = minerRoute(
   {
     slug: "nightshift-transfer",
     minerId: 0, // assigned at registration
     intents: ["CRYPTO_TRANSFER_VERIFY_GENERAL"],
   },
-  handle,
+  handle
 );
-
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);
 /** Hermetic test seam. */
 export const __transferInternalsForTests = { serve, detectChain, native, gwei, wei, CHAINS };
