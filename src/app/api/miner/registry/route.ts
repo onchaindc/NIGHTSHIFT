@@ -52,6 +52,14 @@ interface RegistryAnswer {
   jurisdiction: string | null;
   status: string | null;
   registry_url: string | null;
+  // CORPORATE_REGISTRY_LOOKUP_GENERAL's response contract: the scored field
+  // `active` (is the company active / in good standing) plus the record facts.
+  legal_name: string | null;
+  registration_id: string | null;
+  requested_jurisdiction: string | null;
+  active: boolean | null;
+  active_basis: string | null;
+  registered_address: string | null;
   sources: string[];
   source: string;
   retrieved_at: string;
@@ -76,6 +84,12 @@ function answer(partial: Partial<RegistryAnswer> & Pick<RegistryAnswer, "verdict
     jurisdiction: null,
     status: null,
     registry_url: null,
+    legal_name: null,
+    registration_id: null,
+    requested_jurisdiction: null,
+    active: null,
+    active_basis: null,
+    registered_address: null,
     sources: ["SEC EDGAR company tickers (keyless, contact-declared UA)", "Wikidata entity search (keyless knowledge graph)"],
     source: "SEC EDGAR + Wikidata, keyless, read live",
     retrieved_at: new Date().toISOString(),
@@ -176,10 +190,38 @@ async function wikidataSearch(name: string): Promise<RegistryMatch[] | null> {
   }
 }
 
+/** Wikidata entity read for the top hit: `active` is false only when the
+ *  entity carries a dissolution date (P576) — otherwise the knowledge graph
+ *  lists it as an existing organization. Labelled with its basis, never
+ *  presented as an official registry status. */
+async function wikidataActive(id: string): Promise<{ active: boolean | null; basis: string }> {
+  try {
+    const body = await getJson<{ entities?: Record<string, { claims?: Record<string, unknown[]> }> }>(
+      `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(id)}&props=claims&format=json&origin=*`,
+      12_000,
+      { "User-Agent": DECLARED_UA, "Api-User-Agent": DECLARED_UA, Accept: "application/json" },
+    );
+    const claims = body.entities?.[id]?.claims ?? {};
+    const dissolved = Array.isArray(claims["P576"]) && claims["P576"].length > 0;
+    return {
+      active: !dissolved,
+      basis: dissolved
+        ? "Wikidata entity carries a dissolution date (P576) — recorded as no longer active"
+        : "Wikidata entity lists the organization without a dissolution date (P576) — recorded as active on the knowledge graph",
+    };
+  } catch {
+    return { active: null, basis: "Wikidata entity read failed — active status not assessed" };
+  }
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["name", "company", "organisation", "organization"]);
+  // The intent's request builder sends the registration jurisdiction alongside
+  // the company name (e.g. country=United Kingdom). A non-US jurisdiction is
+  // served best by the knowledge-graph read; SEC EDGAR covers US registrants.
+  const statedJurisdiction = (param(url, ["jurisdiction", "country", "region"]) || "").trim().slice(0, 120) || null;
   const name = (stated || companyFromQuestion(query) || "").trim().slice(0, 200);
 
   if (!name) {
@@ -194,28 +236,33 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const edgar = await edgarSearch(name);
+    const usLike = /\b(us|usa|u\.s\.|united states|sec)\b/i.test(statedJurisdiction ?? "");
+    const order: Array<"edgar" | "wikidata"> = !statedJurisdiction || usLike ? ["edgar", "wikidata"] : ["wikidata", "edgar"];
     let matches: RegistryMatch[] | null = null;
     let source = "";
-    if (edgar && edgar.length) {
-      matches = edgar;
-      source = "SEC EDGAR company tickers (keyless)";
-    } else {
-      const wd = await wikidataSearch(name);
-      if (wd && wd.length) {
-        matches = wd;
-        source = "Wikidata knowledge graph (keyless)";
+    let readFailed = true;
+    for (const which of order) {
+      const found = which === "edgar" ? await edgarSearch(name) : await wikidataSearch(name);
+      if (found === null) {
+        // that source's read failed outright — the other may still answer
+        continue;
+      }
+      readFailed = false;
+      if (found.length) {
+        matches = found;
+        source = which === "edgar" ? "SEC EDGAR company tickers (keyless)" : "Wikidata knowledge graph (keyless)";
+        break;
       }
     }
 
     if (!matches?.length) {
-      const readFailed = edgar === null;
       return NextResponse.json(
         answer({
           available: !readFailed,
           verified: !readFailed,
           verdict: readFailed ? "upstream_error" : "no_registry_match",
           query_name: name,
+          requested_jurisdiction: statedJurisdiction,
           registry_match: false,
           matches: [],
           matches_count: 0,
@@ -230,6 +277,18 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
     const top = matches[0];
     const others = matches.length > 1 ? ` ${matches.length - 1} further candidate${matches.length > 2 ? "s" : ""} in matches.` : "";
+    // The scored `active` fact, derived from the same live read that produced
+    // the match — never guessed when the source cannot support it.
+    let active: boolean | null = null;
+    let activeBasis: string | null = null;
+    if (source.startsWith("SEC EDGAR")) {
+      active = true;
+      activeBasis = "SEC registrant present in EDGAR's live company-tickers file — an active reporting company";
+    } else if (top.registry_id) {
+      const wd = await wikidataActive(top.registry_id);
+      active = wd.active;
+      activeBasis = wd.basis;
+    }
     return NextResponse.json(
       answer({
         available: true,
@@ -240,14 +299,20 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         matches,
         matches_count: matches.length,
         entity_name: top.name,
+        legal_name: top.name,
+        registration_id: top.registry_id || null,
         registry_source: top.registry,
         registry_id: top.registry_id,
         jurisdiction: top.jurisdiction,
+        requested_jurisdiction: statedJurisdiction,
         status: top.status,
+        active,
+        active_basis: activeBasis,
+        registered_address: null,
         registry_url: top.url,
         source,
         confidence: top.registry === "SEC EDGAR" ? 0.92 : 0.82,
-        reason: `"${top.name}" found via ${top.registry}${top.registry_id ? `, registry id ${top.registry_id}` : ""}${top.jurisdiction ? ` (${top.jurisdiction})` : ""}${top.status ? `, status ${top.status}` : ""} (read live).${others}`,
+        reason: `"${top.name}" found via ${top.registry}${top.registry_id ? `, registry id ${top.registry_id}` : ""}${top.jurisdiction ? ` (${top.jurisdiction})` : ""}${top.status ? `, status ${top.status}` : ""}${active === null ? "" : active ? " — active" : " — not active"} (read live).${others}`,
         as_of: new Date().toISOString(),
       }),
       { headers: jsonHeaders(300, 3600) },

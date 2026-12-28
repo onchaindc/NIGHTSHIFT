@@ -235,8 +235,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = param(url, ["query", "q"]);
   const statedLeague = param(url, ["league"]);
   const statedDate = param(url, ["date", "game_date"]);
-  const statedTeam = param(url, ["team"]);
-  const lower = normalizeTeamAliases(query.toLowerCase());
+  const statedTeamRaw = param(url, ["team"]);
+  // SPORTS_SCORE_GENERAL's request builder sends `game` — the fixture text,
+  // e.g. "Lakers vs Celtics". A vs-pair is parsed as a fixture (both sides
+  // bind); a single name acts as the team needle.
+  const gameParam = param(url, ["game", "fixture"]);
+  const gameIsPair = /\bvs\.?\b|\bagainst\b|@/.test(gameParam ?? "");
+  const statedTeam = gameIsPair ? null : (gameParam || statedTeamRaw);
+  const gameText = gameIsPair ? `${query ?? ""} ${gameParam}` : (query ?? "");
+  const lower = normalizeTeamAliases(gameText.toLowerCase());
   // "latest result?", "fixture score?" and "most recent result" are result
   // questions just like "who won" — the doctor asks the same fixture five
   // ways and every spelling must land on the same finished-game semantics,
@@ -244,7 +251,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // others refuse (no_finished_games).
   const wantsResult = /\b(who won|final score|result of|outcome of|did .* win|what was the score|score in|latest result|last result|most recent result|fixture score)\b/.test(lower) || !!statedDate;
   let date = statedDate ? normalizeDate(statedDate) : null;
-  if (!date) date = dateFromQuery(query);
+  if (!date) date = dateFromQuery(gameText);
   // "Who won the NBA game last night?" must read YESTERDAY's board: today's
   // board shows tonight's slate, which is how the scheduled-as-result failure
   // happened. The date only shifts for a past-facing result question —
@@ -255,7 +262,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   // League detection reads the NORMALIZED text too — "Man Utd" must count as
   // naming Manchester United, not fall to a single-token league guess.
-  const league = detectLeague(normalizeTeamAliases(query), statedLeague);
+  const league = detectLeague(normalizeTeamAliases(gameText), statedLeague);
   if (!league) {
     return NextResponse.json(
       answer({ verdict: "league_not_identified", confidence: 0.01, reason: "No recognizable sport/league (NFL, NBA, MLB, NHL, NCAAF, NCAAB, Premier League, MLS) in the question — no score is guessed." }),

@@ -43,6 +43,10 @@ interface LendingAnswer {
   intent_served: string | null;
   region: string | null;
   rate_kind: string | null;
+  // LOAN_INTEREST_RATE_QUOTE_GENERAL's published contract: the request
+  // builder names the published rate (`rate`) and the evaluator grades
+  // `rate_pct` — that rate's current value in percent.
+  rate_pct: number | null;
   prime_rate_pct: number | null;
   prime_rate_date: string | null;
   mortgage_30y_apr_pct: number | null;
@@ -73,6 +77,7 @@ function blank(): LendingAnswer {
     intent_served: "LOAN_INTEREST_RATE_QUOTE_GENERAL",
     region: null,
     rate_kind: null,
+    rate_pct: null,
     prime_rate_pct: null,
     prime_rate_date: null,
     mortgage_30y_apr_pct: null,
@@ -323,6 +328,19 @@ export async function serve(p: LendingParams): Promise<LendingAnswer> {
 
   out.verified = true;
   out.confidence = served.length === kinds.length ? 0.95 : 0.8;
+  // The intent's scored read: the value of the rate the request named. When
+  // the request named none, a single served series is the answer.
+  const requestedField =
+    rateKind === "prime" ? "prime_rate_pct"
+    : rateKind === "mortgage" ? "mortgage_30y_apr_pct"
+    : rateKind === "fed_funds" ? "fed_funds_upper_pct"
+    : rateKind === "personal" ? "personal_loan_apr_pct"
+    : served.length === 1 ? SERIES[served[0]].field
+    : null;
+  if (requestedField) {
+    const v = (out as unknown as Record<string, number | null>)[requestedField];
+    out.rate_pct = typeof v === "number" ? v : null;
+  }
   const bits: string[] = [];
   if (out.prime_rate_pct !== null) bits.push(`prime ${out.prime_rate_pct}%`);
   if (out.mortgage_30y_apr_pct !== null) bits.push(`30-year fixed mortgage ${out.mortgage_30y_apr_pct}%`);

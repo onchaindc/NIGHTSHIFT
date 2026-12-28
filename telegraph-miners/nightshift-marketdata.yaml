@@ -178,13 +178,12 @@ intent_mapping:
     endpoint: "/api/miner/marketdata"
     input:
       asset: { from: asset }
-      query: { from: query }
-      symbol: { from: symbol }
     output:
-      market_cap: { path: market_cap }
-      volume: { path: volume }
-      price: { path: price }
-      exchange: { path: exchange }
+      asset: { path: asset }
+      market_cap_usd: { path: market_cap_usd }
+      volume_24h_usd: { path: volume_24h_usd }
+      metrics: { path: metrics }
+      as_of: { path: as_of }
 semantics:
   supported_intents:
       - "FINANCIAL_DATA_GENERAL"
