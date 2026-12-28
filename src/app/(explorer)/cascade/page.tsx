@@ -4,9 +4,9 @@ import { CascadeClient } from "@/components/cascade/cascade-client";
 import { INCIDENTS, SIM_TARGETS } from "@/lib/cascade/incidents";
 
 export const metadata: Metadata = {
-  title: "Telegraph Cascade — Australian cyber-impact intelligence",
+  title: "Telegraph Cascade — see what an outage could do to you",
   description:
-    "An interactive intelligence map of Australia: incidents, multi-order consequences, shared-infrastructure exposure, scenarios, Detonate simulations, historical replay and My Footprint enterprise exposure — every node carrying its evidence, provenance and open questions.",
+    "When an Australian company is hacked or goes offline, Cascade shows who else is affected and how it could reach you. Plain-language answers, a map of the consequences, and a source for every fact.",
 };
 
 export const dynamic = "force-dynamic";

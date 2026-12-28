@@ -173,15 +173,11 @@ intent_mapping:
   MACRO_ECONOMIC_INDICATOR_GENERAL:
     endpoint: "/api/miner/macro"
     input:
-      year: { from: year }
-      query: { from: query }
       indicator: { from: indicator }
       country: { from: country }
+      year: { from: year }
     output:
-      latest_value: { path: latest_value }
-      latest_year: { path: latest_year }
-      indicator: { path: indicator }
-      country_iso: { path: country_iso }
+      rate_pct: { path: rate_pct }
 semantics:
   supported_intents:
       - "MACRO_ECONOMIC_INDICATOR_GENERAL"

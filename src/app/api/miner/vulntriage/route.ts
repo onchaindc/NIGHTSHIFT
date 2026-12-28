@@ -260,7 +260,8 @@ function scoreFromOsv(osv: OsvVuln): { vector: string | null; severity: string |
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const stated = param(url, ["cve", "id", "vulnerability"]);
+  // VULNERABILITY_TRIAGE_GENERAL's request builder sends `cve_id`.
+  const stated = param(url, ["cve", "cve_id", "id", "vulnerability"]);
   const query = param(url, ["query", "q"]);
   const id = (stated || query?.match(CVE_RE)?.[0] || "").toUpperCase();
   const source = `${stated || ""} ${query || ""}`.trim().slice(0, 300);

@@ -46,6 +46,13 @@ export interface YieldAnswer {
   label: string;
   verdict: "quoted" | "protocol_not_found" | "upstream_error";
   protocol: string | null;
+  // CRYPTO_YIELD_RATE_GENERAL's published contract: the request builder sends
+  // project + symbol + chain, and the evaluator grades `supply_apy` in basis
+  // points (1% = 100 bps).
+  project: string | null;
+  symbol: string | null;
+  chain: string | null;
+  supply_apy: number | null;
   pools: {
     project: string | null;
     symbol: string | null;
@@ -72,6 +79,10 @@ function answer(partial: Partial<YieldAnswer> & Pick<YieldAnswer, "verdict" | "c
     verified: false,
     label: "",
     protocol: null,
+    project: null,
+    symbol: null,
+    chain: null,
+    supply_apy: null,
     pools: [],
     best_apy: null,
     best_pool: null,
@@ -113,6 +124,9 @@ function pickTarget(protocolParam: string, chainParam: string, query: string): {
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
+  // The intent's request builder sends project, symbol and chain. The symbol
+  // (pool asset, e.g. USDC) picks among the protocol's pools.
+  const statedSymbol = (param(url, ["symbol", "asset", "token"]) || "").trim();
   const { protocol, chain } = pickTarget(param(url, ["protocol", "project", "pool"]), param(url, ["chain", "network"]), query);
 
   if (!protocol && !chain) {
@@ -157,6 +171,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  const wantedSymbol = statedSymbol.toLowerCase();
   const matches = pools
     .filter((p) => {
       const proj = (p.project ?? "").toLowerCase();
@@ -164,7 +179,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       const chn = (p.chain ?? "").toLowerCase();
       const protoHit = protocol ? proj.includes(protocol) || sym.includes(protocol.replace("-", "")) || sym.includes(protocol) : true;
       const chainHit = chain ? chn === chain || chn.includes(chain) : true;
-      return protoHit && chainHit && typeof p.apy === "number";
+      const symbolHit = wantedSymbol ? sym.split(/[-/\s]+/).includes(wantedSymbol) || sym === wantedSymbol : true;
+      return protoHit && chainHit && symbolHit && typeof p.apy === "number";
     })
     .sort((a, b) => (b.tvlUsd ?? 0) - (a.tvlUsd ?? 0))
     .slice(0, 3);
@@ -200,6 +216,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       verified: true,
       verdict: "quoted",
       protocol: best.project,
+      project: best.project,
+      symbol: best.symbol,
+      chain: best.chain,
+      // The intent's scored field, in basis points (1% = 100 bps).
+      supply_apy: best.apy !== null ? Math.round(best.apy * 100 * 1_000_000) / 1_000_000 : null,
       pools: shaped,
       best_apy: best.apy,
       best_pool: `${best.project ?? "?"} ${best.symbol ?? ""} (${best.chain ?? "?"})`,

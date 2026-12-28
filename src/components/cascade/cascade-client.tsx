@@ -12,7 +12,7 @@
  * modelled / unknown / simulated stay visually distinct everywhere.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Download, LocateFixed, MapPin } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, LocateFixed, MapPin, Pause, Play } from "lucide-react";
 
 import { CascadeMap } from "@/components/cascade/cascade-map";
 import {
@@ -147,10 +147,10 @@ function statusChip(status: string) {
 /** Clickable example situations. They are example INPUTS: each click runs the
  *  live engine — nothing about the outcome is predefined. */
 const CIRCUMSTANCE_EXAMPLES = [
-  "I sell strawberries at a roadside stand in Western Australia.",
-  "I sell apples and use FedEx for deliveries.",
-  "I'm a truck driver operating between Sydney and Melbourne.",
-  "My online store is hosted on GoDaddy.",
+  { short: "Strawberry stand in WA", full: "I sell strawberries at a roadside stand in Western Australia." },
+  { short: "Apples and FedEx", full: "I sell apples and use FedEx for deliveries." },
+  { short: "Truck driver", full: "I'm a truck driver operating between Sydney and Melbourne." },
+  { short: "Online store on GoDaddy", full: "My online store is hosted on GoDaddy." },
 ];
 
 function cap(s: string): string {
@@ -172,6 +172,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [simError, setSimError] = useState<string | null>(null);
 
   const [stepIndex, setStepIndex] = useState<number>(Number.MAX_SAFE_INTEGER);
+  const [playing, setPlaying] = useState(false);
   const [focusNonce, setFocusNonce] = useState(0);
 
   const [profile, setProfile] = useState<FootprintProfile>(FOOTPRINT_PRESETS[0]);
@@ -228,7 +229,20 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   const incident = useMemo(() => seed.incidents.find((i) => i.id === incidentId) ?? seed.incidents[0], [seed.incidents, incidentId]);
   const steps = useMemo(() => (incident ? replaySteps(incident) : []), [incident]);
-  const replayStepIso = steps.length ? steps[Math.min(stepIndex, steps.length - 1)].iso : null;
+  const lastStep = Math.max(0, steps.length - 1);
+  const shownStep = Math.min(stepIndex, lastStep);
+  const replayStepIso = steps.length ? steps[shownStep].iso : null;
+
+  /* Replay play button: step through what was known, one update at a time. */
+  useEffect(() => {
+    if (!playing || mode !== "replay") return;
+    if (shownStep >= lastStep) {
+      setPlaying(false);
+      return;
+    }
+    const t = window.setTimeout(() => setStepIndex(shownStep + 1), 1200);
+    return () => window.clearTimeout(t);
+  }, [playing, mode, shownStep, lastStep]);
 
   const runDiscovery = useCallback(() => {
     if (discBusy || !incident) return;
@@ -423,7 +437,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       });
       const body = (await res.json()) as Detonation & { error?: string };
       if (body.error) setSimError(body.error);
-      else setSim(body.simulation ? body : null);
+      else {
+        setSim(body.simulation ? body : null);
+        setTab("affected");
+      }
     } catch {
       setSimError("The simulation could not run. No simulated result is shown.");
     } finally {
@@ -450,9 +467,14 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   const calib = useMemo(() => calibrationSet(), []);
   const selectedNode = useMemo(
-    () => graph.nodes.find((n) => n.id === selectedNodeId) ?? incident?.nodes.find((n) => n.id === selectedNodeId) ?? null,
-    [graph.nodes, incident, selectedNodeId],
+    () =>
+      graph.nodes.find((n) => n.id === selectedNodeId) ??
+      incident?.nodes.find((n) => n.id === selectedNodeId) ??
+      sim?.nodes.find((n) => n.id === selectedNodeId) ??
+      null,
+    [graph.nodes, incident, selectedNodeId, sim],
   );
+  const selectedSim = sim?.nodes.find((n) => n.id === selectedNodeId) ?? null;
   const liveReceipts = incident ? live[incident.id] ?? [] : [];
   const incidentReceipts = selectedNodeId ? liveReceipts.filter((r) => r.nodeId === selectedNodeId) : liveReceipts;
 
@@ -479,6 +501,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     setIncidentId(id);
     setSelectedNodeId(null);
     setStepIndex(Number.MAX_SAFE_INTEGER);
+    setPlaying(false);
     setSim(null);
     setDisc(null);
     setShowAllQuestions(false);
@@ -494,10 +517,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   return (
     <div className="cg w-full">
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 lg:py-9">
-        {/* ── masthead ─────────────────────────────────────────────── */}
-        <header className="cg-masthead">
-          <div className="min-w-0">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-4 sm:gap-4 sm:px-6 lg:py-5">
+        {/* ── hero: headline on the left, ask box on the right ─────── */}
+        <header className="cg-hero">
+          <div className="cg-hero-copy">
             <p className="cg-kicker">
               <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--cg-teal)]" />
               Telegraph Cascade
@@ -507,64 +530,77 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               Cascade follows a hack or outage in Australia through suppliers, customers, transport and payments — and shows how it could reach you.
             </p>
           </div>
+
+          {/* ask box: always visible, plain words, clickable examples */}
+          <section className="cg-ask" aria-label="Ask Cascade">
+            <div className="cg-ask-head">
+              <h2 className="cg-h3">{askLabel}</h2>
+              <p className="cg-prose">No technical knowledge needed.</p>
+            </div>
+            <form
+              className="cg-ask-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                runEngine();
+              }}
+            >
+              <textarea
+                className="cg-input"
+                maxLength={500}
+                rows={1}
+                value={seedText}
+                onChange={(e) => setSeedText(e.target.value)}
+                aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
+                placeholder={
+                  engineMode === "circumstances"
+                    ? "What do you sell or rely on?"
+                    : "Say what happened, in your own words…"
+                }
+              />
+              <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
+                {engineBusy ? "Investigating…" : "Investigate"}
+                {!engineBusy && <ArrowRight size={15} aria-hidden />}
+              </button>
+            </form>
+            {engineError && <p className="cg-error">{engineError}</p>}
+            {engineMode === "circumstances" && (
+              <div className="cg-examples">
+                <span className="cg-examples-label">Try:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {CIRCUMSTANCE_EXAMPLES.map((ex) => (
+                    <button
+                      key={ex.short}
+                      type="button"
+                      className="cg-ex"
+                      title={ex.full}
+                      onClick={() => {
+                        setSeedText(ex.full);
+                        runEngine(ex.full);
+                      }}
+                    >
+                      {ex.short}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
         </header>
 
-        {/* ── ask box: always visible, plain words, clickable examples ── */}
-        <section className="cg-ask" aria-label="Ask Cascade">
-          <div className="cg-ask-head">
-            <h2 className="cg-h3">{askLabel}</h2>
-            <p className="cg-prose">No technical knowledge needed. Say what you sell, what you rely on, or where you work.</p>
-          </div>
-          <form
-            className="cg-ask-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              runEngine();
-            }}
-          >
-            <textarea
-              className="cg-input"
-              maxLength={500}
-              value={seedText}
-              onChange={(e) => setSeedText(e.target.value)}
-              aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
-              placeholder={
-                engineMode === "circumstances"
-                  ? "e.g. I sell strawberries at a roadside stand in Western Australia…"
-                  : "e.g. Woolworths online orders stopped after a cyber attack…"
-              }
-            />
-            <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
-              {engineBusy ? "Investigating…" : "Investigate"}
-              {!engineBusy && <ArrowRight size={15} aria-hidden />}
-            </button>
-          </form>
-          {engineError && <p className="cg-error">{engineError}</p>}
-          {engineMode === "circumstances" && (
-            <div className="cg-examples">
-              <span className="cg-examples-label">Try an example</span>
-              <div className="flex flex-wrap gap-2">
-                {CIRCUMSTANCE_EXAMPLES.map((ex) => (
-                  <button
-                    key={ex}
-                    type="button"
-                    className="cg-ex"
-                    onClick={() => {
-                      setSeedText(ex);
-                      runEngine(ex);
-                    }}
-                  >
-                    {ex}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-
         {/* ── incident picker ──────────────────────────────────────── */}
-        <div className="cg-picker" role="group" aria-label="Choose an incident">
+        <div className="cg-picker" role="group" aria-label="Incidents">
           <span className="cg-picker-label">Incident</span>
+          {/* small screens get one compact select, larger screens keep the pills */}
+          <select
+            className="cg-select cg-picker-select"
+            aria-label="Choose an incident"
+            value={incidentId}
+            onChange={(e) => pickIncident(e.target.value)}
+          >
+            {seed.incidents.map((i) => (
+              <option key={i.id} value={i.id}>{i.org}</option>
+            ))}
+          </select>
           <div className="cg-picker-scroll">
             {seed.incidents.map((i) => (
               <button
@@ -594,7 +630,17 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             <div className="cg-stagebar">
               <div className="cg-seg" role="tablist" aria-label="Timeline mode">
                 {MODES.map((m) => (
-                  <button key={m.id} type="button" title={m.hint} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
+                  <button
+                    key={m.id}
+                    type="button"
+                    title={m.hint}
+                    aria-pressed={mode === m.id}
+                    onClick={() => {
+                      setPlaying(false);
+                      setMode(m.id);
+                      if (m.id !== "detonate" && selectedSim) setSelectedNodeId(null);
+                    }}
+                  >
                     {m.label}
                   </button>
                 ))}
@@ -643,21 +689,38 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             {/* replay slider */}
             {mode === "replay" && (
               <div className="cg-bar cg-fadein">
+                <button
+                  type="button"
+                  className="cg-btn cg-play"
+                  aria-label={playing ? "Pause replay" : "Play replay"}
+                  disabled={lastStep === 0}
+                  onClick={() => {
+                    if (!playing && shownStep >= lastStep) setStepIndex(0);
+                    setPlaying((p) => !p);
+                  }}
+                >
+                  {playing ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
+                  {playing ? "Pause" : "Play"}
+                </button>
                 <div className="cg-field cg-field-grow">
                   <span className="cg-field-label">What was known on</span>
                   <input
                     type="range"
                     min={0}
-                    max={Math.max(0, steps.length - 1)}
-                    value={Math.min(stepIndex, Math.max(0, steps.length - 1))}
-                    onChange={(e) => setStepIndex(Number(e.target.value))}
+                    max={lastStep}
+                    value={shownStep}
+                    onChange={(e) => {
+                      setPlaying(false);
+                      setStepIndex(Number(e.target.value));
+                    }}
                     className="cg-range min-w-[180px] flex-1"
                     aria-label="Replay timeline"
                   />
                 </div>
                 <span className="cg-date-chip">{replayStepIso ?? "—"}</span>
+                <span className="cg-meta">{shownStep + 1} of {lastStep + 1}</span>
                 <span className="text-[13px] text-ink-soft">
-                  {steps[Math.min(stepIndex, Math.max(0, steps.length - 1))]?.headline}
+                  {steps[shownStep]?.headline}
                 </span>
               </div>
             )}
@@ -680,7 +743,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); }}
               rippleEdges={showEngineOverlay ? rippleEdges : undefined}
               anchorNote={showEngineOverlay ? anchorNote : null}
-              wrapClassName="h-[clamp(400px,56vh,590px)] lg:h-[clamp(560px,68vh,760px)]"
+              wrapClassName="h-[clamp(340px,46vh,470px)] lg:h-[clamp(420px,60vh,620px)]"
             />
 
             {/* at a glance */}
@@ -712,7 +775,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
           </div>
 
           {/* ── dossier panel ─────────────────────────────────────── */}
-          <aside className="cg-dossier cg-scroll flex w-full flex-col gap-4 p-4 sm:p-5 lg:w-[440px] lg:max-h-[calc(68vh+150px)] lg:overflow-y-auto">
+          <aside className="cg-dossier cg-scroll flex w-full flex-col gap-3.5 p-4 lg:w-[390px] lg:max-h-[calc(60vh+92px)] lg:overflow-y-auto">
             <div className="cg-seg cg-seg-tabs" role="tablist" aria-label="Panel">
               {TABS.map((t) => (
                 <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
@@ -828,9 +891,15 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                         {statusChip(selectedNode.status)}
                         <Chip>{KIND_LABEL[selectedNode.kind] ?? selectedNode.kind}</Chip>
                         <Chip>{orderLabel(selectedNode.order)}</Chip>
+                        {selectedSim && <Chip tone="teal">Simulated</Chip>}
                         {selectedNode.approx && <Chip>Location approximate</Chip>}
                       </div>
                       <h2 className="cg-h2 mt-3">{selectedNode.label}</h2>
+                      {selectedSim && sim && (
+                        <p className="cg-prose mt-2">
+                          Simulated estimate: about {Math.round(selectedSim.probability * 100)}% likely over {HORIZONS[sim.horizonHours].label}. This is a model result, not evidence.
+                        </p>
+                      )}
                     </div>
 
                     {(selectedNode.metrics ?? []).length > 0 && (
@@ -879,6 +948,30 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                   </>
                 ) : (
                   <>
+                    {mode === "detonate" && sim && (
+                      <div>
+                        <h3 className="cg-section">
+                          If this happened
+                          <span className="cg-count">{sim.nodes.length}</span>
+                        </h3>
+                        <p className="cg-prose mt-2">
+                          Places that could feel a disruption at {sim.originLabel} over {HORIZONS[sim.horizonHours].label}. These are estimates, not facts.
+                        </p>
+                        <div className="mt-2.5 flex flex-col gap-1.5">
+                          {[...sim.nodes].sort((a, b) => b.probability - a.probability).map((n) => (
+                            <button key={n.id} type="button" className="cg-row" onClick={() => selectNode(n.id)}>
+                              <span aria-hidden className="cg-dot cg-dot-estimate" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[13.5px] font-semibold leading-snug">{n.label}</span>
+                                <span className="mt-0.5 block text-[12px] text-ink-faint">
+                                  {Math.round(n.probability * 100)}% likely · {orderLabel(n.order)} · simulated
+                                </span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div>
                       <h3 className="cg-section">Who&apos;s affected</h3>
                       <p className="cg-prose mt-2">
