@@ -80,6 +80,19 @@ const CANONICAL_SOURCES = [`${NODE}/engine/v1/miners`, `${NODE}/engine/v1/intent
  *  facts. */
 const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   {
+    topic: "the assistant itself (who I am / what I can do)",
+    // The intent contract routes every question addressed to the assistant
+    // as "you" here ("What can you do?", "Who are you?", "How can I use
+    // you?") — the assistant IS Telegraph, so these are answered in first
+    // person from the same curated facts and live catalogs, never invented.
+    keys: ["what can you do", "what can u do", "who are you", "who r u", "what are you", "how can i use you", "how do i use you", "how can i use this", "what do you do", "your capabilities", "can you help", "help me", "tell me about yourself", "about you", "what do i ask"],
+    facts: [
+      "I'm Telegraph — the network's own assistant surface: whatever you ask here is classified onto one of the node's canonical intents and routed to registered miners, and questions about Telegraph itself I answer directly from the network's live catalogs and curated knowledge.",
+      "Concretely, I can: explain what Telegraph is and how it works (intents and routing, evaluators and grading, x402 payment, escrow settlement, tokenomics), report live network counts read from the node's public catalogs, introduce Alexandria, the Explorer and the applications built on Telegraph (TruthWire, TrustFilter, ScholarGuard, ReviewRadar), and walk through registering a miner with its YAML descriptor.",
+      "To use me, just ask in plain language: your question is tagged with an intent, routed to miners that passed evaluation for that intent, and the winning answer settles on-chain with a receipt — asking about Telegraph itself gets a direct, sourced answer like this one.",
+    ],
+  },
+  {
     topic: "telegraph protocol overview",
     keys: ["what is telegraph", "telegraph protocol", "about telegraph", "telegraph network", "what is the telegraph"],
     facts: [
