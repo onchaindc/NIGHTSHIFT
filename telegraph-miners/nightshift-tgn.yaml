@@ -48,6 +48,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Curated topic name (telegraph protocol overview, alexandria, explorer, miner registration, intents board, escrow)"
+          - name: "question"
+            type: "string"
+            intents: ['*']
+            description: "The question about Telegraph (canonical intent param)"
 
 input_schema:
   type: object
@@ -120,6 +124,7 @@ intent_mapping:
   TELEGRAPH_KNOWLEDGE_GENERAL:
     endpoint: "/api/miner/tgn"
     input:
+      question: { from: question }
       query: { from: query }
       topic: { from: topic }
     output:

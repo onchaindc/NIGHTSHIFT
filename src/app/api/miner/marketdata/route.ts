@@ -1,21 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { jsonHeaders, param } from "@/lib/minerx";
-import { postToGet } from "@/lib/minerx";
+import { jsonHeaders, param, postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
  * Track 1 miner endpoint — FINANCIAL_DATA_GENERAL.
  *
- * Answers "give me the market cap and volume for <equity>" — the beyond-a-
- * single-price financial statistics: market cap, volume, previous close,
- * 52-week range and exchange, from a receipted keyless read of
- * stockanalysis.com's quote API. ASX codes read under the asx- slug; US
- * equities try the nasdaq- and nyse- slugs. The currency is stated per
- * exchange (AUD for ASX, USD for US) rather than guessed from the number.
+ * Answers "give me the market cap and volume for <asset>" — the beyond-a-
+ * single-price financial statistics. Canonical intent contract (the node
+ * grades market_cap_usd as the scored field): the question's asset is read
+ * from the `asset` param or the plain-language text (ticker, exchange-
+ * suffixed code, or a well-known company/token NAME — Apple, BHP, Bitcoin),
+ * equities come from a receipted keyless read of stockanalysis.com's quote
+ * API (ASX quotes under the asx- slug, US under s/<ticker>), and known
+ * crypto tokens come from CoinGecko's keyless simple-price API. Market cap
+ * and volume are always emitted in USD: ASX figures are converted at the
+ * live AUD→USD rate (Coinbase, keyless) rather than guessed. The currency is
+ * stated per exchange (AUD for ASX, USD for US) alongside the USD figures.
  *
- * Honest negatives: no ticker in the question is symbol_not_identified; an
- * unknown ticker that fails every exchange slug is not_listed; a failed read
- * is upstream_error with every scored field null.
+ * Honest negatives: no asset in the question is symbol_not_identified; an
+ * unknown asset that fails every slug is not_listed; a failed read is
+ * upstream_error with every scored field null.
  */
 
 export const runtime = "nodejs";
@@ -25,18 +29,23 @@ const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
 const SOURCE = "stockanalysis.com quote API (keyless)";
+const FX_SOURCE = "Coinbase exchange-rates feed (api.coinbase.com, keyless)";
 
 export interface MarketDataAnswer {
   available: boolean;
   verified: boolean;
   label: string;
   verdict: "quoted" | "stale_quote" | "symbol_not_identified" | "not_listed" | "upstream_error";
+  asset: string | null;
   symbol: string | null;
   exchange: string | null;
   currency: string | null;
   price: number | null;
   market_cap: number | null;
+  market_cap_usd: number | null;
   volume: number | null;
+  volume_24h_usd: number | null;
+  metrics: string | null;
   previous_close: number | null;
   week52_high: number | null;
   week52_low: number | null;
@@ -55,12 +64,16 @@ function answer(partial: Partial<MarketDataAnswer> & Pick<MarketDataAnswer, "ver
     available: false,
     verified: false,
     label: "",
+    asset: null,
     symbol: null,
     exchange: null,
     currency: null,
     price: null,
     market_cap: null,
+    market_cap_usd: null,
     volume: null,
+    volume_24h_usd: null,
+    metrics: null,
     previous_close: null,
     week52_high: null,
     week52_low: null,
@@ -77,13 +90,89 @@ function answer(partial: Partial<MarketDataAnswer> & Pick<MarketDataAnswer, "ver
   return out;
 }
 
-function resolveSymbol(query: string, stated: string): string | null {
-  const statedTrim = stated.trim().toUpperCase().replace(/\.(AX|TO|L)$/g, "");
-  if (/^[A-Z]{1,5}$/.test(statedTrim)) return statedTrim;
-  const dot = query.toUpperCase().match(/\b([A-Z]{1,5})\.(AX|TO|L)\b/);
-  if (dot) return dot[1];
+/** Well-known companies and tokens by name — the common asks, not a registry.
+ *  ASX names resolve to their exchange codes; US/global to Nasdaq/NYSE
+ *  tickers; tokens to CoinGecko ids. */
+const NAMES: Record<string, { ticker: string; market: "asx" | "us" }> = {
+  bhp: { ticker: "BHP", market: "asx" }, rio: { ticker: "RIO", market: "asx" }, "rio tinto": { ticker: "RIO", market: "asx" },
+  fortescue: { ticker: "FMG", market: "asx" }, cba: { ticker: "CBA", market: "asx" }, "commonwealth bank": { ticker: "CBA", market: "asx" },
+  westpac: { ticker: "WBC", market: "asx" }, nab: { ticker: "NAB", market: "asx" }, "national australia bank": { ticker: "NAB", market: "asx" },
+  anz: { ticker: "ANZ", market: "asx" }, mqg: { ticker: "MQG", market: "asx" }, macquarie: { ticker: "MQG", market: "asx" },
+  csl: { ticker: "CSL", market: "asx" }, woolworths: { ticker: "WOW", market: "asx" }, wow: { ticker: "WOW", market: "asx" },
+  coles: { ticker: "COL", market: "asx" }, wesfarmers: { ticker: "WES", market: "asx" }, telstra: { ticker: "TLS", market: "asx" },
+  woodside: { ticker: "WDS", market: "asx" }, santos: { ticker: "STO", market: "asx" }, qantas: { ticker: "QAN", market: "asx" },
+  transurban: { ticker: "TCL", market: "asx" }, "goodman group": { ticker: "GMG", market: "asx" }, "scentre group": { ticker: "SCG", market: "asx" },
+  apple: { ticker: "AAPL", market: "us" }, microsoft: { ticker: "MSFT", market: "us" }, alphabet: { ticker: "GOOGL", market: "us" },
+  google: { ticker: "GOOGL", market: "us" }, amazon: { ticker: "AMZN", market: "us" }, tesla: { ticker: "TSLA", market: "us" },
+  meta: { ticker: "META", market: "us" }, nvidia: { ticker: "NVDA", market: "us" }, netflix: { ticker: "NFLX", market: "us" },
+  "berkshire hathaway": { ticker: "BRK.B", market: "us" }, "jpmorgan": { ticker: "JPM", market: "us" }, "jpmorgan chase": { ticker: "JPM", market: "us" },
+  visa: { ticker: "V", market: "us" }, mastercard: { ticker: "MA", market: "us" }, walmart: { ticker: "WMT", market: "us" },
+  amd: { ticker: "AMD", market: "us" }, intel: { ticker: "INTC", market: "us" }, coinbase: { ticker: "COIN", market: "us" },
+  palantir: { ticker: "PLTR", market: "us" }, boeing: { ticker: "BA", market: "us" }, "coca cola": { ticker: "KO", market: "us" },
+  "coca-cola": { ticker: "KO", market: "us" }, mcdonald: { ticker: "MCD", market: "us" }, pfizer: { ticker: "PFE", market: "us" },
+  disney: { ticker: "DIS", market: "us" }, oracle: { ticker: "ORCL", market: "us" }, salesforce: { ticker: "CRM", market: "us" },
+  ibm: { ticker: "IBM", market: "us" }, ford: { ticker: "F", market: "us" }, "general motors": { ticker: "GM", market: "us" },
+};
+
+/** Known crypto tokens by name — CoinGecko ids (keyless simple-price API). */
+const TOKENS: Record<string, string> = {
+  bitcoin: "bitcoin", btc: "bitcoin", ethereum: "ethereum", eth: "ethereum",
+  solana: "solana", sol: "solana", cardano: "cardano", ada: "cardano",
+  ripple: "ripple", xrp: "ripple", dogecoin: "dogecoin", doge: "dogecoin",
+  polkadot: "polkadot", dot: "polkadot", chainlink: "chainlink", link: "chainlink",
+  avalanche: "avalanche-2", polygon: "matic-network",
+  uniswap: "uniswap", litecoin: "litecoin", ltc: "litecoin", tether: "tether",
+  "usdc": "usd-coin", bnb: "binancecoin", "binance coin": "binancecoin",
+  tron: "tron", shiba: "shiba-inu", "shiba inu": "shiba-inu", cosmos: "cosmos",
+};
+
+let audUsdCache: { rate: number; at: number } | null = null;
+async function audToUsd(): Promise<number | null> {
+  if (audUsdCache && Date.now() - audUsdCache.at < 300_000) return audUsdCache.rate;
+  try {
+    const res = await fetch("https://api.coinbase.com/v2/exchange-rates?currency=AUD", {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { data?: { rates?: Record<string, string> } };
+    const rate = Number(body.data?.rates?.USD);
+    if (!Number.isFinite(rate) || rate <= 0) return null;
+    audUsdCache = { rate, at: Date.now() };
+    return rate;
+  } catch {
+    return null;
+  }
+}
+
+function resolveAsset(stated: string, query: string): { symbol: string; market: "asx" | "us" | "token"; display: string } | null {
+  const statedTrim = stated.trim();
+  const lower = statedTrim.toLowerCase();
+  // A token name wins when stated directly.
+  if (TOKENS[lower]) return { symbol: TOKENS[lower], market: "token", display: statedTrim };
+  if (NAMES[lower]) return { symbol: NAMES[lower].ticker, market: NAMES[lower].market, display: statedTrim };
+  // An explicit ticker in the stated param: AUD/AUS context from the question
+  // routes to the ASX slug, otherwise the US slug.
+  const ticker = statedTrim.toUpperCase().replace(/\.(AX|TO|L)$/g, "");
+  if (/^[A-Z]{1,5}$/.test(ticker)) {
+    const market: "asx" | "us" = /\.AX\b/i.test(`${statedTrim} ${query}`) || /asx|australian/i.test(query) ? "asx" : "us";
+    return { symbol: ticker, market, display: statedTrim };
+  }
+  // Company/token names in the question text (case-insensitive multi-word
+  // match, longest first so "commonwealth bank" beats "bank").
+  const text = `${statedTrim} ${query}`.toLowerCase();
+  for (const key of [...Object.keys(NAMES), ...Object.keys(TOKENS)].sort((a, b) => b.length - a.length)) {
+    if (new RegExp(`\\b${key.replace(/[-]/g, "\\$&")}\\b`).test(text)) {
+      if (key in TOKENS) return { symbol: TOKENS[key], market: "token", display: key };
+      return { symbol: NAMES[key].ticker, market: NAMES[key].market, display: key };
+    }
+  }
+  // An ALL-CAPS token in the question (the classic "price of NVDA?" ask).
   const upper = query.match(/\b[A-Z]{2,5}\b/);
-  if (upper && !["THE", "AND", "FOR", "AUD", "USD", "ASX", "CAP", "NOW"].includes(upper[0])) return upper[0];
+  if (upper && !["THE", "AND", "FOR", "AUD", "USD", "ASX", "CAP", "NOW", "WHAT", "IS"].includes(upper[0])) {
+    return { symbol: upper[0], market: "us", display: upper[0] };
+  }
   return null;
 }
 
@@ -98,6 +187,22 @@ async function readSlug(slug: string): Promise<{ status: number; data: Record<st
   return { status: res.status, data: body?.data ?? null };
 }
 
+async function readToken(id: string): Promise<{ usd: number; mcapUsd: number | null; volUsd: number | null } | null> {
+  try {
+    const res = await fetch(
+      `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(id)}&vs_currencies=usd&include_market_cap=true&include_24hr_vol=true`,
+      { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12_000), cache: "no-store" },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as Record<string, { usd?: number; usd_market_cap?: number; usd_24h_vol?: number }>;
+    const row = body[id];
+    if (!row || typeof row.usd !== "number") return null;
+    return { usd: row.usd, mcapUsd: typeof row.usd_market_cap === "number" ? row.usd_market_cap : null, volUsd: typeof row.usd_24h_vol === "number" ? row.usd_24h_vol : null };
+  } catch {
+    return null;
+  }
+}
+
 function fmtBig(n: number | null): string {
   if (n === null) return "?";
   if (Math.abs(n) >= 1e12) return `${(n / 1e12).toFixed(2)}T`;
@@ -108,21 +213,54 @@ function fmtBig(n: number | null): string {
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = param(url, ["query", "q"]);
-  const stated = param(url, ["symbol", "ticker", "code", "company"]);
+  const query = param(url, ["query", "q", "question"]);
+  const stated = param(url, ["asset", "symbol", "ticker", "code", "company"]);
 
-  const symbol = resolveSymbol(query, stated);
-  if (!symbol) {
+  const asset = resolveAsset(stated, query);
+  if (!asset) {
     return NextResponse.json(
-      answer({ verdict: "symbol_not_identified", confidence: 0.05, reason: "No ticker in the question — no statistics are guessed." }),
+      answer({ verdict: "symbol_not_identified", confidence: 0.05, reason: "No company, ticker or token in the question — no statistics are guessed." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
 
-  const isAsx = /(\.AX\b|asx)/i.test(`${stated} ${query}`);
-  // stockanalysis slugs verified live 2026-12-27: ASX quotes under a/asx-CODE,
-  // US equities under s/<lowercase ticker> (nasdaq-/nyse- slugs are 404).
-  const slugs = isAsx ? [`a/asx-${symbol}`] : [`s/${symbol.toLowerCase()}`];
+  // Crypto lane: CoinGecko returns the USD figures directly.
+  if (asset.market === "token") {
+    const tok = await readToken(asset.symbol);
+    if (!tok) {
+      return NextResponse.json(
+        answer({ verdict: "upstream_error", asset: asset.display, symbol: asset.symbol.toUpperCase(), confidence: 0.1, reason: `CoinGecko's keyless price API did not return ${asset.display} — no statistics are guessed.` }),
+        { headers: jsonHeaders(60, 600) },
+      );
+    }
+    const metrics = `price USD ${tok.usd.toFixed(4)}, market cap USD ${fmtBig(tok.mcapUsd)}, 24h volume USD ${fmtBig(tok.volUsd)}`;
+    return NextResponse.json(
+      answer({
+        available: true,
+        verified: true,
+        verdict: "quoted",
+        asset: asset.display,
+        symbol: asset.symbol.toUpperCase(),
+        exchange: "crypto",
+        currency: "USD",
+        price: tok.usd,
+        market_cap_usd: tok.mcapUsd,
+        market_cap: tok.mcapUsd,
+        volume_24h_usd: tok.volUsd,
+        volume: tok.volUsd,
+        metrics,
+        as_of: new Date().toISOString(),
+        confidence: 0.93,
+        source: "CoinGecko simple price API (keyless)",
+        reason: `CoinGecko's keyless simple-price API returned live USD figures for ${asset.display}.`,
+        answer: `${asset.display} trades at $${tok.usd.toFixed(4)} USD with a market cap of ${fmtBig(tok.mcapUsd)} USD and 24-hour volume of ${fmtBig(tok.volUsd)} USD.`,
+      }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
+
+  // Equity lane: ASX quotes under a/asx-CODE, US under s/<ticker>.
+  const slugs = asset.market === "asx" ? [`a/asx-${asset.symbol}`] : [`s/${asset.symbol.toLowerCase()}`];
 
   let data: Record<string, unknown> | null = null;
   let usedSlug: string | null = null;
@@ -139,7 +277,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     }
   } catch (err) {
     return NextResponse.json(
-      answer({ verdict: "upstream_error", symbol, confidence: 0.1, reason: `Quote read failed (${err instanceof Error ? err.message : String(err)}); no statistics are guessed.` }),
+      answer({ verdict: "upstream_error", asset: asset.display, symbol: asset.symbol, confidence: 0.1, reason: `Quote read failed (${err instanceof Error ? err.message : String(err)}); no statistics are guessed.` }),
       { headers: jsonHeaders(30, 300) },
     );
   }
@@ -150,15 +288,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       answer({
         verdict: "not_listed",
-        symbol,
+        asset: asset.display,
+        symbol: asset.symbol,
         confidence: 0.7,
-        reason: `No quote found for "${symbol}" under ${slugs.join(" or ")} (last HTTP ${lastStatus}) — the ticker may not be listed on the covered exchanges (ASX/Nasdaq/NYSE).`,
+        reason: `No quote found for "${asset.display}" under ${slugs.join(" or ")} (last HTTP ${lastStatus}) — the asset may not be listed on the covered markets (ASX/Nasdaq/NYSE or CoinGecko).`,
       }),
       { headers: jsonHeaders(60, 600) },
     );
   }
 
-  const exchange = usedSlug?.startsWith("a/") ? "ASX" : "US";
+  const exchange = asset.market === "asx" ? "ASX" : "US";
   const currency = exchange === "ASX" ? "AUD" : "USD";
   const tradeDate = typeof data.td === "string" ? (data.td as string) : null;
   const asOf = typeof data.u === "string" ? (data.u as string) : null;
@@ -167,18 +306,31 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const mc = num(data.mc);
   const vol = num(data.v);
   const cp = num(data.cp);
+  // The scored field is USD: AUD quotes convert at the live Coinbase rate,
+  // USD quotes pass through. A failed FX read leaves market_cap_usd null
+  // rather than substituting the AUD number.
+  const rate = currency === "AUD" ? await audToUsd() : 1;
+  const mcapUsd = mc !== null && rate !== null ? mc * rate : null;
+  const volUsd = vol !== null && rate !== null ? vol * rate : null;
+  const cur = currency === "AUD" ? "A$" : "$";
+  const metrics = `price ${cur}${price.toFixed(2)}, market cap ${currency} ${fmtBig(mc)}, market cap USD ${fmtBig(mcapUsd)}, 24h volume ${currency} ${fmtBig(vol)}, 52-week range ${cur}${num(data.l52)?.toFixed(2) ?? "?"}–${cur}${num(data.h52)?.toFixed(2) ?? "?"}${cp !== null ? `, day change ${cp.toFixed(2)}%` : ""}`;
+  const usdNote = currency === "AUD" ? ` (USD figures converted at the live AUD→USD rate of ${rate?.toFixed(4) ?? "?"}, ${FX_SOURCE})` : "";
 
   return NextResponse.json(
     answer({
       available: true,
       verified: true,
       verdict: stale ? "stale_quote" : "quoted",
-      symbol,
+      asset: asset.display,
+      symbol: asset.symbol,
       exchange,
       currency,
       price,
       market_cap: mc,
+      market_cap_usd: mcapUsd,
       volume: vol,
+      volume_24h_usd: volUsd,
+      metrics,
       previous_close: num(data.cl),
       week52_high: num(data.h52),
       week52_low: num(data.l52),
@@ -186,8 +338,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       trade_date: tradeDate,
       as_of: asOf,
       confidence: stale ? 0.75 : 0.94,
-      reason: `stockanalysis.com quote API returned live statistics for ${symbol} under ${usedSlug} (exchange ${exchange}, trade date ${tradeDate ?? "unknown"}).`,
-      answer: `${symbol} (${exchange}, ${currency}): price ${currency === "AUD" ? "A$" : "$"}${price.toFixed(2)}${cp !== null ? ` (${cp >= 0 ? "+" : ""}${cp.toFixed(2)}%)` : ""}${mc !== null ? `, market cap ${fmtBig(mc)}` : ", market cap not carried by this quote endpoint (no proxy)"}, volume ${fmtBig(vol)}, previous close ${num(data.cl)?.toFixed(2) ?? "?"}, 52-week range ${num(data.l52)?.toFixed(2) ?? "?"}–${num(data.h52)?.toFixed(2) ?? "?"}, trade date ${tradeDate ?? asOf ?? "unknown"}. Source: ${SOURCE}.`,
+      reason: `stockanalysis.com quote API returned live statistics for ${asset.display} under ${usedSlug} (exchange ${exchange}, trade date ${tradeDate ?? "unknown"}).${usdNote}`,
+      answer: `${asset.display} has a market cap of ${fmtBig(mcapUsd)} USD (${currency === "AUD" ? `A${cur}${fmtBig(mc)}` : `${cur}${fmtBig(mc)}`}) and a trading volume of ${fmtBig(volUsd)} USD in the last 24 hours${cp !== null ? `, day change ${cp >= 0 ? "+" : ""}${cp.toFixed(2)}%` : ""}. Source: ${SOURCE}${currency === "AUD" ? " + Coinbase FX" : ""}.`,
     }),
     { headers: jsonHeaders(stale ? 900 : 60, stale ? 3600 : 900) },
   );

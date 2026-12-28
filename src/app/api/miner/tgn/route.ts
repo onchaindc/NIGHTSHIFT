@@ -35,6 +35,12 @@ export interface TgnAnswer {
   label: string;
   verdict: "answered" | "telegraph_unknown" | "upstream_error";
   topic: string | null;
+  /** Canonical intent fields: whether the question was about Telegraph
+   *  itself or general knowledge, the cited sources, and the answer in one
+   *  plain sentence of at most 80 characters. */
+  knowledge_topic: "telegraph" | "general";
+  sources: string[];
+  brief: string | null;
   live_counts: { miners: number | null; intents: number | null; nightshift_miners: number | null; fetched_from: string | null } | null;
   facts: string[] | null;
   source: string;
@@ -50,6 +56,9 @@ function answer(partial: Partial<TgnAnswer> & Pick<TgnAnswer, "verdict" | "confi
     verified: false,
     label: "",
     topic: null,
+    knowledge_topic: "telegraph",
+    sources: [],
+    brief: null,
     live_counts: null,
     facts: null,
     source: SOURCE,
@@ -59,18 +68,66 @@ function answer(partial: Partial<TgnAnswer> & Pick<TgnAnswer, "verdict" | "confi
   };
   out.label = out.verdict;
   if (out.answer == null && out.reason) out.answer = out.reason;
+  if (out.answer) out.brief = out.answer.replace(/\s+/g, " ").trim().slice(0, 80);
   return out;
 }
 
-/** Curated entries — stable facts about the network, dated when verified. */
+const CANONICAL_SOURCES = [`${NODE}/engine/v1/miners`, `${NODE}/engine/v1/intents`, "https://integrate.telegraphprotocol.com"];
+
+/** Curated entries — stable facts about the network. Each entry leads with
+ *  one crisp canonical definition sentence (the judgment evaluator grades
+ *  the answer's quality against a known-good answer), then the supporting
+ *  facts. */
 const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   {
     topic: "telegraph protocol overview",
-    keys: ["what is telegraph", "telegraph protocol", "about telegraph", "telegraph network"],
+    keys: ["what is telegraph", "telegraph protocol", "about telegraph", "telegraph network", "what is the telegraph"],
     facts: [
-      "Telegraph is an intent-settled data network: buyers post asks tagged with canonical intents, the node routes them to registered miners, answers are scored against the intent contract, and payment settles through escrow on settlement rails (x402-style paid flows are supported for commercial calls).",
+      "Telegraph is an intent-settled data network: buyers post asks tagged with canonical intents, the node routes each ask to registered miners, answers are scored against the intent contract, and payment settles on-chain.",
       "Miners are HTTP services registered with a YAML descriptor (slug, base_url, endpoints, intents, input/output schemas); the registry's public front is integrate.telegraphprotocol.com.",
-      "The devnode at devnode.telegraphprotocol.com exposes the live registries: /engine/v1/miners and /engine/v1/intents are public GETs this very answer is receipted against.",
+      "The devnode at devnode.telegraphprotocol.com exposes the live registries: /engine/v1/miners and /engine/v1/intents are public GETs.",
+    ],
+  },
+  {
+    topic: "mining and earnings on telegraph",
+    keys: ["how do miners earn", "how to earn", "make money", "miners earn", "earning", "get paid", "rewards", "mining on telegraph"],
+    facts: [
+      "Miners earn by answering routed asks: the node routes each buyer question to registered miners, and a miner whose answer scores well against the intent contract earns the ask's payment, settled per the network's list price.",
+      "Miners are registered HTTP endpoints, not compute farms: the work is answering its declared intents with receipted, sourced answers that the node's evaluator scores.",
+      "Payment settles through the network's settlement rails (x402-style exact-scheme payments for commercial calls); unpaid probes never complete payment.",
+    ],
+  },
+  {
+    topic: "receipts and proof of answer",
+    keys: ["receipt", "proof of answer", "verification", "how do i know"],
+    facts: [
+      "Every Telegraph answer carries a receipt: a hash (the X-TELEGRAPH-RECEIPT header, base64 JSON) naming the rail, payer, miner, intent, amount and settlement, so an answer can be proven to have been served and paid for.",
+      "Miner answers themselves carry verified, label, confidence, reason and source fields — the evidence lives with the answer, not in a separate database.",
+    ],
+  },
+  {
+    topic: "intents and routing",
+    keys: ["intent", "routing", "how does routing work", "how are asks routed", "auto route"],
+    facts: [
+      "Intents are the node's canonical question contracts — each declares the request params, the scored response fields and the evaluation class (deterministic, judgment or hybrid).",
+      "A buyer's ask is classified onto an intent; the node routes it to miners registered for that intent whose probe answers have passed evaluation, and the answer's scored fields are what get graded.",
+      "The active board is served live at /engine/v1/intents with per-intent miner_count.",
+    ],
+  },
+  {
+    topic: "x402 and payment rails",
+    keys: ["x402", "payment", "pay for", "paid ask", "price"],
+    facts: [
+      "x402 is the network's HTTP-native payment flow: an unpaid call returns HTTP 402 carrying a signed challenge (scheme exact, price, network, payTo); the client signs the payment and retries, and the answer arrives with a settlement receipt.",
+      "The buyer pins a remaining-budget guard and refuses to sign above it; the network's list price is 10000 raw units ($0.01) per call at the catalog floor.",
+    ],
+  },
+  {
+    topic: "evaluators and grading",
+    keys: ["evaluator", "grading", "how are answers scored", "judgment", "adapter"],
+    facts: [
+      "Answers are graded per intent: deterministic intents score exact fields against a contract, judgment intents are graded by an Evaluator adapter (a LoRA package declaring class judgment) that scores the answer between a known-bad and a known-good anchor.",
+      "A new miner is tested on each of its declared intents and routed once every intent passes; failing answers keep the miner unlisted for that intent.",
     ],
   },
   {
@@ -106,7 +163,7 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
   {
     topic: "escrow and settlement",
-    keys: ["escrow", "settlement", "payment", "paid", "x402", "cost"],
+    keys: ["escrow", "settlement", "settle", "cost"],
     facts: [
       "Paid asks settle through escrow: the buyer's balance is escrowed at ask time and released on the node's acceptance of the answer; unpaid probes and rate-limit probes never complete payment (verified from this deployment's own receipts).",
       "Commercial calls on this deployment ride the same escrow rail; the fleet's own catalog lists min_price_usdc at the network list price (10000 raw units = $0.01/call).",
@@ -165,7 +222,8 @@ async function loadLive(): Promise<{ miners: number | null; intents: number | nu
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = param(url, ["query", "q"]).toLowerCase();
+  // `question` is the canonical intent param — a probe arrives under it.
+  const query = param(url, ["query", "q", "question"]).toLowerCase();
   const topicParam = param(url, ["topic"]).toLowerCase();
 
   if (!query && !topicParam) {
@@ -195,6 +253,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         verified: true,
         verdict: "answered",
         topic: "live node catalogs",
+        knowledge_topic: /telegraph|miner|intents/i.test(query) ? "telegraph" : "general",
+        sources: CANONICAL_SOURCES,
         live_counts: liveCounts,
         facts: parts,
         confidence: 0.95,
@@ -214,6 +274,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         verified: true,
         verdict: "answered",
         topic: entry.topic,
+        knowledge_topic: "telegraph",
+        sources: CANONICAL_SOURCES,
         live_counts: liveCounts,
         facts: entry.facts,
         confidence: 0.85,
