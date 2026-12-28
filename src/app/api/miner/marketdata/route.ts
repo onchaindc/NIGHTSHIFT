@@ -187,6 +187,29 @@ async function readSlug(slug: string): Promise<{ status: number; data: Record<st
   return { status: res.status, data: body?.data ?? null };
 }
 
+/** The US quote API carries no market-cap field (verified live 2026-12-27);
+ *  the equity's quote PAGE does. Read it from the same keyless origin and
+ *  parse the Market Cap cell ("3.52T") — a failed page read leaves the
+ *  scored field null rather than substituting a guess. */
+async function readUsMarketCap(ticker: string): Promise<number | null> {
+  try {
+    const res = await fetch(`https://stockanalysis.com/stocks/${encodeURIComponent(ticker.toLowerCase())}/`, {
+      headers: { "User-Agent": UA, Accept: "text/html" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const m = /Market Cap<\/td>\s*<td[^>]*>\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html);
+    if (!m) return null;
+    const value = Number(m[1]);
+    if (!Number.isFinite(value)) return null;
+    const mult: Record<string, number> = { T: 1e12, B: 1e9, M: 1e6, K: 1e3 };
+    return value * (mult[m[2].toUpperCase()] ?? 1);
+  } catch {
+    return null;
+  }
+}
+
 async function readToken(id: string): Promise<{ usd: number; mcapUsd: number | null; volUsd: number | null } | null> {
   try {
     const res = await fetch(
@@ -303,7 +326,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const asOf = typeof data.u === "string" ? (data.u as string) : null;
   const ageDays = tradeDate ? Math.floor((Date.now() - new Date(`${tradeDate}T00:00:00Z`).getTime()) / 86_400_000) : null;
   const stale = ageDays !== null && ageDays > 5;
-  const mc = num(data.mc);
+  const mc = num(data.mc) ?? (asset.market === "us" ? await readUsMarketCap(asset.symbol) : null);
   const vol = num(data.v);
   const cp = num(data.cp);
   // The scored field is USD: AUD quotes convert at the live Coinbase rate,

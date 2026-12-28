@@ -207,7 +207,7 @@ async function monitorQuery(query: string): Promise<NewsMonitorAnswer> {
 // stubbed global fetch); the served route is the minerRoute-wrapped GET.
 export async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? "").trim().slice(0, 240);
+  const query = (url.searchParams.get("q") ?? url.searchParams.get("query") ?? url.searchParams.get("topic") ?? "").trim().slice(0, 240);
   const body = await cached(`newsmonitor:${query.toLowerCase()}`, 300_000, () => monitorQuery(query));
   return NextResponse.json(body, {
     headers: { "Cache-Control": "public, s-maxage=120, stale-while-revalidate=600" },
