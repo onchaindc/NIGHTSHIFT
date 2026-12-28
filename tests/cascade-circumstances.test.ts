@@ -295,8 +295,7 @@ describe("quality guards — headline fragments and outlets never pollute result
       maxQuestions: 6,
     });
     for (const n of run.nodes) {
-      expect(n.question ?? "").not.toMatch(/Surprising|Conversation/);
-      expect(n.question ?? "").not.toBe("What new public reporting exists about Digital?");
+      expect(n.question ?? "").not.toMatch(/Surprising|Digital platforms expand\?|Conversation/);
     }
     for (const b of run.bridges ?? []) {
       expect(["Surprising", "Digital", "Petrol", "Conversation"]).not.toContain(b.from);
@@ -306,7 +305,7 @@ describe("quality guards — headline fragments and outlets never pollute result
     expect(run.asks.some((a) => a.question.includes("FedEx"))).toBe(true);
   });
 
-  it("a single-word org that REPEATS in the full answer still earns a bridge (frequency rule is not over-eager)", () => {
+  it("a single-word org that REPEATS in the full answer still earns a bridge (frequency rule is not over-eager)", async () => {
     // "Boeing" appearing twice in the full receipted answer is a story
     // subject, not a headline fragment — the bridge must survive.
     const bridges = computeBridges(
