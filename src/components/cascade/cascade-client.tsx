@@ -1089,7 +1089,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       className={`cg-choice${engineMode === "circumstances" ? " cg-choice-on" : ""}`}
@@ -1097,7 +1097,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       onClick={() => setEngineMode("circumstances")}
                     >
                       <span className="cg-choice-title">Start with me</span>
-                      <span className="cg-choice-sub">Describe what you do. Cascade works out what you depend on — even things you did not know you relied on.</span>
+                      <span className="cg-choice-sub">What you do. Cascade finds what you depend on.</span>
                     </button>
                     <button
                       type="button"
@@ -1106,7 +1106,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       onClick={() => setEngineMode("incident")}
                     >
                       <span className="cg-choice-title">Start with an incident</span>
-                      <span className="cg-choice-sub">Describe what happened. Cascade follows the consequences outward to other businesses, industries and people.</span>
+                      <span className="cg-choice-sub">What happened. Cascade follows the consequences.</span>
                     </button>
                   </div>
 
