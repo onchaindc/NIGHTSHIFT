@@ -330,7 +330,7 @@ export function CascadeMap({
           const rect = svgRef.current?.getBoundingClientRect();
           setTip({
             label: n.label,
-            sub: `${isSim ? `simulated · p=${probability?.toFixed(2)}` : n.status} · ${n.kind}`,
+            sub: `${isSim ? `simulated · p=${probability?.toFixed(2)}` : n.status} · ${n.kind}${n.approx ? " · location approximate" : ""}`,
             x: e.clientX - (rect?.left ?? 0),
             y: e.clientY - (rect?.top ?? 0),
           });
@@ -352,6 +352,11 @@ export function CascadeMap({
         )}
         {isSim && (
           <circle cx={x} cy={y} r={r + 4} fill="none" stroke="var(--cg-teal)" strokeWidth={1.1} strokeDasharray="3 3" opacity={0.85} vectorEffect="non-scaling-stroke" />
+        )}
+        {n.approx && (
+          // Honest geography: a dashed neutral ring marks an approximate
+          // aggregate anchor, so nobody reads it as a verified pinpoint.
+          <circle cx={x} cy={y} r={r + 7} fill="none" stroke="var(--cg-ink-faint)" strokeWidth={1} strokeDasharray="1.5 3" opacity={0.7} vectorEffect="non-scaling-stroke" />
         )}
         {selected && <circle cx={x} cy={y} r={r + 3.5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.2} vectorEffect="non-scaling-stroke" />}
         {isMoney ? (
@@ -393,7 +398,7 @@ export function CascadeMap({
             modelled
           </text>
         )}
-        <title>{`${n.label} — ${isSim ? "simulated" : n.status}`}</title>
+        <title>{`${n.label} — ${isSim ? "simulated" : n.status}${n.approx ? " (location approximate)" : ""}`}</title>
       </g>
     );
   };
