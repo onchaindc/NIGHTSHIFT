@@ -119,7 +119,7 @@ function SnapshotStrip({ stats, failedNames }: { stats: SnapshotStat[]; failedNa
   return (
     <section aria-label="Operational snapshot" className="mt-4">
       <h2 className="x-label">OPERATIONAL SNAPSHOT</h2>
-      <div className="x-card relative mt-2 overflow-hidden">
+      <div className="x-card relative mt-3 overflow-hidden">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
         <div className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x sm:divide-edge">
           {stats.map((s) => {
@@ -129,22 +129,17 @@ function SnapshotStrip({ stats, failedNames }: { stats: SnapshotStat[]; failedNa
               <Link
                 key={s.key}
                 href={s.href}
-                className="group px-4 py-3.5 transition-colors hover:bg-panel-3 max-sm:odd:border-r max-sm:odd:border-edge max-sm:[&:nth-child(-n+2)]:border-b max-sm:[&:nth-child(-n+2)]:border-edge"
+                className="group px-5 py-5 transition-colors hover:bg-panel-3 max-sm:odd:border-r max-sm:odd:border-edge max-sm:[&:nth-child(-n+2)]:border-b max-sm:[&:nth-child(-n+2)]:border-edge"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className={`tabular text-[26px] font-semibold leading-none tracking-tight ${s.count === null ? "text-ink-faint" : "text-ink"}`}>
+                  <p className={`tabular text-[34px] font-semibold leading-none tracking-tight ${s.count === null ? "text-ink-faint" : "text-ink"}`}>
                     {s.count === null ? "n/a" : s.count}
                   </p>
-                  <Icon
-                    size={15}
-                    strokeWidth={1.8}
-                    aria-hidden
-                    className={`mt-0.5 shrink-0 transition-colors ${
-                      hot ? (s.key === "awaiting" ? "text-amber" : "text-teal") : "text-ink-faint"
-                    }`}
-                  />
+                  <span className={`grid size-9 place-items-center rounded-xl border transition-colors ${hot ? (s.key === "awaiting" ? "border-amber/30 bg-amber/10 text-amber" : "border-teal/30 bg-teal/10 text-teal") : "border-edge bg-panel-2 text-ink-faint"}`}>
+                    <Icon size={16} strokeWidth={1.8} aria-hidden />
+                  </span>
                 </div>
-                <p className="mt-2 text-[11.5px] font-medium text-ink-soft">{s.label}</p>
+                <p className="mt-3 text-[12px] font-medium text-ink-soft">{s.label}</p>
                 <p className={`mt-0.5 text-[10px] leading-tight ${s.why === "failed" ? "text-risk" : "text-ink-faint"}`}>
                   {s.why === "failed" ? "store unreadable" : s.why === "wallet-scoped" ? "wallet-scoped source" : s.key === "buyer" ? "open jobs" : "records"}
                 </p>
@@ -674,20 +669,31 @@ export default async function OverviewPage() {
       ((buyerViews ?? []).length === 0 && (input.commerceJobs ?? []).length === 0));
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9">
-      {/* Header with presence: a real title, the honest state line beside it. */}
-      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-        <div>
-          <p className="x-label !text-[11px]">OVERVIEW</p>
-          <h1 className="x-display-1 mt-2 text-balance text-ink">tasks.</h1>
+    <div className="mx-auto max-w-6xl px-4 py-9 sm:px-6 sm:py-12">
+      {/* Hero header — a real command centre title, with a soft gradient wash
+          behind it so the page opens with presence instead of a bare line. */}
+      <header className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-8 sm:px-8 sm:py-10">
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-teal/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-20 -left-16 size-64 rounded-full bg-amber/10 blur-3xl" />
+        <div className="relative flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="max-w-[60ch]">
+            <p className="x-label !text-[11px]">OVERVIEW</p>
+            <h1 className="mt-2 text-[40px] font-semibold leading-[1.05] tracking-tight text-ink sm:text-[52px]">
+              Your command centre.
+            </h1>
+            <p className="mt-3 max-w-[52ch] text-[14px] leading-relaxed text-ink-soft">
+              Every investigation, run, and approval in one place — what is moving, what waits on you, and what came
+              back. Nothing is estimated; only what actually happened is shown.
+            </p>
+          </div>
+          {failedNames.size > 0 ? (
+            <p className="pb-1.5 text-[11.5px] text-risk" role="status">
+              {`${failedNames.size} record ${failedNames.size === 1 ? "store" : "stores"} unreadable — partial view`}
+            </p>
+          ) : signedIn ? null : (
+            <p className="pb-1.5 text-[11.5px] text-ink-faint">Sign in to read your records</p>
+          )}
         </div>
-        {failedNames.size > 0 ? (
-          <p className="pb-1.5 text-[11.5px] text-risk" role="status">
-            {`${failedNames.size} record ${failedNames.size === 1 ? "store" : "stores"} unreadable — partial view`}
-          </p>
-        ) : signedIn ? null : (
-          <p className="pb-1.5 text-[11.5px] text-ink-faint">Sign in to read your records</p>
-        )}
       </header>
 
       {snapshot.ok ? <SnapshotStrip stats={snapshot.value} failedNames={failedNames} /> : <FailureNote what="operational snapshot" />}
