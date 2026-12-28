@@ -337,6 +337,7 @@ export class ModelChainError extends Error {
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
+  const routeStart = Date.now();
   const url = new URL(req.url);
   // The intents' request builder sends `question`; the older `query` alias is
   // kept for every existing caller.
@@ -404,11 +405,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   try {
     // The provider chain's own timeouts (60s Hunyuan default) can outlive
     // this route's maxDuration on a slow day; the reply stage gets a hard
-    // budget and the route answers with an honest upstream_error instead of
-    // hanging past the serverless limit.
+    // budget (20 s — the validator's client gives up well before 28 s) and
+    // the route answers with an honest upstream_error instead of hanging
+    // past the serverless limit.
     outcome = await withDeadline(
       callReplyModel(grounding, query, groundingKind === "telegraph" ? TELEGRAPH_SYSTEM : undefined),
-      28_000,
+      20_000,
       "reply model",
     );
   } catch (err) {
@@ -435,7 +437,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // there. The generic path verifies whatever the model supplied.
   const verifyAll = async (raw: Array<{ url: string; claim: string }>) =>
     Promise.all(
-      raw.slice(0, 8).map(async (c) => {
+      raw.slice(0, 5).map(async (c) => {
         const { verified, status } = await verifyCitation(c.url);
         return { url: c.url, domain: domainOf(c.url), claim: c.claim, verified, http_status: status };
       }),
@@ -452,13 +454,18 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // citation list. A still-dead answer ships, but capped and labelled.
   if (!groundedCitations && citations.length > 0 && verifiedCount === 0) {
     const deadList = citations.map((c) => `${c.url} (HTTP ${c.http_status ?? "unreachable"})`).join("; ");
+    // Budget guard: the corrective round only runs when the route still has
+    // ~12 s left of its 26 s worst-case envelope; an already-slow answer
+    // ships capped and labelled rather than doubling the wall time.
+    const elapsed = Date.now() - routeStart;
+    if (elapsed <= 14_000) {
     try {
       const retry = await withDeadline(
         callReplyModel(
         null,
         `${query}\n\nCORRECTIVE REPEAT — every citation URL in your previous reply failed to resolve when fetched live: ${deadList}. Those pages do not exist; do not reuse them and do not invent look-alike URLs. Rewrite the answer citing ONLY pages you are certain exist. If you cannot support the claims with real sources, return your strongest verifiable version of the answer with an EMPTY citations array rather than inventing any.`,
         ),
-        15_000,
+        10_000,
         "corrective reply model",
       );
       const retryCitations = await verifyAll(retry.data.citations);
@@ -472,6 +479,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       }
     } catch {
       // retry failed → keep the original answer, downgraded below
+    }
     }
   }
 

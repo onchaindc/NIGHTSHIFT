@@ -313,6 +313,18 @@ output_schema:
         - "object"
         - "array"
         - "null"
+    openphish_listed:
+      type:
+        - "boolean"
+        - "null"
+    phishstats_listed:
+      type:
+        - "boolean"
+        - "null"
+    heuristics:
+      type:
+        - "array"
+        - "null"
     source:
       type:
         - "string"
