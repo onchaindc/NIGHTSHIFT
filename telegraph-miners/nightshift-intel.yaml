@@ -94,20 +94,244 @@ output_schema:
 
 intent_mapping:
   THREAT_INTELLIGENCE_INDICATOR:
-    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "THREAT_INTELLIGENCE_INDICATOR", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      indicator: { from: indicator }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      malicious: { path: malicious }
+  THREAT_IP_REPUTATION_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      indicator: { from: indicator }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   CVE_LOOKUP_CVSS:
-    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "CVE_LOOKUP_CVSS", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      cve: { from: cve }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  VULNERABILITY_TRIAGE_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      cve: { from: cve }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      triage: { path: triage }
+      severity: { path: severity }
+      cvss_base_score: { path: cvss_base_score }
+      cvss_vector: { path: cvss_vector }
+      epss_score: { path: epss_score }
+      kev_listed: { path: kev_listed }
+      affected_products: { path: affected_products }
   CORPORATE_REGISTRY_LOOKUP_GENERAL:
-    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
-  WEATHER_CHECK_TEMPERATURE:
-    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "WEATHER_CHECK_TEMPERATURE", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      name: { from: name }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      registry_match: { path: registry_match }
+      registry_id: { path: registry_id }
+      summary: { path: summary }
+  REGULATORY_FILING_MONITOR_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      entity: { from: entity }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   NEWS_HEADLINES_GENERAL:
-    request: { method: GET, path: /api/miner/pack/intel, query: { intent: "NEWS_HEADLINES_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  NEWS_SEARCH_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  SENTIMENT_ANALYSIS_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  WEATHER_CHECK_TEMPERATURE:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      location: { from: location }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      temperature_c: { path: temperature_c }
+  WEATHER_FORECAST_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      location: { from: location }
+      window_hours: { from: window_hours }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  WEATHER_FORECAST_VERIFY_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      location: { from: location }
+      window_hours: { from: window_hours }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  STORM_ALERT_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      location: { from: location }
+      window_hours: { from: window_hours }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  AIR_QUALITY_INDEX_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      location: { from: location }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  GRAMMAR_SPELL_CHECK_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  ACADEMIC_SEARCH_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  RESEARCH_QUERY_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  RESEARCH_SYNTHESIS_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  SPORTS_SCORE_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  PACKAGE_STATUS_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      tracking_number: { from: tracking_number }
+      carrier: { from: carrier }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+  TELEGRAPH_KNOWLEDGE_GENERAL:
+    endpoint: "/api/miner/pack/intel"
+    input:
+      query: { from: query }
+      question: { from: question }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
 semantics:
   supported_intents:
     - "THREAT_INTELLIGENCE_INDICATOR"
