@@ -21,10 +21,13 @@ import {
   generateFollowUps,
   parseCircumstances,
   planCircumstanceAsks,
+  EMPTY_PROFILE,
+  type CircumstanceProfile,
 } from "@/lib/cascade/circumstances";
 import {
   __setEngineTransportForTests,
   extractEntities,
+  extractFigures,
   runFromSeed,
 } from "@/lib/cascade/engine";
 
@@ -32,6 +35,12 @@ type Stub = (url: string, init?: RequestInit) => { status: number; body: string 
 
 function install(stub: Stub): void {
   __setEngineTransportForTests((url, init) => stub(url, init));
+}
+
+/** Profile for bridge tests — computeBridges takes the full profile now so
+ *  product ripples (the Woolworths → strawberries shape) are testable too. */
+function profileWith(services: string[], products: string[] = []): CircumstanceProfile {
+  return { ...EMPTY_PROFILE, services, products };
 }
 
 const REGISTRY_EMPTY = { status: 200, body: JSON.stringify({ miners: [] }) };
@@ -171,22 +180,35 @@ describe("ripple bridges — found only where receipted answers name both sides"
           answerExcerpt: "Australia Post parcels are delayed; FedEx has seen higher demand as customers switch carriers.",
         },
       ],
-      ["FedEx"],
+      profileWith(["FedEx"]),
     );
     expect(bridges).toHaveLength(1);
     expect(bridges[0].from).toContain("Australia Post");
     expect(bridges[0].to).toBe("FedEx");
+    expect(bridges[0].toKind).toBe("service");
     expect(bridges[0].note).toMatch(/possible ripple/i);
     expect(bridges[0].note).not.toMatch(/will|causes/i);
   });
 
+  it("product ripples: a supply-chain report naming the product beside an org reaches the seller", () => {
+    const bridges = computeBridges(
+      [{ id: "q3", status: "confirmed", answerExcerpt: "Fruit piles up at Perth's biggest market as Woolworths supply chain falters; strawberries sellers feel it." }],
+      profileWith(["Australia Post"], ["strawberries"]),
+    );
+    const productBridge = bridges.find((b) => b.toKind === "product");
+    expect(productBridge).toBeDefined();
+    expect(productBridge!.from).toBe("Woolworths");
+    expect(productBridge!.to).toBe("strawberries");
+    expect(productBridge!.note).toMatch(/possible ripple/i);
+  });
+
   it("never bridges from unknown or empty answers", () => {
-    expect(computeBridges([{ id: "q1", status: "unknown", answerExcerpt: "Australia Post and FedEx both mentioned." }], ["FedEx"])).toHaveLength(0);
-    expect(computeBridges([{ id: "q2", status: "confirmed", answerExcerpt: "" }], ["FedEx"])).toHaveLength(0);
+    expect(computeBridges([{ id: "q1", status: "unknown", answerExcerpt: "Australia Post and FedEx both mentioned." }], profileWith(["FedEx"]))).toHaveLength(0);
+    expect(computeBridges([{ id: "q2", status: "confirmed", answerExcerpt: "" }], profileWith(["FedEx"]))).toHaveLength(0);
   });
 
   it("never bridges on a place name or the service itself", () => {
-    expect(computeBridges([{ id: "q1", status: "confirmed", answerExcerpt: "Western Australia freight and FedEx." }], ["FedEx"])).toHaveLength(0);
+    expect(computeBridges([{ id: "q1", status: "confirmed", answerExcerpt: "Western Australia freight and FedEx." }], profileWith(["FedEx"]))).toHaveLength(0);
   });
 });
 
@@ -221,15 +243,46 @@ describe("quality guards — headline fragments and outlets never pollute result
   it("news outlets never become the disruption side of a bridge", () => {
     const bridges = computeBridges(
       [{ id: "q1", status: "confirmed", answerExcerpt: "GoDaddy jumps on report of takeover offer from Gen Digital - TradingView" }],
-      ["GoDaddy"],
+      profileWith(["GoDaddy"]),
     );
     expect(bridges).toHaveLength(1);
     expect(bridges[0].from).toBe("Gen Digital");
     const outletOnly = computeBridges(
       [{ id: "q2", status: "confirmed", answerExcerpt: "FedEx demand rises - Reuters and Bloomberg both report" }],
-      ["FedEx"],
+      profileWith(["FedEx"]),
     );
     expect(outletOnly).toHaveLength(0);
+  });
+
+  it("the outlet that PUBLISHED the story never becomes an org, question or bridge (live-run regression)", () => {
+    // Live run on 28 Dec 2026: an Australia Post answer sourced from
+    // Information Age produced "What new public reporting exists about
+    // Information Age?" as a depth-2 branch and an Information Age bridge.
+    const ents = extractEntities("Australians report suspicious charges after Australia Post outage - Information Age").filter((e) => e.kind === "org").map((e) => e.value);
+    expect(ents).toContain("Australia Post");
+    expect(ents).not.toContain("Information Age");
+    expect(ents).not.toContain("Aussies");
+    const bridges = computeBridges(
+      [{ id: "q1", status: "confirmed", answerExcerpt: "Suspicious charges reported after Australia Post outage - Information Age" }],
+      profileWith(["Australia Post"]),
+    );
+    expect(bridges.filter((b) => b.from.toLowerCase().includes("information"))).toHaveLength(0);
+  });
+
+  it("collective nouns the public-reading of headlines never become orgs or depth-2 questions", () => {
+    for (const junk of ["Aussies", "People", "Shoppers", "Authorities", "Consumers"]) {
+      const ents = extractEntities(`${junk} react as Woolworths outage continues`).filter((e) => e.kind === "org").map((e) => e.value);
+      expect(ents).not.toContain(junk);
+      expect(ents).toContain("Woolworths");
+    }
+  });
+
+  it("figures a receipted answer carries are extracted verbatim for the losses step", () => {
+    const run = extractFigures("Woolworths lost about A$180m in sales; 12,000 customers affected; 4.2% of revenue; A$3 million cleanup.");
+    const texts = run.map((f) => f.text);
+    expect(texts).toContain("A$180m");
+    expect(run.some((f) => f.kind === "percent" && f.text.includes("4.2"))).toBe(true);
+    expect(run.length).toBeLessThanOrEqual(6);
   });
 });
 
