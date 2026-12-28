@@ -1,5 +1,6 @@
 version: '1'
 kind: miner
+id: 0
 slug: nightshift-counterparty
 protocol: generic
 name: Nightshift Disclosed Counterparties (annual reports, ASX, AusTender)
@@ -20,8 +21,11 @@ description: >-
 base_url: https://nightshift-telegraph.vercel.app
 docs:
   repository: https://github.com/onchaindc/NIGHTSHIFT
+errors:
+  message_path: error
 endpoints:
 - path: /api/miner/counterparty
+  external_path: /api/miner/counterparty
   method: GET
   description: >-
     B2B_IDENTITY_ENRICHMENT_GENERAL: disclosed counterparties for one organisation, from annual

@@ -231,37 +231,27 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  let meta: Record<string, unknown> | null = null;
-  let fallback: { price: number; source: string; confidence: number } | null = null;
+  // Keyless reads first (2026-12-29): Yahoo 429s Vercel egress chronically,
+  // and the old Yahoo-first order made every quote pay the throttle stall
+  // before the ladder even started. Coinbase → Binance.US answer in <1 s;
+  // Yahoo (circuit-protected, see src/lib/yahoo.ts) is the fallback rung
+  // that adds the meta-rich fields when the keyless pair cannot answer.
   const errors: string[] = [];
-  try {
-    meta = await fetchChartMeta(`${symbol}-USD`);
-  } catch (err) {
-    errors.push(`Yahoo: ${err instanceof Error ? err.message : String(err)}`);
-    for (const [name, fn] of [
-      ["Coinbase spot price API", fetchCoinbaseSpot],
-      ["Binance.US ticker API", fetchBinanceUsPrice],
-    ] as const) {
-      try {
-        fallback = { price: await fn(symbol), source: name, confidence: 0.95 };
-        break;
-      } catch (err2) {
-        errors.push(`${name}: ${err2 instanceof Error ? err2.message : String(err2)}`);
-      }
+  let keyless: { price: number; source: string; confidence: number } | null = null;
+  for (const [name, fn] of [
+    ["Coinbase spot price API", fetchCoinbaseSpot],
+    ["Binance.US ticker API", fetchBinanceUsPrice],
+  ] as const) {
+    try {
+      keyless = { price: await fn(symbol), source: name, confidence: 0.95 };
+      break;
+    } catch (err) {
+      errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
     }
-    if (!fallback) {
-      const yahooNotFound = errors.some((e) => e.startsWith("Yahoo:") && e.includes("HTTP 404"));
-      return NextResponse.json(
-        answer({
-          verdict: yahooNotFound ? "not_found_on_yahoo" : "upstream_error",
-          symbol,
-          confidence: 0,
-          reason: `All price reads failed (${errors.join("; ")}); no answer is guessed from a failed read.`,
-        }),
-        { status: 200, headers: { "Cache-Control": "no-store" } },
-      );
-    }
-    const settled = fallback;
+  }
+
+  if (keyless) {
+    const settled = keyless;
     return NextResponse.json(
       answer({
         available: true,
@@ -281,6 +271,26 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         answer: `${symbol} is trading at $${settled.price} USD.`,
       }),
       { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
+    );
+  }
+
+  // Both keyless rungs refused — Yahoo is the meta-rich fallback (its circuit
+  // breaker keeps a chronic 429 from stalling the call), then an honest
+  // all-reads-failed verdict.
+  let meta: Record<string, unknown> | null = null;
+  try {
+    meta = await fetchChartMeta(`${symbol}-USD`);
+  } catch (err) {
+    errors.push(`Yahoo: ${err instanceof Error ? err.message : String(err)}`);
+    const yahooNotFound = errors.some((e) => e.startsWith("Yahoo:") && e.includes("HTTP 404"));
+    return NextResponse.json(
+      answer({
+        verdict: yahooNotFound ? "not_found_on_yahoo" : "upstream_error",
+        symbol,
+        confidence: 0,
+        reason: `All price reads failed (${errors.join("; ")}); no answer is guessed from a failed read.`,
+      }),
+      { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   }
 
