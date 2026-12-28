@@ -158,6 +158,9 @@ const ORG_NOISE = new Set([
   "phases", "phased", "phase", "out", "aging", "aircraft",
   "orders", "order", "fleet", "freighters", "freighter",
   "deliveries", "delivery", "shipments", "shipment",
+  // Commodity and section words from the second live run: "Petrol",
+  // "Conversation" (In Conversation with…) became one-mention questions.
+  "petrol", "fuel", "diesel", "gasoline", "conversation",
 ]);
 
 /** News outlets and publications — they PUBLISH the reports and appear in
@@ -639,6 +642,10 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
 
   const seenOrgs = new Set(seedEntities.filter((e) => e.kind === "org").map((e) => e.value.toLowerCase()));
   let depth2Branches = 0;
+  /** Full receipted answer text per node id — the frequency signal for the
+   *  bridge analysis (excerpts alone cannot tell a headline fragment from a
+   *  story subject). Never persisted on the node: run-local only. */
+  const answerTextById = new Map<string, string>();
 
   const seedNode: EngineNode = {
     id: "seed",
@@ -669,6 +676,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
     let answerEntities: EngineEntity[] = [];
     let answerExcerpt: string | null = null;
     let answerFigures: EngineFigure[] = [];
+    let answerText = "";
     if (run.dryRun) {
       receipt = { httpStatus: null, verdict: null, confidence: null, source: null, retrievedAt: null, costUsd: null, rail: "planned" };
       status = "unknown";
@@ -687,7 +695,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
           costUsd: 0,
           rail: "free",
         };
-        const answerText = envelope && typeof envelope.answer === "string" ? sanitizeAnswerText(envelope.answer) : "";
+        answerText = envelope && typeof envelope.answer === "string" ? sanitizeAnswerText(envelope.answer) : "";
         answerEntities = extractEntities(answerText);
         answerFigures = extractFigures(answerText);
         answerExcerpt = answerText.slice(0, 280) || null;
@@ -726,7 +734,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
             costUsd: answer.costUsd,
             rail: "paid",
           };
-          const answerText = typeof env.answer === "string" ? sanitizeAnswerText(env.answer) : "";
+          answerText = typeof env.answer === "string" ? sanitizeAnswerText(env.answer) : "";
           answerEntities = extractEntities(answerText);
           answerFigures = extractFigures(answerText);
           answerExcerpt = answerText.slice(0, 280) || null;
@@ -758,6 +766,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
       figures: answerFigures.length > 0 ? answerFigures : undefined,
     };
     run.nodes.push(node);
+    if (answerText) answerTextById.set(id, answerText);
     run.edges.push({ from: fromId, to: id, relation: "asks", question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, rail: receipt.rail === "planned" ? "planned" : ask.rail, receipt });
     run.asks.push({ question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, intent: ask.intent, rail: ask.rail, status, costUsd: receipt.costUsd });
 
@@ -787,6 +796,15 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         if (cleanedWords.some((w) => ORG_NOISE.has(w.toLowerCase()))) continue;
         if (cleanedWords.length === 1 && cleaned === cleaned.toUpperCase()) continue;
         const key = cleaned.toLowerCase();
+        // A single capitalized word is only worth a follow-up question when
+        // the answer mentions it MORE THAN ONCE — headline fragments appear
+        // exactly once ("Surprising", "Digital", "Petrol" all slipped through
+        // as one-mention words on the live run); the story's subject repeats.
+        if (cleanedWords.length === 1) {
+          const wordsInAnswer = answerText.split(/[^A-Za-z0-9]+/);
+          const mentions = wordsInAnswer.filter((w) => w.toLowerCase() === key).length;
+          if (mentions < 2) continue;
+        }
         if (seenOrgs.has(key) || key === "nightshift") continue;
         if (GEO_STOP.has(key) || COUNTRIES.some((c) => c.toLowerCase() === key)) continue;
         seenOrgs.add(key);
@@ -819,7 +837,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   if (mode === "circumstances") {
     const profile = parseCircumstances(seedText);
     run.circumstances = profile;
-    run.bridges = computeBridges(run.nodes, profile);
+    run.bridges = computeBridges(run.nodes, profile, answerTextById);
     run.followUps = generateFollowUps(profile, seedText);
     if (run.bridges.length > 0) {
       note(`${run.bridges.length} candidate ripple bridge(s) found in receipted answers — labelled possible, never causal`);
