@@ -245,6 +245,11 @@ interface NwsAlert {
   };
 }
 
+/** Storm-relevance: the intent asks about storm systems, high winds and
+ *  severe-weather disruption — a Frost Advisory or a Dense Fog Advisory in
+ *  the same state must not drive a "Yes, storm alerts" verdict. */
+const STORM_EVENT_RE = /(?:thunderstorm|tornado|hurricane|tropical|storm|flood|flash|wind|gale|surge|blizzard|ice|snow|cyclone|waterspout|dust|typhoon|severe weather)/i;
+
 const SEVERITY_RANK: Record<string, number> = { extreme: 4, severe: 3, moderate: 2, minor: 1, unknown: 0 };
 
 async function nwsAlerts(area: string | null, lat: number | null, lon: number | null): Promise<NwsAlert[]> {
@@ -382,6 +387,43 @@ async function openMeteoForecast(lat: number, lon: number, windowHours: number):
 }
 
 // ---------------------------------------------------------------------------
+// Source 3b: met.no locationforecast — keyless global fallback when Open-
+// Meteo is rate-limited. Compact product carries precipitation per hour and
+// sustained wind (m/s); it publishes NO gust field, so precipitation fills
+// the graded field and the wind is reported honestly in the answer text.
+// ---------------------------------------------------------------------------
+
+async function metNoFallback(lat: number, lon: number, windowHours: number): Promise<ForecastRead & { windKmh: number | null }> {
+  return cached(`metno:${lat.toFixed(2)},${lon.toFixed(2)}`, 15 * 60_000, async () => {
+    const res = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, {
+      headers: {
+        "User-Agent": "NightshiftStorm/1.0 github.com/onchaindc/NIGHTSHIFT ops@nightshift-telegraph.vercel.app",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) throw new Error(`met.no HTTP ${res.status}`);
+    const body = (await res.json()) as {
+      properties?: { timeseries?: { time: string; data: { instant?: { details?: { wind_speed?: number } }; next_1_hours?: { details?: { precipitation_amount?: number } } } }[] };
+    };
+    const ts = body.properties?.timeseries ?? [];
+    const winds: number[] = [];
+    let precip = 0;
+    for (const e of ts.slice(0, Math.max(windowHours, 1))) {
+      const ws = e.data?.instant?.details?.wind_speed;
+      if (typeof ws === "number") winds.push(ws * 3.6);
+      const p = e.data?.next_1_hours?.details?.precipitation_amount;
+      if (typeof p === "number") precip += p;
+    }
+    return {
+      peakGustKmh: null,
+      precipMm: precip > 0 ? Math.round(precip * 10) / 10 : 0,
+      windKmh: winds.length ? Math.round(Math.max(...winds) * 10) / 10 : null,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
 
@@ -417,26 +459,38 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   let worstEvent: string | null = null;
   let worstSeverity: string | null = null;
   let failedSources: string[] = [];
+  let gdacsCount = 0;
 
   // --- NWS (US only) ---
+  let nwsStormCount = 0;
+  let nwsOtherCount = 0;
   if (loc.stateCode || loc.countryCode === "US") {
     try {
       const alerts = await nwsAlerts(loc.stateCode, loc.lat, loc.lon);
       if (alerts.length > 0 && !alertSources.includes("NWS")) alertSources.push("NWS");
-      for (const p of alerts.slice(0, 6).map((f) => f.properties ?? {})) {
+      for (const f of alerts) {
+        const p = f.properties ?? {};
         const sev = (p.severity ?? "unknown").toLowerCase();
-        const rank = SEVERITY_RANK[sev] ?? 0;
-        if (rank > worstRank) { worstRank = rank; worstEvent = p.event ?? null; worstSeverity = sev; }
-        alertList.push({
-          event: p.event ?? "unknown event",
-          area_desc: p.areaDesc ?? null,
-          severity: sev,
-          headline: p.headline ?? null,
-          onset: p.onset ?? null,
-          ends: p.ends ?? null,
-          distance_km: null,
-          source: "NWS",
-        });
+        const ev = p.event ?? "unknown event";
+        if (STORM_EVENT_RE.test(ev)) {
+          nwsStormCount += 1;
+          const rank = SEVERITY_RANK[sev] ?? 0;
+          if (rank > worstRank) { worstRank = rank; worstEvent = ev; worstSeverity = sev; }
+          if (alertList.filter((a) => a.source === "NWS").length < 6) {
+            alertList.push({
+              event: ev,
+              area_desc: p.areaDesc ?? null,
+              severity: sev,
+              headline: p.headline ?? null,
+              onset: p.onset ?? null,
+              ends: p.ends ?? null,
+              distance_km: null,
+              source: "NWS",
+            });
+          }
+        } else {
+          nwsOtherCount += 1;
+        }
       }
     } catch (err) {
       failedSources.push(`NWS: ${err instanceof Error ? err.message : String(err)}`);
@@ -462,6 +516,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         source: "GDACS",
       });
     }
+    gdacsCount = relevant.length;
   } catch (err) {
     failedSources.push(`GDACS: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -469,19 +524,28 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // --- Open-Meteo forecast (fills the graded gust/precip fields) ---
   let gust: number | null = null;
   let precip: number | null = null;
+  let windKmh: number | null = null;
   if (loc.lat !== null && loc.lon !== null) {
     try {
       const f = await openMeteoForecast(loc.lat, loc.lon, windowHours);
       gust = f.peakGustKmh;
       precip = f.precipMm;
-    } catch (err) {
-      failedSources.push(`Open-Meteo forecast: ${err instanceof Error ? err.message : String(err)}`);
+    } catch {
+      try {
+        const m = await metNoFallback(loc.lat, loc.lon, windowHours);
+        precip = m.precipMm;
+        windKmh = m.windKmh;
+        if (!alertSources.includes("met.no")) alertSources.push("met.no");
+      } catch (err) {
+        failedSources.push(`forecast: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 
-  // --- risk composition: active alerts first, forecast second ---
+  // --- risk composition: active storm alerts first, forecast second ---
+  const stormAlertCount = nwsStormCount + gdacsCount;
   let score = 0;
-  if (alertList.length > 0) score = Math.min(0.9, 0.2 * worstRank + 0.02 * alertList.length);
+  if (stormAlertCount > 0) score = Math.min(0.9, 0.2 * worstRank + 0.02 * stormAlertCount);
   if (gust !== null) {
     if (gust >= 120) score = Math.max(score, 0.85);
     else if (gust >= 90) score = Math.max(score, 0.65);
@@ -517,25 +581,29 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // Verdict-first answer text — the judgment evaluator grades this against a
   // reference answer, so lead with Yes/No + the concrete facts, then numbers.
   let verdictText: string;
-  if (alertList.length > 0) {
+  if (stormAlertCount > 0) {
     const named = alertList.slice(0, 3).map((a) => a.event).join("; ");
-    verdictText = `Yes — ${alertList.length} active storm/severe-weather alert${alertList.length === 1 ? "" : "s"} for ${locationLabel}: ${named}. Worst severity: ${worstEvent ?? "unknown"}.`;
+    verdictText = `Yes — ${stormAlertCount} active storm/severe-weather alert${stormAlertCount === 1 ? "" : "s"} for ${locationLabel}: ${named}. Worst severity: ${worstSeverity ?? "unknown"} (${worstEvent ?? "unknown"}).`;
   } else {
-    verdictText = `No — there are no active storm, hurricane or severe-weather alerts for ${locationLabel} right now.`;
+    const otherNote = nwsOtherCount > 0
+      ? ` (${nwsOtherCount} unrelated non-storm NWS ${nwsOtherCount === 1 ? "advisory is" : "advisories are"} in effect, not storm-related)`
+      : "";
+    verdictText = `No — there are no active storm, hurricane or severe-weather alerts for ${locationLabel} right now${otherNote}.`;
   }
   const forecastBits: string[] = [];
   if (gust !== null) forecastBits.push(`peak gust ~${gust} km/h`);
+  else if (windKmh !== null) forecastBits.push(`sustained wind up to ~${windKmh} km/h`);
   if (precip !== null) forecastBits.push(`~${precip} mm precipitation`);
   const forecastSentence = forecastBits.length > 0
     ? ` Forecast for the ${windowNote}: ${forecastBits.join(", ")} — ${riskLevel.toLowerCase()} disruption risk.`
     : ` No forecast read was available; risk reflects active alerts only.`;
-  const sourceSentence = ` Sources: ${alertSources.length > 0 ? `${alertSources.join(" + ")} active-alert feeds` : "active-alert feeds"}${gust !== null || precip !== null ? " + Open-Meteo forecast" : ""} (keyless, read live).`;
+  const sourceSentence = ` Sources: ${alertSources.length > 0 ? `${alertSources.join(" + ")} active-alert feeds` : "active-alert feeds"}${gust !== null || precip !== null || windKmh !== null ? " + live forecast" : ""} (keyless, read live).`;
 
   return NextResponse.json(
     answer({
       available: true,
       verified: true,
-      verdict: alertList.length > 0 ? "alerts_active" : "no_active_alerts",
+      verdict: stormAlertCount > 0 ? "alerts_active" : "no_active_alerts",
       location: locationLabel,
       country: loc.country,
       latitude: loc.lat,
@@ -545,13 +613,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       peak_gust_kmh: gust,
       precipitation_mm: precip,
       window: `${windowNote} (read live)`,
-      active_count: alertList.length,
+      active_count: stormAlertCount,
       worst_severity: worstSeverity,
       worst_event: worstEvent,
       alert_sources: alertSources,
       alerts: alertList.slice(0, 8),
       confidence: 0.95,
-      reason: `Answered from ${alertSources.length > 0 ? alertSources.join(", ") : "no alert feed"}${gust !== null || precip !== null ? " + Open-Meteo forecast" : ""}${failedSources.length > 0 ? ` (degraded: ${failedSources.join("; ")})` : ""}.`,
+      reason: `Answered from ${alertSources.length > 0 ? alertSources.join(", ") : "no alert feed"}${gust !== null || precip !== null || windKmh !== null ? " + live forecast" : ""}${failedSources.length > 0 ? ` (degraded: ${failedSources.join("; ")})` : ""}.`,
       answer: `${verdictText}${forecastSentence}${sourceSentence}`,
     }),
     { headers: jsonHeaders(60, 300) },
