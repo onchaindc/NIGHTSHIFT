@@ -277,6 +277,52 @@ describe("quality guards — headline fragments and outlets never pollute result
     }
   });
 
+  it("commodity and section words never become organisations", () => {
+    // Second live run (28 Dec): "Petrol" and "Conversation" (In Conversation
+    // with…) became one-mention depth-2 questions.
+    const ents = extractEntities("Petrol prices bite; In Conversation with the minister; Diesel supply tightens").filter((e) => e.kind === "org").map((e) => e.value);
+    expect(ents).not.toContain("Petrol");
+    expect(ents).not.toContain("Conversation");
+    expect(ents).not.toContain("Diesel");
+  });
+
+  it("single-word orgs mentioned once never become depth-2 questions or bridges (live-run regression)", async () => {
+    // Third live run: "Surprising" and "Digital" each appeared exactly once
+    // in a receipted answer and became a question / a bridge endpoint.
+    install(newsStub("Surprising twist in diesel fuel supply as Digital platforms expand across the network."));
+    const run = await runFromSeed("I sell apples and use FedEx for deliveries in Perth.", {
+      mode: "circumstances",
+      maxQuestions: 6,
+    });
+    for (const n of run.nodes) {
+      expect(n.question ?? "").not.toMatch(/Surprising|Digital platforms expand\?|Conversation/);
+    }
+    for (const b of run.bridges ?? []) {
+      expect(["Surprising", "Digital", "Petrol", "Conversation"]).not.toContain(b.from);
+    }
+    // the real dependency probes still fired
+    expect(run.asks.length).toBeGreaterThanOrEqual(4);
+    expect(run.asks.some((a) => a.question.includes("FedEx"))).toBe(true);
+  });
+
+  it("a single-word org that REPEATS in the full answer still earns a bridge (frequency rule is not over-eager)", async () => {
+    // "Boeing" appearing twice in the full receipted answer is a story
+    // subject, not a headline fragment — the bridge must survive.
+    const bridges = computeBridges(
+      [{ id: "q1", status: "confirmed", answerExcerpt: "Boeing freighters backlogged; FedEx waits." }],
+      profileWith(["FedEx"]),
+      new Map([["q1", "Boeing announced freighter delays. Boeing backlog hits FedEx conversions; analysts watch Boeing closely."]]),
+    );
+    expect(bridges.some((b) => b.from === "Boeing" && b.to === "FedEx")).toBe(true);
+    // one mention only → filtered, even though the excerpt alone would pass
+    const once = computeBridges(
+      [{ id: "q2", status: "confirmed", answerExcerpt: "Boeing freighters backlogged; FedEx waits." }],
+      profileWith(["FedEx"]),
+      new Map([["q2", "Boeing freighters backlogged; FedEx waits."]]),
+    );
+    expect(once.some((b) => b.from === "Boeing")).toBe(false);
+  });
+
   it("figures a receipted answer carries are extracted verbatim for the losses step", () => {
     const run = extractFigures("Woolworths lost about A$180m in sales; 12,000 customers affected; 4.2% of revenue; A$3 million cleanup.");
     const texts = run.map((f) => f.text);

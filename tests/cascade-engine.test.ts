@@ -115,7 +115,7 @@ describe("engine run", () => {
             body: JSON.stringify({
               verdict: "monitored", available: true, confidence: 0.9,
               source: "Google News RSS (keyless)", retrieved_at: "2026-12-28T00:00:00.000Z",
-              answer: "Yotpo reported extra sales during the Woolworths outage window.",
+              answer: "Yotpo reported extra sales during the Woolworths outage window; Yotpo merchants saw checkout delays spread overnight.",
             }),
           };
         }

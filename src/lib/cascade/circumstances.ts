@@ -426,6 +426,10 @@ export interface CircumstanceBridge {
 export function computeBridges(
   nodes: Array<{ id: string; status: string; answerExcerpt?: string | null; answerText?: string | null }>,
   profile: CircumstanceProfile,
+  /** Full receipted answer text per node id (run-local, optional). Single-word
+   *  candidates are only eligible when the FULL answer mentions them more than
+   *  once — the excerpt alone cannot tell a headline fragment from a subject. */
+  answersById?: Map<string, string>,
 ): CircumstanceBridge[] {
   const bridges: CircumstanceBridge[] = [];
   const services = profile.services;
@@ -482,6 +486,16 @@ export function computeBridges(
         const fromLower = ent.value.toLowerCase();
         if (fromLower === serviceLower || services.some((s) => s.toLowerCase() === fromLower)) continue;
         if (!isOrgEligible(ent.value, fromLower)) continue;
+        // Single-word disruption candidates must repeat in the FULL answer —
+        // one mention is a headline fragment, not a story actor ("Digital"
+        // bridged to FedEx off a single mention on the live run). The rule
+        // needs the full text: without the map, the excerpt is all we have
+        // and frequency cannot be judged, so the pre-existing behavior stands.
+        if (answersById && fromLower.split(/\s+/).length === 1) {
+          const fullText = (answersById.get(node.id) ?? "").toLowerCase();
+          const wordsInAnswer = fullText.split(/[^a-z0-9]+/);
+          if (wordsInAnswer.filter((w) => w === fromLower).length < 2) continue;
+        }
         addBridge(ent.value, service, "service", node.id);
       }
     }
@@ -498,6 +512,11 @@ export function computeBridges(
         const fromLower = ent.value.toLowerCase();
         if (services.some((s) => s.toLowerCase() === fromLower)) continue;
         if (!isOrgEligible(ent.value, fromLower)) continue;
+        if (answersById && fromLower.split(/\s+/).length === 1) {
+          const fullText = (answersById.get(node.id) ?? "").toLowerCase();
+          const wordsInAnswer = fullText.split(/[^a-z0-9]+/);
+          if (wordsInAnswer.filter((w) => w === fromLower).length < 2) continue;
+        }
         addBridge(ent.value, product, "product", node.id);
       }
     }
