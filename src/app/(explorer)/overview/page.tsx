@@ -130,7 +130,7 @@ function SnapshotStrip({ stats, failedNames }: { stats: SnapshotStat[]; failedNa
               <Link
                 key={s.key}
                 href={s.href}
-                className={`group relative bg-panel px-5 py-5 transition-colors hover:bg-panel-3 ${featured ? "sm:col-span-2 sm:row-span-2" : ""}`}
+                className={`group relative px-5 py-5 transition-colors ${featured ? "sm:col-span-2 sm:row-span-2 bg-gradient-to-br from-teal/10 via-panel to-amber/5 hover:from-teal/15" : "bg-panel hover:bg-panel-3"}`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className={`tabular font-semibold leading-none tracking-tight ${featured ? "text-[56px]" : "text-[34px]"} ${s.count === null ? "text-ink-faint" : "text-ink"}`}>
@@ -672,7 +672,7 @@ export default async function OverviewPage() {
       ((buyerViews ?? []).length === 0 && (input.commerceJobs ?? []).length === 0));
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-9 sm:px-6 sm:py-12">
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
       {/* Hero header — a real command centre title, with a soft gradient wash
           behind it so the page opens with presence instead of a bare line. */}
       <header className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-8 sm:px-8 sm:py-10">
