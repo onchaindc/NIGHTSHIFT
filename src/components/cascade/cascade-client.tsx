@@ -953,25 +953,27 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             {/* Miner attribution: which specialists actually served this run,
                 what they answered, what it cost — receipts, not vibes. */}
             {engineRun && engineRun.asks.length > 0 && (
-              <div className="cg-bar cg-fadein" style={{ flexDirection: "column", alignItems: "stretch" }}>
-                <div className="cg-hint" style={{ fontWeight: 650 }}>
-                  Miners on this run — who answered, and how ({engineRun.asks.length} receipted asks, ${engineRun.budget.spentUsd.toFixed(2)} of ${engineRun.budget.capUsd.toFixed(2)} cap used)
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {Object.entries(
-                    engineRun.asks.reduce<Record<string, { total: number; good: number }>>((acc, a) => {
-                      const key = a.minerSlug ?? a.minerId ?? "(planned)";
-                      acc[key] ??= { total: 0, good: 0 };
-                      acc[key].total++;
-                      if (a.status === "confirmed" || a.status === "estimate" || a.status === "exposed") acc[key].good++;
-                      return acc;
-                    }, {}),
-                  ).map(([miner, s]) => (
-                    <span key={miner} className="cg-chip">
-                      {miner.replace("nightshift-", "")}: {s.good}/{s.total} answered with evidence
-                    </span>
-                  ))}
-                </div>
+              <div className="cg-bar cg-miners cg-fadein">
+                <details className="cg-assumptions">
+                  <summary>
+                    Miners on this run — who answered, and how ({engineRun.asks.length} receipted asks, ${engineRun.budget.spentUsd.toFixed(2)} of ${engineRun.budget.capUsd.toFixed(2)} cap used)
+                  </summary>
+                  <div className="cg-miner-chips flex flex-wrap gap-1.5">
+                    {Object.entries(
+                      engineRun.asks.reduce<Record<string, { total: number; good: number }>>((acc, a) => {
+                        const key = a.minerSlug ?? a.minerId ?? "(planned)";
+                        acc[key] ??= { total: 0, good: 0 };
+                        acc[key].total++;
+                        if (a.status === "confirmed" || a.status === "estimate" || a.status === "exposed") acc[key].good++;
+                        return acc;
+                      }, {}),
+                    ).map(([miner, s]) => (
+                      <span key={miner} className="cg-chip">
+                        {miner.replace("nightshift-", "")}: {s.good}/{s.total} answered with evidence
+                      </span>
+                    ))}
+                  </div>
+                </details>
               </div>
             )}
             {!discoveryView && (
