@@ -3,23 +3,24 @@ kind: "miner"
 id: 0
 slug: nightshift-portaudit
 protocol: "generic"
-name: "Nightshift Passive Port Audit (web probes + DoH + crt.sh, keyless)"
+name: "Nightshift Port Audit (bounded connect scan + Shodan InternetDB, keyless)"
 description: >-
-  Open network services, banner disclosures and listening-daemon evidence for one named public host,
-  answered by passive audit only, read live at question time: the host's own web endpoints are probed
-  exactly like any browser — 443 (TLS protocol version, certificate issuer and subject, SAN count,
-  expiry, HTTP status, Server banner, redirect target) and 80 (status, redirect target, Server banner)
-  — and DNS-published service evidence is read from the public DoH resolver (dns.google, keyless):
-  Mail eXchange records, SRV daemon records (_sip, _xmpp, _matrix, _imap, _submission, _minecraft),
-  nameservers and notable TXT records (SPF, DMARC, verification tokens), plus hostname disclosure from
-  the public certificate-transparency log index (crt.sh, keyless). The services array (port, protocol,
-  state, banner, TLS and certificate facts) and the label (audit_reported / host_unreachable /
-  host_unresolvable) carry the canonical signals. Scan honesty: this is a passive audit — no port
-  beyond 80/443 is ever probed and no packet is sent to a closed port; the answer states the scan mode
-  in scan_mode and passive_note. A host that does not resolve to a public address is answered
-  host_unresolvable (private and internal targets are refused outright); a host that resolves but
-  answers nothing on the web endpoints is answered host_unreachable with the DNS evidence still
-  served — a finding, not an error.
+  Open network service ports, banner disclosures and listening-daemon evidence for one named public host,
+  answered from bounded live evidence, read at question time: a TCP connect scan of the resolved public IP
+  (one connect per port, 2.5s timeout, banner read on speaking services — no brute-force, no vulnerability
+  probing) over the 24 common service ports UNIONED with the ports the public Shodan InternetDB record
+  reports for that IP (internetdb.shodan.io, keyless); the host's own web endpoints are probed exactly like
+  any browser — 443 (TLS protocol version, certificate issuer and subject, SAN count, expiry, HTTP status,
+  Server banner, redirect target) and 80 (status, redirect target, Server banner); and DNS-published service
+  evidence is read from the public DoH resolver (dns.google, keyless): Mail eXchange records, SRV daemon
+  records (_sip, _xmpp, _matrix, _imap, _submission, _minecraft), nameservers and notable TXT records (SPF,
+  DMARC, verification tokens), plus hostname disclosure from the public certificate-transparency log index
+  (crt.sh, keyless). The open_ports array (port, service, banner, live) leads the answer and the services
+  array carries the full findings. Scan honesty: one connect per listed port only; a Shodan-reported port
+  the live connect did not confirm is labelled "not confirmed live" and never passed off as observed. A host
+  that does not resolve to a public address is answered host_unresolvable (private and internal targets are
+  refused outright); a host where every read comes back empty is answered host_unreachable — a finding, not
+  an error.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
@@ -46,7 +47,7 @@ endpoints:
   - path: "/api/miner/portaudit"
     external_path: "/api/miner/portaudit"
     method: "GET"
-    description: "PORT_SCAN_AUDIT_GENERAL: passive audit of one public host — web endpoints 443/80 with TLS and banner facts, DNS-published MX/SRV/NS/TXT evidence, CT hostname disclosure."
+    description: "PORT_SCAN_AUDIT_GENERAL: bounded connect-scan audit of one public host — live TCP connects over common ports unioned with the Shodan InternetDB record, web endpoints 443/80 with TLS and banner facts, DNS-published MX/SRV/NS/TXT evidence, CT hostname disclosure."
     intents:
       - "PORT_SCAN_AUDIT_GENERAL"
     params:
@@ -95,9 +96,12 @@ output_schema:
     resolved_ip:
       type: ["string", "null"]
       description: "The public address the host resolved to."
+    open_ports:
+      type: ["array", "null"]
+      description: "SCORED: open ports sorted by port — port, service, banner (verbatim, truncated at 100 chars), live (true = the connect answered or the web endpoint answered; false = reported by Shodan InternetDB only)."
     services:
       type: ["array", "null"]
-      description: "Each probed endpoint: port, protocol, state (open | closed_or_unreachable), status, server_banner, redirect_to, tls_protocol, cert_issuer_org, cert_subject_cn, cert_san_count, cert_expires_at, cert_days_to_expiry, detail."
+      description: "Full findings: the web endpoints 443/80 (state, status, server_banner, redirect_to, TLS and certificate facts) plus each live-confirmed non-web open port."
     mail_exchangers:
       type: ["array", "null"]
       description: "MX records, priority-sorted: priority, exchange."
@@ -112,12 +116,15 @@ output_schema:
     ct_hostnames:
       type: ["object", "null"]
       description: "count and sample of hostnames the domain discloses in the public CT log index."
+    shodan_record:
+      type: ["object", "null"]
+      description: "The public Shodan InternetDB record for the resolved IP: ports, hostnames, cpes, tags."
     scan_mode:
       type: "string"
-      description: "Always passive — no port beyond 80/443 is probed."
+      description: "Always connect_scan + shodan_internetdb — bounded connect scan unioned with the public Shodan record."
     passive_note:
       type: "string"
-      description: "The stated scan-mode limit, carried on every answer."
+      description: "The stated scan-mode limit, carried on every answer: one connect per listed port, banner read only, no brute-force, no vulnerability probing."
     verdict:
       type: ["string", "null"]
       enum:
@@ -156,6 +163,7 @@ intent_mapping:
       host: { from: host }
       query: { from: query }
     output:
+      open_ports: { path: open_ports }
       services: { path: services }
       label: { path: label }
       verdict: { path: verdict }
