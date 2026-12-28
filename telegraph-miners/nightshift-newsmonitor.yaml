@@ -107,6 +107,38 @@ output_schema:
       type:
         - "string"
         - "null"
+    topic:
+      type:
+        - "string"
+        - "null"
+    headlines:
+      type:
+        - "array"
+        - "null"
+    urls:
+      type:
+        - "array"
+        - "null"
+    window:
+      type:
+        - "string"
+        - "null"
+    top_headline:
+      type:
+        - "string"
+        - "null"
+    result_count:
+      type:
+        - "number"
+        - "null"
+    sources:
+      type:
+        - "array"
+        - "null"
+    brief:
+      type:
+        - "string"
+        - "null"
 
 intent_mapping:
   NEWS_SEARCH_GENERAL:

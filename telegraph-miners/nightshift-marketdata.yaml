@@ -156,6 +156,22 @@ output_schema:
       type:
         - "string"
         - "null"
+    asset:
+      type:
+        - "string"
+        - "null"
+    market_cap_usd:
+      type:
+        - "number"
+        - "null"
+    volume_24h_usd:
+      type:
+        - "number"
+        - "null"
+    metrics:
+      type:
+        - "string"
+        - "null"
 
 intent_mapping:
   FINANCIAL_DATA_GENERAL:

@@ -112,6 +112,27 @@ output_schema:
       type:
         - string
         - "null"
+    intent_served:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    supported_intents:
+      type:
+        - "array"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    confidence:
+      type:
+        - "number"
+        - "null"
+
 intent_mapping:
   SERVER_UPTIME_MONITOR_GENERAL:
     endpoint: "/api/miner/pack/wide"

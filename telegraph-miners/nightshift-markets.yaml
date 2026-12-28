@@ -61,6 +61,31 @@ output_schema:
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
     answer: { type: [string, "null"] }
+    intent_served:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    supported_intents:
+      type:
+        - "array"
+        - "null"
+    pack:
+      type:
+        - "string"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    confidence:
+      type:
+        - "number"
+        - "null"
+
 intent_mapping:
   CRYPTO_PRICE_USD:
     request: { method: GET, path: /api/miner/pack/markets, query: { intent: "CRYPTO_PRICE_USD", query: "{{query}}" } }
