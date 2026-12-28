@@ -502,7 +502,7 @@ export function CascadeMap({
   /** Label discipline: origin + selected + hovered labels always render as
    *  pills; other labels appear as the user zooms in. */
   const zoomPctCalc = Math.round((MAX_W / vb.width) * 100);
-  const maxLabelLen = zoomPctCalc >= 150 ? 40 : 26;
+  const maxLabelLen = zoomPctCalc >= 150 ? 30 : 22;
 
   const labelPill = (text: string, x: number, y: number, strong: boolean, approx?: boolean) => {
     const t = `${trim(text, 34)}${approx ? " (approx.)" : ""}`;
@@ -671,7 +671,7 @@ export function CascadeMap({
           <text
             className="cg-node-label"
             x={x + r + 6} y={y - 1}
-            fontSize={12} fontWeight={550}
+            fontSize={zoomPctCalc >= 250 ? 9 : 12} fontWeight={550}
             fill="var(--cg-ink)" stroke="rgba(5,9,17,0.9)" strokeWidth={3.2} paintOrder="stroke"
             style={{ pointerEvents: "none", transition: "fill 140ms ease" }}
           >
@@ -925,7 +925,7 @@ export function CascadeMap({
               const r = n.depth === 0 ? 7 : n.depth === 2 ? 4 : 5.5;
               const isSeed = n.depth === 0;
               const label = n.depth === 0 ? n.label : n.question ?? n.label;
-              const short = trim(label, 44);
+              const short = trim(label, 32);
               const tone: PopTone =
                 n.status === "confirmed" ? "amber" : n.status === "exposed" ? "risk" : n.status === "unknown" ? "faint" : "teal";
               const seed: PopSeed = {
@@ -979,7 +979,7 @@ export function CascadeMap({
                   <text
                     x={isSeed ? n.x - r - 5 : n.x + r + 5}
                     y={n.y + 3.5}
-                    fontSize={10.5}
+                    fontSize={9.5}
                     fontWeight={isSeed ? 700 : 550}
                     textAnchor={isSeed ? "end" : "start"}
                     fill={isSeed ? "var(--cg-ink)" : "var(--cg-ink-soft)"}

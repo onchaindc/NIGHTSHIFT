@@ -948,13 +948,13 @@ html.dark .cg {
    the first screen; the dossier is a slimmer rail beside it on desktop. */
 .cg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
 @media (min-width: 1100px) {
-  .cg-grid { grid-template-columns: minmax(0, 1fr) 344px; gap: 12px; }
+  .cg-grid { grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; }
 }
 .cg-stage { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 @media (min-width: 1100px) {
   /* the panel scrolls inside itself; the map keeps its full height and the
      stats rail under it stays reachable */
-  .cg-dossier { max-height: clamp(548px, calc(100vh - 252px), 910px); max-height: clamp(548px, calc(100dvh - 252px), 910px); }
+  .cg-dossier { max-height: clamp(620px, calc(100vh - 220px), 980px); max-height: clamp(620px, calc(100dvh - 220px), 980px); }
 }
 .cg-stagebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
@@ -1203,7 +1203,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   --cg-panel: rgba(7, 12, 22, 0.78);
   --cg-panel-2: rgba(245, 242, 235, 0.07);
   position: relative; overflow: hidden; border-radius: 22px; border: 1px solid rgba(245, 242, 235, 0.13);
-  height: clamp(370px, 56vh, 560px);
+  height: clamp(400px, 60vh, 620px);
   background:
     radial-gradient(55% 60% at 16% 88%, rgba(83, 211, 193, 0.10) 0%, rgba(83, 211, 193, 0) 100%),
     radial-gradient(42% 52% at 88% 8%, rgba(242, 179, 95, 0.06) 0%, rgba(242, 179, 95, 0) 100%),
@@ -1213,8 +1213,8 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 }
 @media (min-width: 1100px) {
   .cg-mapwrap {
-    height: clamp(500px, calc(100vh - 324px), 860px);
-    height: clamp(500px, calc(100dvh - 324px), 860px);
+    height: clamp(560px, calc(100vh - 280px), 920px);
+    height: clamp(560px, calc(100dvh - 280px), 920px);
   }
 }
 .cg-mapwrap:fullscreen {
@@ -1280,6 +1280,8 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   box-shadow: 0 22px 50px -20px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   animation: cg-cardin 160ms ease both;
+  transition: opacity 120ms ease, transform 120ms ease;
+  will-change: transform;
 }
 @keyframes cg-cardin { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
 .cg-popcard-pinned { pointer-events: auto; border-color: color-mix(in srgb, var(--cg-teal) 46%, rgba(245, 242, 235, 0.2)); }
