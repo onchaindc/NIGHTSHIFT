@@ -64,8 +64,8 @@ input_schema:
 output_schema:
   type: "object"
   required:
+    - "available"
     - "verified"
-    - "sentiment"
 
   properties:
     verified:
@@ -125,6 +125,17 @@ output_schema:
         - "string"
         - "null"
     answer:
+      type:
+        - "string"
+        - "null"
+    available:
+      type:
+        - "boolean"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
       type:
         - "string"
         - "null"

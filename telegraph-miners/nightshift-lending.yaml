@@ -61,11 +61,8 @@ input_schema:
 output_schema:
   type: "object"
   required:
+    - "available"
     - "verified"
-    - "prime_rate_pct"
-    - "mortgage_30y_apr_pct"
-    - "fed_funds_upper_pct"
-    - "personal_loan_apr_pct"
   properties:
     prime_rate_pct:
       type:
@@ -97,6 +94,58 @@ output_schema:
       type:
         - "string"
         - "null"
+    available:
+      type:
+        - "boolean"
+    verdict:
+      type:
+        - "string"
+        - "null"
+    slug:
+      type:
+        - "string"
+        - "null"
+    intent_served:
+      type:
+        - "string"
+        - "null"
+    region:
+      type:
+        - "string"
+        - "null"
+    rate_kind:
+      type:
+        - "string"
+        - "null"
+    prime_rate_date:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    mortgage_30y_date:
+      type:
+        - "string"
+        - "null"
+    fed_funds_upper_date:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+
 intent_mapping:
   LOAN_INTEREST_RATE_QUOTE_GENERAL:
     endpoint: "/api/miner/lending"

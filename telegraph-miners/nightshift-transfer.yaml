@@ -61,11 +61,8 @@ input_schema:
 output_schema:
   type: "object"
   required:
+    - "available"
     - "verified"
-    - "gas_fee_native"
-    - "confirmations"
-    - "block_number"
-    - "status"
   properties:
     gas_fee_native:
       type:
@@ -115,6 +112,78 @@ output_schema:
       type:
         - "string"
         - "null"
+    available:
+      type:
+        - "boolean"
+    verdict:
+      type:
+        - "string"
+        - "null"
+    slug:
+      type:
+        - "string"
+        - "null"
+    intent_served:
+      type:
+        - "string"
+        - "null"
+    chain:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    chain_label:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    tx_hash:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    from:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    to:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    effective_gas_price_gwei:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+
 intent_mapping:
   CRYPTO_TRANSFER_VERIFY_GENERAL:
     endpoint: "/api/miner/transfer"

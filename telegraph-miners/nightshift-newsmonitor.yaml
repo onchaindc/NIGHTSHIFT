@@ -58,7 +58,6 @@ output_schema:
   type: "object"
   required:
     - "available"
-    - "count"
 
   properties:
     available:
@@ -97,6 +96,10 @@ output_schema:
         - "string"
         - "null"
     answer:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
       type:
         - "string"
         - "null"
