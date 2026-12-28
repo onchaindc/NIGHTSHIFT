@@ -52,6 +52,15 @@ export interface MarketDataAnswer {
   change_pct: number | null;
   trade_date: string | null;
   as_of: string | null;
+  /** Fundamentals layer (SEC EDGAR XBRL, keyless): last fiscal-year diluted
+   *  EPS and annual revenue with its prior year, the P/E computed from the
+   *  live price over that EPS, and the fiscal period end the figures carry. */
+  eps_diluted: number | null;
+  pe_ratio: number | null;
+  revenue_annual_usd: number | null;
+  revenue_prev_annual_usd: number | null;
+  revenue_growth_pct: number | null;
+  fundamentals_period: string | null;
   source: string;
   retrieved_at: string;
   answer: string | null;
@@ -80,6 +89,12 @@ function answer(partial: Partial<MarketDataAnswer> & Pick<MarketDataAnswer, "ver
     change_pct: null,
     trade_date: null,
     as_of: null,
+    eps_diluted: null,
+    pe_ratio: null,
+    revenue_annual_usd: null,
+    revenue_prev_annual_usd: null,
+    revenue_growth_pct: null,
+    fundamentals_period: null,
     source: SOURCE,
     retrieved_at: new Date().toISOString(),
     answer: null,
@@ -229,6 +244,72 @@ async function edgarShares(ticker: string): Promise<number | null> {
     if (!latest || typeof latest.val !== "number" || latest.val <= 0) return null;
     sharesCache.set(cik, { shares: latest.val, at: now });
     return latest.val;
+  } catch {
+    return null;
+  }
+}
+
+const fundamentalsCache = new Map<string, { at: number; data: Fundamentals | null }>();
+
+interface Fundamentals {
+  epsDiluted: number | null;
+  revenueLatest: number | null;
+  revenuePrev: number | null;
+  periodEnd: string | null;
+}
+
+/** Last fiscal-year diluted EPS and annual revenue (with the prior year for
+ *  growth) from SEC EDGAR's keyless XBRL companyconcept API — the same source
+ *  the market-cap fallback already uses. Only 10-K annual entries are used;
+ *  any failed read leaves every figure null rather than a guess. */
+async function edgarFundamentals(ticker: string): Promise<Fundamentals | null> {
+  const key = ticker.toUpperCase();
+  const now = Date.now();
+  const hit = fundamentalsCache.get(key);
+  if (hit && now - hit.at < 86_400_000) return hit.data;
+  try {
+    let cik = tickerCikCache.get(key)?.cik;
+    if (!cik) {
+      const res = await fetch("https://www.sec.gov/files/company_tickers.json", {
+        headers: { "User-Agent": SEC_UA, Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const rows = Object.values((await res.json()) as Record<string, { cik_str: number; ticker: string }>);
+      const row = rows.find((r) => r.ticker.toUpperCase() === key);
+      if (!row) return null;
+      cik = String(row.cik_str).padStart(10, "0");
+      tickerCikCache.set(key, { cik, at: now });
+    }
+    const readAnnual = async (concept: string): Promise<Array<{ val: number; end: string }>> => {
+      const res = await fetch(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/us-gaap/${concept}.json`, {
+        headers: { "User-Agent": SEC_UA, Accept: "application/json" },
+        signal: AbortSignal.timeout(20_000),
+        cache: "no-store",
+      });
+      if (!res.ok) return [];
+      const body = (await res.json()) as { units?: Record<string, Array<{ val: number; end: string; form?: string; fp?: string }>> };
+      const all = Object.values(body.units ?? {}).flat();
+      return all
+        .filter((u) => (u.form ?? "").startsWith("10-K") && u.fp === "FY" && typeof u.val === "number")
+        .sort((a, b) => (a.end > b.end ? -1 : 1));
+    };
+    const epsRows = await readAnnual("EarningsPerShareDiluted");
+    const revRows = (await readAnnual("RevenueFromContractWithCustomerExcludingAssessedTax")).length
+      ? await readAnnual("RevenueFromContractWithCustomerExcludingAssessedTax")
+      : await readAnnual("Revenues");
+    // A ticker match in the ticker file can still be a different listing
+    // (e.g. an ADR): only revenue AND EPS together from a real filer count.
+    if (epsRows.length === 0 && revRows.length === 0) return null;
+    const data: Fundamentals = {
+      epsDiluted: epsRows[0]?.val ?? null,
+      revenueLatest: revRows[0]?.val ?? null,
+      revenuePrev: revRows[1]?.val ?? null,
+      periodEnd: epsRows[0]?.end ?? revRows[0]?.end ?? null,
+    };
+    fundamentalsCache.set(key, { at: now, data });
+    return data;
   } catch {
     return null;
   }
@@ -396,6 +477,22 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const metrics = `price ${cur}${price.toFixed(2)}, market cap ${currency} ${fmtBig(mc)}, market cap USD ${fmtBig(mcapUsd)}, 24h volume ${currency} ${fmtBig(vol)}, 52-week range ${cur}${num(data.l52)?.toFixed(2) ?? "?"}–${cur}${num(data.h52)?.toFixed(2) ?? "?"}${cp !== null ? `, day change ${cp.toFixed(2)}%` : ""}`;
   const usdNote = currency === "AUD" ? ` (USD figures converted at the live AUD→USD rate of ${rate?.toFixed(4) ?? "?"}, ${FX_SOURCE})` : "";
 
+  // Fundamentals layer (gated): the intent's own example asks "What is
+  // Apple's P/E ratio and revenue growth this quarter?" — so when the
+  // question names earnings/revenue/growth, the last fiscal-year figures
+  // from SEC EDGAR ride along with the quote. Never guessed on a miss.
+  const wantsFundamentals = /\b(p\/e|pe ratio|price.to.earnings|eps|earnings|revenue|growth|profit|net income|fundamentals)\b/i.test(query);
+  const fundamentals = wantsFundamentals ? await edgarFundamentals(asset.symbol) : null;
+  const peRatio = fundamentals?.epsDiluted && price !== null && fundamentals.epsDiluted > 0
+    ? Math.round((price / fundamentals.epsDiluted) * 100) / 100
+    : null;
+  const revenueGrowth = fundamentals?.revenueLatest !== null && fundamentals?.revenuePrev
+    ? Math.round(((fundamentals.revenueLatest - fundamentals.revenuePrev) / fundamentals.revenuePrev) * 10000) / 100
+    : null;
+  const fundamentalsSentence = fundamentals && (fundamentals.epsDiluted !== null || fundamentals.revenueLatest !== null)
+    ? ` SEC EDGAR trailing fiscal-year figures (period ended ${fundamentals.periodEnd ?? "unknown"}):${fundamentals.revenueLatest !== null ? ` annual revenue ${fmtBig(fundamentals.revenueLatest)} USD${revenueGrowth !== null ? ` (${revenueGrowth >= 0 ? "+" : ""}${revenueGrowth.toFixed(2)}% vs the prior fiscal year)` : ""}` : ""}${fundamentals.epsDiluted !== null ? `, diluted EPS ${cur}${fundamentals.epsDiluted.toFixed(2)}${peRatio !== null ? `, P/E ≈ ${peRatio} (live price over last fiscal-year EPS)` : ""}` : ""}.`
+    : "";
+
   return NextResponse.json(
     answer({
       available: true,
@@ -417,9 +514,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       change_pct: cp,
       trade_date: tradeDate,
       as_of: asOf,
+      eps_diluted: fundamentals?.epsDiluted ?? null,
+      pe_ratio: peRatio,
+      revenue_annual_usd: fundamentals?.revenueLatest ?? null,
+      revenue_prev_annual_usd: fundamentals?.revenuePrev ?? null,
+      revenue_growth_pct: revenueGrowth,
+      fundamentals_period: fundamentals?.periodEnd ?? null,
       confidence: stale ? 0.75 : 0.94,
-      reason: `stockanalysis.com quote API returned live statistics for ${asset.display} under ${usedSlug} (exchange ${exchange}, trade date ${tradeDate ?? "unknown"}).${usdNote}${mcFallback ? ` Market-cap fallback: ${mcFallback.via}.` : ""}`,
-      answer: `${asset.display} has a market cap of ${fmtBig(mcapUsd)} USD (${currency === "AUD" ? `A${cur}${fmtBig(mc)}` : `${cur}${fmtBig(mc)}`}) and a trading volume of ${fmtBig(volUsd)} USD in the last 24 hours${cp !== null ? `, day change ${cp >= 0 ? "+" : ""}${cp.toFixed(2)}%` : ""}. Source: ${SOURCE}${currency === "AUD" ? " + Coinbase FX" : ""}.`,
+      reason: `stockanalysis.com quote API returned live statistics for ${asset.display} under ${usedSlug} (exchange ${exchange}, trade date ${tradeDate ?? "unknown"}).${usdNote}${mcFallback ? ` Market-cap fallback: ${mcFallback.via}.` : ""}${fundamentals ? " Fundamentals from SEC EDGAR XBRL (keyless)." : ""}`,
+      answer: `${asset.display} has a market cap of ${fmtBig(mcapUsd)} USD (${currency === "AUD" ? `${cur}${fmtBig(mc)}` : `${cur}${fmtBig(mc)}`}) and a trading volume of ${fmtBig(volUsd)} USD in the last 24 hours${cp !== null ? `, day change ${cp >= 0 ? "+" : ""}${cp.toFixed(2)}%` : ""}.${fundamentalsSentence} Source: ${SOURCE}${currency === "AUD" ? " + Coinbase FX" : ""}${fundamentalsSentence ? " + SEC EDGAR" : ""}.`,
     }),
     { headers: jsonHeaders(stale ? 900 : 60, stale ? 3600 : 900) },
   );

@@ -121,6 +121,30 @@ output_schema:
       type:
         - "string"
         - "null"
+    eps_diluted:
+      type:
+        - "number"
+        - "null"
+    pe_ratio:
+      type:
+        - "number"
+        - "null"
+    revenue_annual_usd:
+      type:
+        - "number"
+        - "null"
+    revenue_prev_annual_usd:
+      type:
+        - "number"
+        - "null"
+    revenue_growth_pct:
+      type:
+        - "number"
+        - "null"
+    fundamentals_period:
+      type:
+        - "string"
+        - "null"
     verdict:
       type:
         - "string"

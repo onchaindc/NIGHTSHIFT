@@ -5,8 +5,9 @@ slug: nightshift-chain
 protocol: "generic"
 name: Nightshift Chain Pack
 description: >-
-  On-chain facts: balances, txs, gas, transfers, supply, validators.
-  Dispatches to live Nightshift specialists.
+  On-chain facts: balances, txs, transfers, supply, validators.
+  Dispatches to live Nightshift specialists. Gas price is served by the
+  fleet's dedicated nightshift-gas registration, not by this pack.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
@@ -117,19 +118,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Chain of the transaction"
-  - path: "/api/miner/gas"
-    external_path: "/api/miner/gas"
-    method: "GET"
-    description: "Current gas price for a chain, in gwei (or the chain's native fee units)."
-    intents:
-      - "GAS_PRICE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Blockchain network, e.g. ethereum"
   - path: "/api/miner/validator"
     external_path: "/api/miner/validator"
     method: "GET"
@@ -261,13 +249,6 @@ intent_mapping:
       block_number: { path: block_number }
       status: { path: status }
       value_native: { path: value_native }
-  GAS_PRICE_GENERAL:
-    endpoint: "/api/miner/gas"
-    input:
-      chain: { from: chain }
-    output:
-      chain: { path: chain }
-      gas_price_gwei: { path: gas_price_gwei }
   VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
     endpoint: "/api/miner/validator"
     input:
@@ -281,7 +262,6 @@ semantics:
       - "WALLET_BALANCE_CHECK_GENERAL"
       - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
       - "CRYPTO_TRANSFER_VERIFY_GENERAL"
-      - "GAS_PRICE_GENERAL"
       - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
   signal_mapping:
     label_field: "verdict"
