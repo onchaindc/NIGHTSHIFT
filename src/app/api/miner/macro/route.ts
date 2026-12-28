@@ -163,16 +163,22 @@ const COUNTRIES: { iso: string; name: string; aliases: string[] }[] = [
  *  rate are answered from FRED's keyless CSV endpoint instead (each series
  *  verified live 2026-12-28: CPIAUCNS, UNRATE, DFEDTARL, DFEDTARU). */
 const FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv";
+// FRED's CDN challenges datacenter clients that carry no User-Agent — from
+// the Vercel runtime the bare-Node fetch got an HTML challenge page instead
+// of the CSV (observed live 2026-12-28), so the fetch carries a browser UA
+// and the official BLS v1 API is the fallback read for BLS-published series.
+const FRED_UA = "Mozilla/5.0 (compatible; NIGHTSHIFT-miner/1.0; +https://nightshift-telegraph.vercel.app)";
 type FredObs = { date: string; value: number };
 
 async function fredSeries(id: string): Promise<FredObs[]> {
   return cached(`fred-${id}`, 6 * 3600_000, async () => {
     const res = await fetch(`${FRED_CSV}?id=${encodeURIComponent(id)}`, {
-      headers: { Accept: "text/csv,application/json" },
+      headers: { Accept: "text/csv,application/json", "User-Agent": FRED_UA },
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`FRED HTTP ${res.status}`);
     const text = await res.text();
+    if (/^\s*</.test(text)) throw new Error("FRED returned an HTML challenge page, not CSV");
     const out: FredObs[] = [];
     for (const line of text.trim().split("\n").slice(1)) {
       const [d, v] = line.split(",");
@@ -182,6 +188,55 @@ async function fredSeries(id: string): Promise<FredObs[]> {
     if (out.length === 0) throw new Error(`FRED ${id} returned no numeric rows`);
     return out;
   });
+}
+
+const BLS_UA = "NIGHTSHIFT miner (keyless BLS v1 read) admin@nightshift-telegraph.vercel.app";
+
+/** The official BLS v1 API (keyless, POST): the fallback read for the BLS
+ *  series FRED mirrors. Monthly rows only (M01–M12 — M13 is an annual
+ *  average), sorted oldest→newest to match the FRED shape. */
+async function blsSeries(id: string): Promise<FredObs[]> {
+  return cached(`bls-${id}`, 6 * 3600_000, async () => {
+    const year = new Date().getUTCFullYear();
+    const res = await fetch("https://api.bls.gov/publicAPI/v1/timeseries/data/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": BLS_UA },
+      body: JSON.stringify({ seriesid: [id], startyear: String(year - 2), endyear: String(year) }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`BLS HTTP ${res.status}`);
+    const body = (await res.json()) as { Results?: { series?: Array<{ data?: Array<{ year: string; period: string; value: string }> }> } };
+    const rows = body.Results?.series?.[0]?.data ?? [];
+    const out: FredObs[] = [];
+    for (const r of rows) {
+      const month = Number(r.period.slice(1));
+      const n = Number(r.value);
+      if (r.period.startsWith("M") && month >= 1 && month <= 12 && Number.isFinite(n)) {
+        out.push({ date: `${r.year}-${String(month).padStart(2, "0")}`, value: n });
+      }
+    }
+    out.sort((a, b) => a.date.localeCompare(b.date));
+    if (out.length === 0) throw new Error(`BLS ${id} returned no monthly rows`);
+    return out;
+  });
+}
+
+/** FRED first; when FRED's CDN blocks the read and the series is one BLS
+ *  publishes, the official BLS API answers instead; otherwise the failure
+ *  propagates (the caller falls back to the World Bank annual print). */
+async function monthlySeries(fredId: string, blsId: string | null): Promise<FredObs[]> {
+  try {
+    return await fredSeries(fredId);
+  } catch (err) {
+    if (blsId) {
+      try {
+        return await blsSeries(blsId);
+      } catch {
+        // both failed — fall through to the original FRED error
+      }
+    }
+    throw err;
+  }
 }
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -213,7 +268,7 @@ async function usMonthlyPrint(indicatorCode: string, query: string): Promise<{
   const wantsPolicy = /\bfederal funds|fed funds|policy rate|target range\b/.test(lower);
   try {
     if (indicatorCode === "FP.CPI.TOTL.ZG") {
-      const obs = await fredSeries("CPIAUCNS");
+      const obs = await monthlySeries("CPIAUCNS", "CUUR0000SA0");
       if (obs.length < 13) return null;
       const last = obs[obs.length - 1];
       const yearAgo = obs[obs.length - 13];
@@ -225,12 +280,12 @@ async function usMonthlyPrint(indicatorCode: string, query: string): Promise<{
         period: last.date.slice(0, 7),
         series: "BLS CPI-U, NSA (FRED CPIAUCNS)",
         unitText: "% year-over-year",
-        lead: `The latest US CPI year-over-year print was ${rounded.toFixed(2)}% for ${monthLabel(last.date.slice(0, 7))} (CPI-U index ${last.value.toFixed(3)} vs ${yearAgo.value.toFixed(3)} twelve months earlier), published by the BLS and read from FRED series CPIAUCNS.`,
+        lead: `The latest US CPI year-over-year print was ${rounded.toFixed(2)}% for ${monthLabel(last.date.slice(0, 7))} (CPI-U index ${last.value.toFixed(3)} vs ${yearAgo.value.toFixed(3)} twelve months earlier), published by the BLS (FRED series CPIAUCNS / BLS series CUUR0000SA0).`,
         policyRange,
       };
     }
     if (indicatorCode === "SL.UEM.TOTL.ZS") {
-      const obs = await fredSeries("UNRATE");
+      const obs = await monthlySeries("UNRATE", "LNS14000000");
       const last = obs[obs.length - 1];
       if (!last) return null;
       const policyRange = wantsPolicy ? await fredPolicyRange() : null;
