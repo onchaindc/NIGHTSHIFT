@@ -4,26 +4,18 @@ import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
- * Track 1 specialist — serves the canonical intent URL_SAFE_GENERAL.
- *
- * "Is this domain/URL listed as malicious?" — answered from keyless public
- * infrastructure only: RDAP (rdap.org) gives registration date, registrar
- * and lifecycle status; the OpenPhish public feed and URLhaus give live
- * phishing/malware blocklist facts. Canonical input param is url (a full URL
- * or bare host). Canonical output fields (detections, sources, safe, host,
- * url, checked_at, summary) sit alongside the fleet's own registration facts.
- * Impersonation is a judgment — this specialist returns the facts a judgment
- * needs (fresh registration, blocklist presence) and never labels a domain
- * malicious without a blocklist hit.
+ * URL reputation is decided only by the threat feeds. RDAP registration
+ * metadata is supplementary and must never block URL_SCAN_VERDICT.
  */
-
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-interface RdapAnswer {
+type ReputationVerdict = "ok" | "blocklisted" | "unregistered" | "domain_not_identified" | "inconclusive";
+interface DomainAnswer {
   available: boolean;
-  verdict: "ok" | "blocklisted" | "unregistered" | "domain_not_identified" | "upstream_error";
-  url_verdict: "Safe" | "Suspicious" | "Malicious" | "Unknown" | null;
+  verified: boolean;
+  verdict: ReputationVerdict | "upstream_error";
+  url_verdict: "Safe" | "Malicious" | "Unknown";
   domain: string | null;
   host: string | null;
   url: string | null;
@@ -48,14 +40,15 @@ interface RdapAnswer {
   reason: string;
 }
 
-function answer(partial: Partial<RdapAnswer> & Pick<RdapAnswer, "verdict" | "confidence" | "reason">): RdapAnswer {
-  const out: RdapAnswer = {
+function answer(partial: Partial<DomainAnswer> & Pick<DomainAnswer, "verdict" | "confidence" | "reason">): DomainAnswer {
+  const out: DomainAnswer = {
     available: false,
+    verified: false,
     domain: null,
     host: null,
     url: null,
     safe: null,
-    url_verdict: null,
+    url_verdict: "Unknown",
     detections: null,
     sources: null,
     checked_at: null,
@@ -64,19 +57,18 @@ function answer(partial: Partial<RdapAnswer> & Pick<RdapAnswer, "verdict" | "con
     age_days: null,
     registrar: null,
     lifecycle_status: null,
-    openphish_listed: false,
+    openphish_listed: null,
     urlhaus_urls: null,
     blocklist_hits: [],
-    source: "RDAP (rdap.org) + OpenPhish public feed + URLhaus (keyless)",
+    source: "OpenPhish public feed + URLhaus (URL reputation); RDAP (registration metadata)",
     retrieved_at: new Date().toISOString(),
     as_of: null,
     summary: null,
     answer: null,
     ...partial,
-
   };
-  if (out.summary == null && out.reason) out.summary = out.reason;
-  if (out.answer == null && out.reason) out.answer = out.reason;
+  if (out.summary == null) out.summary = out.reason;
+  if (out.answer == null) out.answer = out.summary;
   return out;
 }
 
@@ -84,32 +76,38 @@ interface RdapRecord {
   events?: { eventAction?: string; eventDate?: string }[];
   entities?: { roles?: string[]; vcardArray?: unknown[] }[];
   status?: string[];
-  handle?: string;
 }
 
-/** OpenPhish public feed, host-normalized into a Set. The feed is large; one
- *  read per 30 minutes, shared by every lookup on the instance. */
+interface RdapFacts {
+  found: boolean;
+  registeredAt?: string | null;
+  registrar?: string | null;
+  status?: string[];
+}
+
 async function openPhishHosts(): Promise<Set<string>> {
   return cached("openphish-hosts", 30 * 60_000, async () => {
     const text = await getText("https://openphish.com/feed.txt", 20_000);
     const hosts = new Set<string>();
     for (const line of text.split("\n")) {
-      const host = line.trim();
-      if (!host) continue;
-      const withProto = host.includes("://") ? host : `https://${host}`;
-      const h = extractHost(withProto);
-      if (h) hosts.add(h.toLowerCase());
+      const token = line.trim();
+      if (!token) continue;
+      const host = extractHost(token.includes("://") ? token : `https://${token}`);
+      if (host) hosts.add(host.toLowerCase());
     }
+    if (hosts.size === 0) throw new Error("OpenPhish feed returned no usable host entries");
     return hosts;
   });
 }
 
-async function rdapFacts(domain: string) {
+async function rdapFacts(domain: string): Promise<RdapFacts> {
   const { status, body } = await getAllow404Follow<RdapRecord>(`https://rdap.org/domain/${encodeURIComponent(domain)}`, 15_000);
-  if (status === 404) return { found: false as const };
-  if (status < 200 || status >= 300 || !body || typeof body !== "object") throw new Error(`RDAP HTTP ${status}`);
-  const registration = body.events?.find((e) => e.eventAction === "registration")?.eventDate ?? null;
-  const registrar = body.entities?.find((e) => e.roles?.includes("registrar"));
+  if (status === 404) return { found: false };
+  if (status < 200 || status >= 300 || !body || typeof body !== "object") {
+    throw new Error(`RDAP HTTP ${status}`);
+  }
+  const registeredAt = body.events?.find((event) => event.eventAction === "registration")?.eventDate ?? null;
+  const registrar = body.entities?.find((entity) => entity.roles?.includes("registrar"));
   let registrarName: string | null = null;
   const vcard = registrar?.vcardArray?.[1];
   if (Array.isArray(vcard)) {
@@ -120,22 +118,18 @@ async function rdapFacts(domain: string) {
       }
     }
   }
-  return {
-    found: true as const,
-    registeredAt: registration,
-    registrar: registrarName,
-    status: (body.status ?? []).slice(0, 8),
-  };
+  return { found: true, registeredAt, registrar: registrarName, status: (body.status ?? []).slice(0, 8) };
 }
 
 async function urlhausHost(domain: string): Promise<number> {
-  try {
-    const body = await postForm<{ urls?: unknown[]; query_status?: string }>("https://urlhaus-api.abuse.ch/v1/host/", { host: domain }, 15_000);
-    if (body.query_status === "no_results") return 0;
-    return body.urls?.length ?? 0;
-  } catch {
-    return -1; // feed unavailable, never zero
-  }
+  const body = await postForm<{ urls?: unknown[]; query_status?: string }>(
+    "https://urlhaus-api.abuse.ch/v1/host/",
+    { host: domain },
+    15_000,
+  );
+  if (body.query_status === "no_results") return 0;
+  if (body.query_status === "ok" && Array.isArray(body.urls)) return body.urls.length;
+  throw new Error(`URLhaus returned an unrecognized response: ${String(body.query_status ?? "missing query_status")}`);
 }
 
 async function handle(req: NextRequest): Promise<NextResponse> {
@@ -143,109 +137,107 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = param(reqUrl, ["query", "q"]);
   const stated = param(reqUrl, ["url", "domain", "host"]);
   const raw = (stated || extractHost(query) || query || "").trim().slice(0, 300);
-  const lowered = raw.toLowerCase();
-  const domain = lowered.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
+  const domain = (extractHost(raw) || raw.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "")).replace(/:\d+$/, "");
 
   if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) {
     return NextResponse.json(
-      answer({ verdict: "domain_not_identified", confidence: 0.01, reason: `No registrable domain could be recovered from "${raw}".` }),
+      answer({
+        verdict: "domain_not_identified",
+        confidence: 0.01,
+        reason: `No registrable domain could be recovered from "${raw}".`,
+      }),
       { headers: jsonHeaders(60, 600) },
     );
   }
 
-  try {
-    const [rdap, phishHosts, haus] = await Promise.all([
-      rdapFacts(domain) as Promise<{ found: boolean; registeredAt?: string | null; registrar?: string | null; status?: string[] }>,
-      openPhishHosts().catch(() => new Set<string>()).then((s) => s.has(domain)),
-      urlhausHost(domain),
-    ]);
+  // Keep the three sources independent: an RDAP outage must not suppress a
+  // reputation verdict, and a failed feed must never be interpreted as clean.
+  const [openPhishResult, urlhausResult, rdapResult] = await Promise.allSettled([
+    openPhishHosts(),
+    urlhausHost(domain),
+    rdapFacts(domain),
+  ]);
 
-    if (!rdap.found) {
-      return NextResponse.json(
-        answer({
-          verdict: "unregistered",
-          domain,
-          host: domain,
-          url: raw,
-          safe: null,
-          url_verdict: phishHosts ? "Malicious" : "Unknown",
-          detections: phishHosts ? 1 : 0,
-          sources: phishHosts ? ["OpenPhish"] : [],
-          checked_at: new Date().toISOString(),
-          registered: false,
-          openphish_listed: phishHosts,
-          urlhaus_urls: haus === -1 ? null : haus,
-          blocklist_hits: phishHosts ? ["OpenPhish"] : [],
-          confidence: 0.85,
-          reason: `"${domain}" is not registered in RDAP — it resolves to no registration record.`,
-          answer: `"${domain}" has no registration record in RDAP — an unregistered name${phishHosts ? " that ALSO appears on the OpenPhish feed" : ", not a blocked one"}.`,
-          as_of: new Date().toISOString(),
-          summary: `"${domain}" is not registered in RDAP${phishHosts ? " and appears on the OpenPhish feed" : ""}.`,
-        }),
-        { headers: jsonHeaders(300, 3600) },
-      );
-    }
+  const openPhishAvailable = openPhishResult.status === "fulfilled";
+  const urlhausAvailable = urlhausResult.status === "fulfilled";
+  const rdapAvailable = rdapResult.status === "fulfilled";
+  const openPhishListed = openPhishAvailable && openPhishResult.value.has(domain);
+  const urlhausCount = urlhausAvailable ? urlhausResult.value : null;
+  const hits: string[] = [];
+  if (openPhishListed) hits.push("OpenPhish public feed");
+  if (urlhausCount !== null && urlhausCount > 0) hits.push("URLhaus");
 
-    const registeredAt = rdap.registeredAt ?? null;
-    const ageDays = registeredAt ? Math.round((Date.now() - new Date(registeredAt).getTime()) / 86_400_000) : null;
-    const hits: string[] = [];
-    if (phishHosts) hits.push("OpenPhish public feed");
-    if (haus > 0) hits.push("URLhaus");
+  // A positive hit is sufficient to call the URL unsafe. A clean verdict
+  // requires both independent reputation sources to have completed.
+  const safe: boolean | null = hits.length > 0 ? false : openPhishAvailable && urlhausAvailable ? true : null;
+  const reputationAvailable = safe !== null || (openPhishAvailable && urlhausAvailable);
+  const rdap = rdapAvailable ? rdapResult.value : null;
+  const registered = rdap ? rdap.found : null;
+  const registeredAt = rdap?.registeredAt ?? null;
+  const ageDays = registeredAt ? Math.round((Date.now() - new Date(registeredAt).getTime()) / 86_400_000) : null;
+  const fresh = ageDays !== null && ageDays <= 30;
+  const checkedAt = new Date().toISOString();
 
-    const verdict: RdapAnswer["verdict"] = hits.length > 0 ? "blocklisted" : "ok";
-    const fresh = ageDays !== null && ageDays <= 30;
-    const summaryText =
-      (hits.length
-        ? `${domain} appears on ${hits.join(" and ")} — listed as malicious; do not trust it.`
-        : `${domain} is registered${registeredAt ? ` since ${registeredAt.slice(0, 10)}` : ""} and absent from both blocklists.`) +
-      (fresh && !hits.length ? " Note: the domain is under 30 days old." : "");
-    return NextResponse.json(
-      answer({
-        available: true,
-        verdict,
-        domain,
-        host: domain,
-        url: raw,
-        safe: hits.length ? false : true,
-        url_verdict: hits.length ? "Malicious" : "Safe",
-        detections: hits.length,
-        sources: hits,
-        checked_at: new Date().toISOString(),
-        registered: true,
-        registered_at: registeredAt,
-        age_days: ageDays,
-        registrar: rdap.registrar ?? null,
-        lifecycle_status: rdap.status ?? [],
-        openphish_listed: phishHosts,
-        urlhaus_urls: haus === -1 ? null : haus,
-        blocklist_hits: hits,
-        confidence: haus === -1 ? 0.85 : 0.95,
-        reason:
-          `RDAP: registered ${registeredAt ?? "date unavailable"}${rdap.registrar ? ` via ${rdap.registrar}` : ""}.` +
-          (hits.length ? ` Blocklisted by ${hits.join(" and ")}.` : " No blocklist hit on OpenPhish or URLhaus.") +
-          (fresh && !hits.length ? " Registration is under 30 days old — fresh domains are the standard phishing-infrastructure profile, though not proof of anything." : ""),
-        as_of: new Date().toISOString(),
-        summary: summaryText,
-        answer: summaryText,
-      }),
-      { headers: jsonHeaders(120, 900) },
-    );
-  } catch (err) {
-    return NextResponse.json(
-      answer({
-        verdict: "upstream_error",
-        domain,
-        confidence: 0,
-        reason: `RDAP/blocklist read failed (${err instanceof Error ? err.message : String(err)}); no verdict is guessed.`,
-      }),
-      { status: 200, headers: { "Cache-Control": "no-store" } },
-    );
+  let reason: string;
+  if (safe === false) {
+    reason = `${domain} matched ${hits.join(" and ")}. Treat this URL as unsafe.`;
+  } else if (safe === true) {
+    reason = `${domain} was checked against OpenPhish and URLhaus; neither source reported a threat.`;
+  } else {
+    const failed: string[] = [];
+    if (!openPhishAvailable) failed.push("OpenPhish");
+    if (!urlhausAvailable) failed.push("URLhaus");
+    reason = `No complete safety verdict: ${failed.join(" and ")} ${failed.length === 1 ? "was" : "were"} unavailable. No clean verdict is inferred.`;
   }
+  if (rdap?.found) {
+    reason += ` RDAP confirms registration${registeredAt ? ` since ${registeredAt.slice(0, 10)}` : ""}${rdap.registrar ? ` via ${rdap.registrar}` : ""}.`;
+    if (fresh && safe === true) reason += " The domain is under 30 days old; that is a caution signal, not proof of malicious activity.";
+  } else if (rdap && !rdap.found) {
+    reason += " RDAP returned no registration record.";
+  } else {
+    reason += " RDAP registration metadata is temporarily unavailable.";
+  }
+
+  const summary = safe === false
+    ? `${domain} is listed by ${hits.join(" and ")}.`
+    : safe === true
+      ? `${domain} was not found on either checked threat feed.${registered === false ? " RDAP returned no registration record." : ""}`
+      : `${domain}: URL safety is inconclusive because one or more threat feeds could not be checked.`;
+
+  return NextResponse.json(
+    answer({
+      available: reputationAvailable,
+      verified: safe !== null,
+      verdict: safe === false ? "blocklisted" : safe === true ? (registered === false ? "unregistered" : "ok") : "inconclusive",
+      url_verdict: safe === false ? "Malicious" : safe === true ? "Safe" : "Unknown",
+      domain,
+      host: domain,
+      url: raw,
+      safe,
+      detections: openPhishAvailable && urlhausAvailable ? hits.length : hits.length > 0 ? hits.length : null,
+      sources: [
+        ...(openPhishAvailable ? ["OpenPhish"] : []),
+        ...(urlhausAvailable ? ["URLhaus"] : []),
+      ],
+      checked_at: checkedAt,
+      registered,
+      registered_at: registeredAt,
+      age_days: ageDays,
+      registrar: rdap?.registrar ?? null,
+      lifecycle_status: rdap?.status ?? null,
+      openphish_listed: openPhishAvailable ? openPhishListed : null,
+      urlhaus_urls: urlhausCount,
+      blocklist_hits: hits,
+      confidence: safe === false ? 0.95 : safe === true ? 0.9 : 0,
+      reason,
+      summary,
+      answer: summary,
+      as_of: checkedAt,
+    }),
+    { headers: jsonHeaders(60, 300) },
+  );
 }
 
-// minerId 0 = the node assigns the registration id at registration.
 const route = minerRoute({ slug: "nightshift-domain", minerId: 0, intents: ["URL_SAFE_GENERAL"] }, handle);
-/** The network may ask with any request body shape: POST is the same
- *  receipted GET with the body flattened into query params. */
 export const GET = route;
 export const POST = postToGet(route);
