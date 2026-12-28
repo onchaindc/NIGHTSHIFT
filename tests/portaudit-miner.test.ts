@@ -73,35 +73,49 @@ describe("extractCtHostnames — CT disclosure", () => {
   });
 });
 
-describe("answerPortAudit — passive audit with honest scan-mode statement", () => {
+describe("answerPortAudit — bounded connect scan with honest attribution", () => {
   beforeEach(() => {
     setSsrfResolverForTests(async (hostname) => {
       if (hostname === "internal.example") return [{ address: "10.0.0.5", family: 4 }];
       if (hostname === "noexist.invalid") throw new Error("NXDOMAIN");
       return [{ address: "93.184.216.34", family: 4 }];
     });
-    __setPortAuditProbesForTests(FULL_PROBES);
+    __setPortAuditProbesForTests({
+      ...FULL_PROBES,
+      shodan: async () => ({ ports: [22, 80], hostnames: ["example.com"], cpes: null, tags: ["cloud"] }),
+      tcp: async (_ip, ports) =>
+        ports.map((p) =>
+          p === 22
+            ? { port: 22, state: "open" as const, banner: "SSH-2.0-OpenSSH_8.2", note: null }
+            : { port: p, state: "closed" as const, banner: null, note: "connection refused" },
+        ),
+    });
   });
   afterEach(() => {
     setSsrfResolverForTests(null);
     __setPortAuditProbesForTests(null);
   });
 
-  it("reports the open web endpoints with TLS and certificate facts", async () => {
+  it("reports the open ports with the web endpoints' TLS and certificate facts", async () => {
     const a = await answerPortAudit({ host: "example.com" });
     expect(a.verdict).toBe("audit_complete");
     expect(a.label).toBe("audit_reported");
     expect(a.verified).toBe(true);
     expect(a.resolved_ip).toBe("93.184.216.34");
+    // 22 live-confirmed by the connect scan (with banner), 80 and 443 by the web probes
+    expect(a.open_ports?.map((o) => [o.port, o.live])).toEqual([[22, true], [80, true], [443, true]]);
+    expect(a.open_ports?.[0].banner).toBe("SSH-2.0-OpenSSH_8.2");
     expect(a.services?.[0]).toMatchObject({ port: 443, state: "open", server_banner: "Vercel", tls_protocol: "TLSv1.3", cert_issuer_org: "Let's Encrypt" });
     expect(a.services?.[0].cert_days_to_expiry).toBeGreaterThan(0);
     expect(a.services?.[1]).toMatchObject({ port: 80, state: "open", status: 301, redirect_to: "https://example.com/" });
     expect(a.mail_exchangers?.[0]).toEqual({ priority: 5, exchange: "mx2.example.com" });
     expect(a.srv_daemons?.[0]).toEqual({ service: "_xmpp-client._tcp", target: "xmpp.example.com", port: 5222 });
     expect(a.txt_notables).toMatchObject({ spf_record: true, verification_tokens: 1 });
-    expect(a.scan_mode).toBe("passive");
-    expect(a.passive_note).toContain("no ports beyond");
-    expect(a.summary).toContain("443 open");
+    expect(a.scan_mode).toBe("connect_scan + shodan_internetdb");
+    expect(a.passive_note).toContain("no service brute-force");
+    // the graded answer LEADS with the open-port list
+    expect(a.summary).toContain("has 3 open TCP ports");
+    expect(a.summary).toContain("22/tcp (ssh — banner \"SSH-2.0-OpenSSH_8.2\")");
   });
 
   it("a private address is refused outright — SSRF", async () => {
@@ -118,18 +132,33 @@ describe("answerPortAudit — passive audit with honest scan-mode statement", ()
     expect(a.reason).toMatch(/does not resolve/);
   });
 
-  it("a host that answers nothing is host_unreachable — a finding, not an error", async () => {
+  it("a host where every read is empty is host_unreachable — a finding, not an error", async () => {
     __setPortAuditProbesForTests({
       https: async () => probe({ ok: false, error: "timeout" }),
       http: async () => probe({ ok: false, error: "ECONNREFUSED" }),
       doh: async () => null,
       crtsh: async () => null,
+      shodan: async () => null,
+      tcp: async () => [],
     });
     const a = await answerPortAudit({ host: "example.com" });
     expect(a.verdict).toBe("host_unreachable");
     expect(a.label).toBe("host_unreachable");
+    expect(a.open_ports).toEqual([]);
     expect(a.reason).toContain("a finding");
-    expect(a.reason).toContain("deeper ports were not probed");
+    expect(a.reason).toContain("every read is empty");
+  });
+
+  it("a Shodan-reported port the live connect did not confirm is labelled, never passed off as observed", async () => {
+    __setPortAuditProbesForTests({
+      ...FULL_PROBES,
+      shodan: async () => ({ ports: [9929, 31337], hostnames: null, cpes: null, tags: null }),
+      tcp: async () => [],
+    });
+    const a = await answerPortAudit({ host: "example.com" });
+    expect(a.verdict).toBe("audit_complete");
+    expect(a.open_ports?.map((o) => [o.port, o.live])).toEqual([[80, true], [443, true], [9929, false], [31337, false]]);
+    expect(a.summary).toContain("reported by Shodan InternetDB, not confirmed live");
   });
 
   it("web endpoints down but DNS evidence present still reports the audit", async () => {
@@ -138,12 +167,14 @@ describe("answerPortAudit — passive audit with honest scan-mode statement", ()
       http: async () => probe({ ok: false, error: "timeout" }),
       doh: FULL_PROBES.doh,
       crtsh: async () => null,
+      shodan: async () => null,
+      tcp: async () => [],
     });
     const a = await answerPortAudit({ host: "example.com" });
     expect(a.verdict).toBe("audit_complete");
     expect(a.services?.every((s) => s.state === "closed_or_unreachable")).toBe(true);
     expect(a.mail_exchangers?.length).toBe(2);
-    expect(a.confidence).toBe(0.6);
+    expect(a.confidence).toBe(0.7);
   });
 
   it("a null MX (RFC 7505) is a finding, not a mail exchanger with an empty name", async () => {
