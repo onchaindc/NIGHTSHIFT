@@ -97,6 +97,9 @@ const ORG_STOP = new Set([
   "reported", "confirmed", "estimated", "according", "monday", "tuesday", "wednesday", "thursday", "friday",
   "saturday", "sunday", "dec", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov",
   "australia", "australian", "customers", "group", "limited", "company", "inc", "corp",
+  "llc", "ltd", "plc", "pty", "holdings", "international", "global", "solutions",
+  "tls", "rsa", "ecdsa", "sha", "sha256", "sha384", "root", "intermediate", "wildcard",
+  "issuer", "authority", "cert", "certificate", "chain", "records", "record", "query",
 ]);
 
 const ORG_RE = /\b([A-Z][a-zA-Z&.'-]+(?:\s+[A-Z][a-zA-Z&.'-]+){0,2})\b/g;
@@ -262,6 +265,7 @@ interface PlannedAsk {
   rail: "free" | "paid";
   route?: string;
   routeParam?: Record<string, string>;
+  params?: Record<string, string>;
   minerId?: string | number;
   minerSlug?: string | null;
   depth: 1 | 2;
@@ -365,7 +369,7 @@ export function planQuestions(seed: string, entities: EngineEntity[], peers: Pee
   const dnsPeer = peers.find((p) => p.capabilities.includes("DNS_RECORD_LOOKUP_GENERAL"));
   const dnsTarget = hosts[0] ?? (primary ? orgDomain(primary) : null);
   if (dnsPeer && dnsTarget) {
-    asks.push({ text: `What do DNS records show for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "paid", minerId: dnsPeer.id, minerSlug: dnsPeer.slug, depth: 1 });
+    asks.push({ text: `What do DNS records show for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "paid", minerId: dnsPeer.id, minerSlug: dnsPeer.slug, depth: 1, params: { domain: dnsTarget } });
   } else if (dnsTarget) {
     asks.push({ text: `What are the DNS records for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "free", route: "/api/miner/dns", routeParam: { domain: dnsTarget }, minerSlug: "nightshift-dns", depth: 1 });
   }
@@ -513,6 +517,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
             query: ask.text,
             minerId: ask.minerId!,
             remainingBudgetUsdCents: Math.round((capUsd - run.budget.spentUsd) * 100),
+            params: ask.params,
           });
           run.budget.spentUsd += answer.costUsd ?? 0;
           const env = answer.answer ?? {};
@@ -559,16 +564,20 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
     if (ask.depth === 1 && (status === "confirmed" || status === "estimate") && depth2Branches < MAX_DEPTH2_BRANCHES) {
       for (const ent of answerEntities.filter((e) => e.kind === "org")) {
         if (depth2Branches >= MAX_DEPTH2_BRANCHES) break;
-        const key = ent.value.toLowerCase();
+        // An answer's org run may carry stop-words or TLS/DNS jargon — clean
+        // the candidate before it can become a question (answers are data).
+        const cleaned = sanitizeEntity(ent.value.split(/\s+/).filter((w) => !ORG_STOP.has(w.toLowerCase())).join(" ") ?? "");
+        if (!cleaned || cleaned.length < 4) continue;
+        const key = cleaned.toLowerCase();
         if (seenOrgs.has(key) || key === "nightshift") continue;
         seenOrgs.add(key);
         depth2Branches += 1;
         const deeper: PlannedAsk = {
-          text: `What new public reporting exists about ${ent.value}?`,
+          text: `What new public reporting exists about ${cleaned}?`,
           intent: "NEWS_SEARCH_GENERAL",
           rail: "free",
           route: "/api/miner/newsmonitor",
-          routeParam: { q: `new reporting ${ent.value}` },
+          routeParam: { q: `new reporting ${cleaned}` },
           minerSlug: "nightshift-newsmonitor",
           depth: 2,
           deriveFrom: ask.text,
