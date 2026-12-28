@@ -164,6 +164,19 @@ output_schema:
       type:
       - string
       - 'null'
+intent_mapping:
+  B2B_IDENTITY_ENRICHMENT_GENERAL:
+    endpoint: /api/miner/counterparty
+    input:
+      name: { from: name }
+      domain: { from: domain }
+      query: { from: query }
+    output:
+      b2b_match: { path: b2b_match }
+      label: { path: label }
+      summary: { path: summary }
+      entity_name: { path: entity_name }
+      counterparties_count: { path: counterparties_count }
 limitations:
 - code: MAX_PARAM_VALUE
   message: The organisation name to look up; over 200 characters is rejected.
