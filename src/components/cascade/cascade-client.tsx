@@ -160,6 +160,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [showAllQuestions, setShowAllQuestions] = useState(false);
 
   const [sim, setSim] = useState<Detonation | null>(null);
+  /** Engine-backed what-if: a REAL investigation of a hypothetical disruption
+   *  (receipts only — no probabilities). Rendered above the map and on it. */
+  const [whatIf, setWhatIf] = useState<{ target: string; scenario: Scenario; run: EngineRun; assumptions: string[] } | null>(null);
   const [simTarget, setSimTarget] = useState<string>("aws-sydney");
   const [horizon, setHorizon] = useState<HorizonHours>(24);
   const [scenario, setScenario] = useState<Scenario>("baseline");
@@ -615,20 +618,25 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       const res = await fetch("/api/cascade/detonate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ targetId: simTarget, horizonHours: horizon, scenario }),
+        body: JSON.stringify({ target: simTarget, scenario }),
       });
-      const body = (await res.json()) as Detonation & { error?: string };
-      if (body.error) setSimError(body.error);
-      else {
-        setSim(body.simulation ? body : null);
+      const body = (await res.json()) as
+        | { engine: true; target: string; scenario: Scenario; run: EngineRun; assumptions: string[]; error?: string; note?: string }
+        | { error?: string };
+      if (!res.ok || "error" in body && body.error) {
+        setSimError(("error" in body && body.error === "engine_disabled" ? "The what-if engine is disabled by its kill switch — nothing is faked in its place." : "The investigation could not run. Nothing is filled in its place. Try again."));
+        return;
+      }
+      if ("run" in body) {
+        setWhatIf({ target: body.target, scenario: body.scenario, run: body.run, assumptions: body.assumptions });
         setTab("affected");
       }
     } catch {
-      setSimError("The simulation could not run. No simulated result is shown.");
+      setSimError("The investigation could not run. No simulated result is shown.");
     } finally {
       setSimBusy(false);
     }
-  }, [simTarget, horizon, scenario]);
+  }, [simTarget, scenario]);
 
   const runFootprint = useCallback(async () => {
     setFpBusy(true);
@@ -647,6 +655,12 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     }
   }, [profile, seed.incidents]);
 
+  const whatIfView = useMemo(() => {
+    if (!whatIf) return null;
+    const origin = incident?.nodes.find((n) => n.order === 0);
+    const anchorPt = origin ? project(origin.lng, origin.lat) : project(134.0, -25.5);
+    return discoveryViewFromRun(whatIf.run, anchorPt);
+  }, [whatIf, incident]);
   const calib = useMemo(() => calibrationSet(), []);
   const selectedNode = useMemo(
     () =>
@@ -675,6 +689,20 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     ...seed.simTargets.map((t) => ({ value: t.origin, label: t.originLabel })),
     ...seed.incidents.filter((i) => i.detonatable).map((i) => ({ value: i.detonatable!.origin, label: `${i.org}` })),
   ];
+
+  /* Real what-if targets: organisations the LIVE engine actually receipted
+   * (from its questions), plus the incident's own subject — no hardcoded
+   * mock list. Rendered as a datalist so any subject can also be typed. */
+  const investigatedOrgs = useMemo(() => {
+    const out = new Set<string>();
+    if (incident?.org) out.add(incident.org);
+    for (const n of engineRun?.nodes ?? []) {
+      const q = n.question ?? "";
+      const m = q.match(/(?:exists about|depends on|regulatory filing for|registry lists)\s+(.+?)\s*\?$/);
+      if (m?.[1]) out.add(m[1]);
+    }
+    return [...out].slice(0, 12);
+  }, [engineRun, incident]);
 
   const openQuestions = incident ? incident.nodes.flatMap((n) => (n.openQuestions ?? []).map((q) => `${n.label}: ${q}`)) : [];
   const sourceCount = incident ? new Set(incident.nodes.flatMap((n) => n.evidence.filter((e) => e.source.url).map((e) => e.source.url))).size : 0;
@@ -774,16 +802,26 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               </button>
             </div>
 
-            {/* what-if controls */}
+            {/* what-if controls — Disrupt takes ANY real subject: organisations
+                the live investigation receipted (datalist), or type your own */}
             {mode === "detonate" && (
               <div className="cg-bar cg-fadein">
                 <div className="cg-field">
                   <label className="cg-field-label" htmlFor="cg-sim-target">Disrupt</label>
-                  <select id="cg-sim-target" className="cg-select" value={simTarget} onChange={(e) => setSimTarget(e.target.value)}>
-                    {simTargetOptions.map((t) => (
-                      <option key={t.value} value={t.value}>{t.label}</option>
+                  <input
+                    id="cg-sim-target"
+                    className="cg-select"
+                    list="cg-sim-target-options"
+                    value={simTarget}
+                    onChange={(e) => setSimTarget(e.target.value)}
+                    placeholder="Any organisation or thing — e.g. Australia Post"
+                    aria-label="Subject to disrupt"
+                  />
+                  <datalist id="cg-sim-target-options">
+                    {investigatedOrgs.map((o) => (
+                      <option key={o} value={o} />
                     ))}
-                  </select>
+                  </datalist>
                 </div>
                 <div className="cg-field">
                   <span className="cg-field-label">Over</span>
@@ -803,10 +841,23 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     ))}
                   </div>
                 </div>
-                <button type="button" className="cg-btn cg-btn-solid" onClick={runSimulation} disabled={simBusy}>
-                  {simBusy ? "Simulating…" : "Run simulation"}
+                <button type="button" className="cg-btn cg-btn-solid" onClick={runSimulation} disabled={simBusy || simTarget.trim().length < 2}>
+                  {simBusy ? "Investigating…" : "Run simulation"}
                 </button>
                 {simError && <span className="cg-error">{simError}</span>}
+              </div>
+            )}
+
+            {/* what-if result: the assumptions that shaped the REAL investigation,
+                then the receipted findings grouped by consequence order */}
+            {mode === "detonate" && whatIf && whatIfView && (
+              <div className="cg-bar cg-fadein" style={{ flexDirection: "column", alignItems: "stretch" }}>
+                <div className="cg-chip cg-chip-amber">
+                  What-if: {whatIf.target} — {whatIfView.nodes.length - 1} receipted asks, {whatIfView.summary.confirmed} confirmed · {whatIfView.summary.estimate} estimate · {whatIfView.summary.exposed} exposed · {whatIfView.summary.unknown} unknown · spent ${whatIfView.summary.spentUsd.toFixed(2)} of ${whatIfView.summary.capUsd.toFixed(2)}
+                </div>
+                <ul style={{ margin: "6px 0 0", paddingLeft: "1.1rem", fontSize: 12.5, color: "var(--cg-ink-soft)" }}>
+                  {whatIf.assumptions.map((a, i) => <li key={i}>{a}</li>)}
+                </ul>
               </div>
             )}
 
@@ -861,12 +912,13 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               focusBBox={focusBBox}
               focusNonce={focusNonce}
               caption={incident ? `Australia · ${incident.org}` : undefined}
-              discoveryNodes={showEngineOverlay && discoveryView ? discoveryView.nodes : undefined}
-              discoveryEdges={showEngineOverlay && discoveryView ? discoveryView.edges : undefined}
+              discoveryNodes={(mode === "detonate" && whatIfView ? whatIfView : showEngineOverlay && discoveryView) ? (mode === "detonate" && whatIfView ? whatIfView.nodes : showEngineOverlay ? discoveryView!.nodes : undefined) : undefined}
+              discoveryEdges={(mode === "detonate" && whatIfView ? whatIfView : showEngineOverlay && discoveryView) ? (mode === "detonate" && whatIfView ? whatIfView.edges : showEngineOverlay ? discoveryView!.edges : undefined) : undefined}
               selectedDiscoveryId={engineSelected}
               onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); window.setTimeout(scrollDossierTop, 60); }}
               rippleEdges={showEngineOverlay ? rippleEdges : undefined}
               anchorNote={showEngineOverlay ? anchorNote : null}
+              discoveryUnknownSeed={mode !== "detonate" && engineRun?.mode === "circumstances" && (discoveryAnchor?.declaredUnknown ?? false)}
             />
 
             {/* at a glance */}
@@ -890,6 +942,31 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                   ◇ Your investigation on the map ({discoveryView.nodes.length - 1} questions) — {showEngineOverlay ? "click to hide" : "click to show"}
                 </button>
                 <span className="cg-hint">Drag to move · scroll or pinch to zoom · click a place to pin its card</span>
+              </div>
+            )}
+
+            {/* Miner attribution: which specialists actually served this run,
+                what they answered, what it cost — receipts, not vibes. */}
+            {engineRun && engineRun.asks.length > 0 && (
+              <div className="cg-bar cg-fadein" style={{ flexDirection: "column", alignItems: "stretch" }}>
+                <div className="cg-hint" style={{ fontWeight: 650 }}>
+                  Miners on this run — who answered, and how ({engineRun.asks.length} receipted asks, ${engineRun.budget.spentUsd.toFixed(2)} of ${engineRun.budget.capUsd.toFixed(2)} cap used)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(
+                    engineRun.asks.reduce<Record<string, { total: number; good: number }>>((acc, a) => {
+                      const key = a.minerSlug ?? a.minerId ?? "(planned)";
+                      acc[key] ??= { total: 0, good: 0 };
+                      acc[key].total++;
+                      if (a.status === "confirmed" || a.status === "estimate" || a.status === "exposed") acc[key].good++;
+                      return acc;
+                    }, {}),
+                  ).map(([miner, s]) => (
+                    <span key={miner} className="cg-chip">
+                      {miner.replace("nightshift-", "")}: {s.good}/{s.total} answered with evidence
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
             {!discoveryView && (

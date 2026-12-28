@@ -125,7 +125,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // endpoint an unauthenticated internal port-scanner (SSRF review 2026-12).
   const port = 443;
 
-  const domain = (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(stated) ? stated.toLowerCase() : null) ?? extractHost(query);
+  // A wildcard ask ("*.github.com") names the same served certificate as its
+  // parent domain — the wildcard label lives IN the certificate, so stripping
+  // the *. prefix and checking the parent is the honest read (2026-12-29).
+  const statedClean = stated.replace(/^\*\./, "").replace(/\.$/, "");
+  const domain =
+    (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(statedClean) ? statedClean.toLowerCase() : null) ?? extractHost(query);
   if (!domain) {
     return NextResponse.json(
       answer({ verdict: "domain_not_identified", confidence: 0.01, reason: "No hostname in the question — nothing to connect to." }),

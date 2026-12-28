@@ -75,6 +75,10 @@ export interface CascadeMapProps {
    *  the seed's anchor. Dashed rails, diamond question markers, status-coloured. */
   discoveryNodes?: DiscoveryMapNode[];
   discoveryEdges?: DiscoveryMapEdge[];
+  /** True when the circumstances run declared NO stated location: the seed
+   *  anchor is LAYOUT-ONLY, and the map must say so instead of posing as a
+   *  plotted place (founder rule: unknown location is stated, never implied). */
+  discoveryUnknownSeed?: boolean;
   selectedDiscoveryId?: string | null;
   onSelectDiscoveryNode?: (id: string) => void;
   /** Candidate ripples (scenario assumptions switched on): dashed violet
@@ -191,6 +195,7 @@ export function CascadeMap({
   caption,
   discoveryNodes,
   discoveryEdges,
+  discoveryUnknownSeed = false,
   selectedDiscoveryId,
   onSelectDiscoveryNode,
   rippleEdges,
@@ -945,8 +950,16 @@ export function CascadeMap({
               const selected = n.id === selectedDiscoveryId;
               const r = n.depth === 0 ? 7 : n.depth === 2 ? 4 : 5.5;
               const isSeed = n.depth === 0;
-              const label = n.depth === 0 ? n.label : n.question ?? n.label;
-              const short = trim(label, 32);
+              // Declared-unknown circumstances: the seed anchor is layout-only.
+              // It says so on the node itself and in the legend — never a
+              // silent point sitting in the sea.
+              const layoutOnlySeed = isSeed && discoveryUnknownSeed;
+              const label = isSeed
+                ? layoutOnlySeed
+                  ? "Location not stated — layout only"
+                  : n.label
+                : n.question ?? n.label;
+              const short = trim(label, 40);
               const tone: PopTone =
                 n.status === "confirmed" ? "amber" : n.status === "exposed" ? "risk" : n.status === "unknown" ? "faint" : "teal";
               const seed: PopSeed = {
@@ -1052,6 +1065,7 @@ export function CascadeMap({
         {discoveryNodes && discoveryNodes.length > 0 && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-discovered" /> Your questions</div>}
         {(rippleEdges?.length ?? 0) > 0 && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-ripple" /> Assumption ripple</div>}
         {hasApprox && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-approx" /> Approximate place</div>}
+        {discoveryUnknownSeed && <div className="cg-legend-row">◇ Layout-only anchor — you didn't state a location, so no place is implied</div>}
       </div>
 
       {/* zoom + fit + fullscreen controls */}

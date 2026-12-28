@@ -22,7 +22,7 @@ import urllib.request
 import yaml
 
 BASE = "https://nightshift-telegraph.vercel.app"
-ROOT = "/home/z/my-project/scripts/rewrite-work/NIGHTSHIFT"
+ROOT = "/home/z/my-project/NIGHTSHIFT-audit"
 
 JTYPE = {bool: "boolean", int: "number", float: "number", str: "string", dict: "object", list: "array"}
 

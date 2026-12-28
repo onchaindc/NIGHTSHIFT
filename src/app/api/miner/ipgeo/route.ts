@@ -158,8 +158,25 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["ip", "address"]);
   const statedDomain = param(url, ["domain", "host"]);
-  let ip = (/^(\d{1,3}\.){3}\d{1,3}$/.test(stated) || Net6(stated) ? stated : extractIp(query)) ?? null;
+  // A literal IPv4 must have real octets: "999.999.999.999" matches the
+  // shape but is not an address, and feeding it to the three upstream
+  // sources turned a malformed input into a misleading "upstream_error".
+  // Malformed literals are refused here as input problems (2026-12-29).
+  const statedLooksV4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(stated);
+  const statedValidV4 = statedLooksV4 && stated.split(".").every((o) => Number(o) <= 255);
+  const statedValid = statedValidV4 || Net6(stated);
+  let ip = (statedValid ? stated : extractIp(query)) ?? null;
   let resolvedFrom: string | null = null;
+  if (!ip && statedLooksV4) {
+    return NextResponse.json(
+      answer({
+        verdict: "ip_not_identified",
+        confidence: 0.01,
+        reason: `"${stated}" is not a valid IP address (an IPv4 octet is out of range) — no geolocation is guessed for a malformed input.`,
+      }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
 
   // No literal IP anywhere: a domain in the question (or an explicit
   // domain/host param) is still answerable — resolve it and geolocate the

@@ -26,6 +26,8 @@ vi.mock("@/lib/minerx", async (importOriginal) => {
       fallbackMocks.hermetic404 ? Promise.reject(new Error("HTTP 404")) : actual.getText(...args)) as typeof actual.getText,
     getAllow404: ((...args: Parameters<typeof actual.getAllow404>) =>
       fallbackMocks.hermetic404 ? Promise.resolve({ status: 404, body: null }) : actual.getAllow404(...args)) as typeof actual.getAllow404,
+    getJson: ((...args: Parameters<typeof actual.getJson>) =>
+      fallbackMocks.hermetic404 ? Promise.reject(new Error("HTTP 404")) : actual.getJson(...args)) as typeof actual.getJson,
   };
 });
 import { NextRequest } from "next/server";

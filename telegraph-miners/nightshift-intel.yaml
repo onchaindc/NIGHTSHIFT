@@ -293,6 +293,8 @@ output_schema:
       type: [number, "null"]
     sentiment:
       type: [string, "null"]
+    score:
+      type: [number, "null"]
     temperature_c:
       type: [number, "null"]
     temp_max_c:
@@ -355,6 +357,102 @@ output_schema:
       type:
         - "number"
         - "null"
+    indicator:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    type:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    noise:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    riot:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    classification:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    name:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    tags:
+      type:
+        - "array"
+        - "null"
+    message:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    resolved_ips:
+      type:
+        - "array"
+        - "null"
+    domain_created_at:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    domain_age_days:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    registrar:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
 
 intent_mapping:
   THREAT_INTELLIGENCE_INDICATOR:
@@ -403,6 +501,8 @@ intent_mapping:
       top_headline: { path: top_headline }
   NEWS_SEARCH_GENERAL:
     endpoint: "/api/miner/newsmonitor"
+    input:
+      query: { from: query }
     output:
       answer: { path: answer }
       result_count: { path: result_count }
@@ -449,8 +549,7 @@ intent_mapping:
   GRAMMAR_SPELL_CHECK_GENERAL:
     endpoint: "/api/miner/grammar"
     input:
-      query: { from: query }
-      intent: { from: intent }
+      text: { from: text }
     output:
       available: { path: available }
       verified: { path: verified }
@@ -458,6 +557,8 @@ intent_mapping:
       answer: { path: answer }
   ACADEMIC_SEARCH_GENERAL:
     endpoint: "/api/miner/academic"
+    input:
+      query: { from: query }
     output:
       answer: { path: answer }
       paper_titles: { path: paper_titles }
