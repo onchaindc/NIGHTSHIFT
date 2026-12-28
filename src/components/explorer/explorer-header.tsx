@@ -26,22 +26,22 @@ export function ExplorerHeader() {
     /* Opaque on purpose: translucent headers let scrolling text bleed through
        on mobile, which read as broken rendering. */
     <header className="sticky top-0 z-40 border-b border-edge bg-night">
-      <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-3 px-4 sm:grid-cols-[auto_1fr_auto] sm:gap-4 sm:px-6">
+      <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-3 px-4 lg:grid-cols-[auto_1fr_auto] lg:gap-4 lg:px-6">
         <div className="justify-self-start">
           <Wordmark hideTextBelow="lg" />
         </div>
 
-        <nav aria-label="Primary" className="hidden min-w-0 items-center gap-0.5 justify-self-center sm:flex md:gap-1">
+        <nav aria-label="Primary" className="hidden min-w-0 items-center gap-0.5 justify-self-center lg:flex">
           <NavLinks items={PRIMARY_NAV} />
         </nav>
 
-        <div className="flex items-center gap-1.5 justify-self-end sm:gap-2">
+        <div className="flex items-center gap-2 justify-self-end">
           <ThemeToggle />
           <Link
             href="/connect"
             aria-label="Connect"
             title="Connect"
-            className="btn-quiet !min-h-9 !w-9 !justify-center !px-0"
+            className="btn-quiet !min-h-10 !w-10 !justify-center !px-0 sm:!min-h-9 sm:!w-9"
           >
             <Plug size={15} aria-hidden />
           </Link>

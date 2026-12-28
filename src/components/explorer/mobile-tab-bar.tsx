@@ -35,10 +35,10 @@ export function MobileTabBar() {
   return (
     <>
       {/* Keeps the last row of content clear of the fixed bar. */}
-      <div aria-hidden className="h-[calc(4rem_+_env(safe-area-inset-bottom))] sm:hidden" />
+      <div aria-hidden className="h-[calc(4rem_+_env(safe-area-inset-bottom))] lg:hidden" />
       <nav
         aria-label="Sections"
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-edge bg-night/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_-24px_rgba(22,24,29,0.45)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-edge bg-night/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_-24px_rgba(22,24,29,0.45)] backdrop-blur-md lg:hidden"
       >
         <div className="mx-auto flex max-w-md">
           {PRIMARY_NAV.map((item) => {
