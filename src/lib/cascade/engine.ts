@@ -796,13 +796,17 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         if (cleanedWords.some((w) => ORG_NOISE.has(w.toLowerCase()))) continue;
         if (cleanedWords.length === 1 && cleaned === cleaned.toUpperCase()) continue;
         const key = cleaned.toLowerCase();
-        // A single capitalized word is only worth a follow-up question when
-        // the answer mentions it MORE THAN ONCE — headline fragments appear
-        // exactly once ("Surprising", "Digital", "Petrol" all slipped through
-        // as one-mention words on the live run); the story's subject repeats.
-        if (cleanedWords.length === 1) {
-          const wordsInAnswer = answerText.split(/[^A-Za-z0-9]+/);
-          const mentions = wordsInAnswer.filter((w) => w.toLowerCase() === key).length;
+        // A candidate is only worth a follow-up question when the receipted
+        // answer mentions it MORE THAN ONCE — headline fragments appear
+        // exactly once ("Surprising", "Petrol" as single words; "Makes Covid"
+        // and "EXPERT REACTION" as multi-word fragments all slipped through
+        // on the live runs); the story's subject repeats. Applies to every
+        // candidate, single- or multi-word: depth-2 breadth is optional
+        // exploration, so a missed marginal follow-up costs less than a
+        // visible junk question on the map.
+        {
+          const hay = ` ${answerText.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+          const mentions = hay.split(` ${key} `).length - 1;
           if (mentions < 2) continue;
         }
         if (seenOrgs.has(key) || key === "nightshift") continue;
