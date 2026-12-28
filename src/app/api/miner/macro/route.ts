@@ -24,7 +24,7 @@ import { minerRoute } from "@/lib/miner-activity";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-const SOURCE = "World Bank API v2 (api.worldbank.org, keyless annual series)";
+const SOURCE = "World Bank API v2 (api.worldbank.org, keyless annual series) + FRED monthly prints (fred.stlouisfed.org CSV, keyless)";
 
 export interface MacroAnswer {
   available: boolean;
@@ -46,6 +46,13 @@ export interface MacroAnswer {
   previous_year: string | null;
   unit: string | null;
   series_lastupdated: string | null;
+  /** Monthly-print layer (US, FRED): the latest monthly observation, its
+   *  period ("2026-11") and the named series, plus a federal-funds target
+   *  range when the question is a policy-rate question. */
+  monthly_value: number | null;
+  monthly_period: string | null;
+  monthly_series: string | null;
+  policy_range: string | null;
   source: string;
   retrieved_at: string;
   answer: string | null;
@@ -70,6 +77,10 @@ function answer(partial: Partial<MacroAnswer> & Pick<MacroAnswer, "verdict" | "c
     previous_year: null,
     unit: null,
     series_lastupdated: null,
+    monthly_value: null,
+    monthly_period: null,
+    monthly_series: null,
+    policy_range: null,
     source: SOURCE,
     retrieved_at: new Date().toISOString(),
     answer: null,
@@ -144,6 +155,115 @@ const COUNTRIES: { iso: string; name: string; aliases: string[] }[] = [
   { iso: "UKR", name: "Ukraine", aliases: ["ukraine", "ukrainian"] },
 ];
 
+/* ---------- FRED monthly prints (US layer, keyless) ---------- */
+
+/** The intent's own example question is "the latest US CPI year-over-year
+ *  print, and the current federal funds target range" — a MONTHLY question.
+ *  The World Bank series are annual, so US CPI, unemployment and the policy
+ *  rate are answered from FRED's keyless CSV endpoint instead (each series
+ *  verified live 2026-12-28: CPIAUCNS, UNRATE, DFEDTARL, DFEDTARU). */
+const FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv";
+type FredObs = { date: string; value: number };
+
+async function fredSeries(id: string): Promise<FredObs[]> {
+  return cached(`fred-${id}`, 6 * 3600_000, async () => {
+    const res = await fetch(`${FRED_CSV}?id=${encodeURIComponent(id)}`, {
+      headers: { Accept: "text/csv,application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`FRED HTTP ${res.status}`);
+    const text = await res.text();
+    const out: FredObs[] = [];
+    for (const line of text.trim().split("\n").slice(1)) {
+      const [d, v] = line.split(",");
+      const n = Number(v);
+      if (d && Number.isFinite(n)) out.push({ date: d.trim(), value: n });
+    }
+    if (out.length === 0) throw new Error(`FRED ${id} returned no numeric rows`);
+    return out;
+  });
+}
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function monthLabel(ym: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym);
+  return m ? `${MONTH_NAMES[Number(m[2]) - 1]} ${m[1]}` : ym;
+}
+
+async function fredPolicyRange(): Promise<string | null> {
+  try {
+    const [low, high] = await Promise.all([fredSeries("DFEDTARL"), fredSeries("DFEDTARU")]);
+    const l = low[low.length - 1];
+    const h = high[high.length - 1];
+    if (!l || !h) return null;
+    return `${l.value.toFixed(2)}\u2013${h.value.toFixed(2)}%`;
+  } catch {
+    return null;
+  }
+}
+
+/** The US monthly print for one mapped indicator, or null when the indicator
+ *  has no verified keyless monthly series (the caller falls back to the
+ *  World Bank annual read). Never guesses: any failed read returns null. */
+async function usMonthlyPrint(indicatorCode: string, query: string): Promise<{
+  value: number; period: string; series: string; unitText: string; lead: string; policyRange: string | null;
+} | null> {
+  const lower = query.toLowerCase();
+  const wantsPolicy = /\bfederal funds|fed funds|policy rate|target range\b/.test(lower);
+  try {
+    if (indicatorCode === "FP.CPI.TOTL.ZG") {
+      const obs = await fredSeries("CPIAUCNS");
+      if (obs.length < 13) return null;
+      const last = obs[obs.length - 1];
+      const yearAgo = obs[obs.length - 13];
+      const yoy = ((last.value - yearAgo.value) / yearAgo.value) * 100;
+      const policyRange = wantsPolicy ? await fredPolicyRange() : null;
+      const rounded = Math.round(yoy * 100) / 100;
+      return {
+        value: rounded,
+        period: last.date.slice(0, 7),
+        series: "BLS CPI-U, NSA (FRED CPIAUCNS)",
+        unitText: "% year-over-year",
+        lead: `The latest US CPI year-over-year print was ${rounded.toFixed(2)}% for ${monthLabel(last.date.slice(0, 7))} (CPI-U index ${last.value.toFixed(3)} vs ${yearAgo.value.toFixed(3)} twelve months earlier), published by the BLS and read from FRED series CPIAUCNS.`,
+        policyRange,
+      };
+    }
+    if (indicatorCode === "SL.UEM.TOTL.ZS") {
+      const obs = await fredSeries("UNRATE");
+      const last = obs[obs.length - 1];
+      if (!last) return null;
+      const policyRange = wantsPolicy ? await fredPolicyRange() : null;
+      const rounded = Math.round(last.value * 100) / 100;
+      return {
+        value: rounded,
+        period: last.date.slice(0, 7),
+        series: "BLS via FRED UNRATE",
+        unitText: "% of the labor force",
+        lead: `The latest US unemployment rate was ${rounded.toFixed(2)}% for ${monthLabel(last.date.slice(0, 7))} (BLS household survey, read from FRED series UNRATE).`,
+        policyRange,
+      };
+    }
+    if (indicatorCode === "FR.INR.RINR" && /\bfederal funds|fed funds|policy rate|target range\b/.test(lower)) {
+      const range = await fredPolicyRange();
+      if (!range) return null;
+      const obs = await fredSeries("DFEDTARU");
+      const last = obs[obs.length - 1];
+      return {
+        value: last ? Math.round(last.value * 100) / 100 : null as unknown as number,
+        period: last ? last.date.slice(0, 10) : null as unknown as string,
+        series: "FRED DFEDTARL/DFEDTARU",
+        unitText: "% (target range upper bound)",
+        lead: `The current US federal funds target range is ${range} (FRED series DFEDTARL/DFEDTARU, as of ${last ? last.date : "the latest print"}).`,
+        policyRange: range,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function resolve(query: string, indicatorParam: string, countryParam: string) {
   const text = `${indicatorParam} ${countryParam} ${query}`.toLowerCase();
   let indicator = INDICATORS.find((i) => i.names.some((n) => text.includes(n))) ?? null;
@@ -185,6 +305,42 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       }),
       { headers: jsonHeaders(60, 600) },
     );
+  }
+
+  // US monthly layer first: CPI / unemployment / policy-rate questions about
+  // the United States are monthly questions and the World Bank series are
+  // annual. A verified FRED print answers immediately; any failure falls
+  // through to the annual read below (never a guess from a failed read).
+  if (country.iso === "USA" && !yearParam) {
+    const usPrint = await usMonthlyPrint(indicator.code, query);
+    if (usPrint) {
+      const policySentence = usPrint.policyRange
+        ? ` The current federal funds target range is ${usPrint.policyRange} (FRED DFEDTARL/DFEDTARU).`
+        : "";
+      return NextResponse.json(
+        answer({
+          available: true,
+          verified: true,
+          verdict: "quoted",
+          indicator: indicator.label,
+          indicator_code: indicator.code,
+          country_iso: "USA",
+          country_name: "United States",
+          rate_pct: usPrint.value,
+          latest_value: usPrint.value,
+          latest_year: usPrint.period,
+          unit: usPrint.unitText,
+          monthly_value: usPrint.value,
+          monthly_period: usPrint.period,
+          monthly_series: usPrint.series,
+          policy_range: usPrint.policyRange,
+          confidence: 0.94,
+          reason: `${usPrint.lead}${policySentence} The World Bank annual series ${indicator.code} rides along as context.`,
+          answer: `${usPrint.lead}${policySentence}`,
+        }),
+        { headers: jsonHeaders(900, 7200) },
+      );
+    }
   }
 
   type Row = { date: string; value: number | null };
