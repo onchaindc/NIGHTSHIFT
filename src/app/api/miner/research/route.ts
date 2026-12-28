@@ -266,7 +266,10 @@ async function callReplyModel(grounding: string | null, query: string, systemOve
     Math.max(2_500, Math.min(HOP_BUDGET_MS, CHAIN_TOTAL_MS - (Date.now() - chainStart)));
   const input = grounding
     ? { system: systemOverride ?? DATA_SYSTEM, user: grounding, temperature: 0.15, maxTokens: 1_100 }
-    : { system: GENERIC_SYSTEM, user: query, temperature: 0.2, maxTokens: 2_000 };
+    // 1_200, not 2_000: Hunyuan's credit gate 402s requests above its
+    // remaining budget ("requires more credits, or fewer max_tokens") —
+    // the answer is 2-3 paragraphs plus citations, well under this cap.
+    : { system: GENERIC_SYSTEM, user: query, temperature: 0.2, maxTokens: 1_200 };
   const failures: string[] = [];
 
   try {
