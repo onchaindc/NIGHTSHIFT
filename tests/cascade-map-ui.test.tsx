@@ -13,14 +13,14 @@ const SEED: CascadeSeed = {
 };
 
 describe("cascade map UI", () => {
-  it("renders the three operating modes, the footprint tab and the export button", () => {
+  it("renders the three timeline modes, the footprint tab and the export button", () => {
     const html = renderToStaticMarkup(<CascadeClient seed={SEED} />);
-    expect(html).toContain("Live");
-    expect(html).toContain("Detonate");
+    expect(html).toContain("Now");
+    expect(html).toContain("What if");
     expect(html).toContain("Replay");
     expect(html).toContain("My Footprint");
-    expect(html).toContain("Export Dated Evidence Brief");
-    expect(html).toContain("Cascade &amp; Verify");
+    expect(html).toContain("Download evidence brief");
+    expect(html).toContain("Happening");
   });
 
   it("renders the Australia landmass and the default incident graph", () => {
@@ -46,7 +46,7 @@ describe("cascade map UI", () => {
         originActive
       />,
     );
-    expect(html).toContain("SIM p=");
+    expect(html).toContain("Simulated");
     expect(sim.disclaimer).toContain("SIMULATION");
   });
 
