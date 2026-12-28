@@ -584,7 +584,7 @@ export function BuyerDesk() {
         <p className="x-label">Buyer Desk</p>
         {view === "commerce" ? (
           <>
-            <h1 className="text-[22px] font-semibold leading-tight text-ink sm:text-[26px]">Agent Commerce — Marketplace, Capacity, Workflows, Reseller</h1>
+            <h1 className="text-[22px] font-semibold leading-tight text-ink sm:text-[26px]">Internal desk — marketplace, capacity, workflows, reseller</h1>
             <p className="text-[13px] leading-relaxed text-ink-soft">
               Coordinate work with specialist providers and settle it on the transaction lifecycle. Intro offerings are internal records at $0.01 —
               nothing charged. Real funding is always labeled for its rail: direct in-app credit transfers or genuine ACP escrow, never a simulated payment.
@@ -623,7 +623,7 @@ export function BuyerDesk() {
           onClick={() => setView("store")}
           className={`flex-1 !min-h-9 !text-[12px] ${view === "store" ? "btn-primary" : "btn-quiet"}`}
         >
-          <Store size={13} aria-hidden className="mr-1.5 inline" /> Buy services
+          <Store size={13} aria-hidden className="mr-1.5 inline" /> Buy a report
         </button>
         <button
           type="button"
@@ -632,7 +632,7 @@ export function BuyerDesk() {
           onClick={() => setView("commerce")}
           className={`flex-1 !min-h-9 !text-[12px] ${view === "commerce" ? "btn-primary" : "btn-quiet"}`}
         >
-          <Layers size={13} aria-hidden className="mr-1.5 inline" /> Agent Commerce
+          <Layers size={13} aria-hidden className="mr-1.5 inline" /> Internal desk
         </button>
       </div>
 
