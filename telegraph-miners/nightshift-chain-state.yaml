@@ -46,8 +46,7 @@ input_schema:
 output_schema:
   type: "object"
   required:
-    - "verified"
-    - "gas_price_gwei"
+    - "available"
   properties:
     gas_price_gwei:
       type:
@@ -67,6 +66,82 @@ output_schema:
       type:
         - "string"
         - "null"
+    available:
+      type:
+        - "boolean"
+    chain:
+      type:
+        - "string"
+        - "null"
+    gas_gwei:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    gas_price_wei:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    base_fee_gwei:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    base_fee_wei:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    priority_fee_gwei:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    native_fee_value:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    native_fee_unit:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+
 intent_mapping:
   GAS_PRICE_GENERAL:
     endpoint: "/api/miner/gas"

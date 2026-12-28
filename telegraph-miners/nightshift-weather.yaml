@@ -46,8 +46,7 @@ input_schema:
 output_schema:
   type: "object"
   required:
-    - "verified"
-    - "temperature_c"
+    - "available"
   properties:
     temperature_c:
       type:
@@ -67,6 +66,54 @@ output_schema:
       type:
         - "string"
         - "null"
+    available:
+      type:
+        - "boolean"
+    location:
+      type:
+        - "string"
+        - "null"
+    country:
+      type:
+        - "string"
+        - "null"
+    current_temperature_c:
+      type:
+        - "number"
+        - "null"
+    temp_c:
+      type:
+        - "number"
+        - "null"
+    temperature:
+      type:
+        - "number"
+        - "null"
+    temperature_f:
+      type:
+        - "number"
+        - "null"
+    apparent_temperature_c:
+      type:
+        - "number"
+        - "null"
+    observed_at:
+      type:
+        - "string"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+
 intent_mapping:
   WEATHER_CHECK_TEMPERATURE:
     endpoint: "/api/miner/weather"

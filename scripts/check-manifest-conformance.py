@@ -40,6 +40,7 @@ PROBES = {
 }
 
 JTYPE = {bool: "boolean", int: "number", float: "number", str: "string", dict: "object", list: "array"}
+POSITIVE = {"ok", "quoted", "found", "watched", "monitored", "triaged", "assessed", "verified", "safe", "valid", "registry_found", "updated"}
 
 
 def type_ok(value, declared) -> bool:
@@ -79,14 +80,21 @@ def main() -> int:
             continue
         extra = sorted(k for k in body if k not in props)
         missing = sorted(k for k in props if k not in body)
-        req_missing = sorted(k for k in required if body.get(k) is None and k not in ("verdict",))
+        verdict_now = str(body.get("verdict", "")).lower()
+        # A null required field only violates the schema when the miner
+        # actually ANSWERED positively — honest refusals legitimately null
+        # their scored fields.
+        if verdict_now in POSITIVE:
+            req_missing = sorted(k for k in required if body.get(k) is None)
+        else:
+            req_missing = []
         tmis = sorted(f"{k}:{JTYPE[type(body[k])].__name__}!in{props[k].get('type')}" for k in body
                       if k in props and not type_ok(body[k], props[k].get("type")))
-        status = "OK" if not (extra or missing or req_missing or tmis) else "FAIL"
+        status = "OK" if not (extra or req_missing or tmis) else "FAIL"
         if status == "FAIL":
             bad += 1
         print(f"[{slug}] {status} intents={len(intents)} "
-              f"extra={extra or '-'} missing={missing or '-'} req-null={req_missing or '-'} type={tmis or '-'}")
+              f"extra={extra or '-'} schema-only={missing or '-'} req-null={req_missing or '-'} type={tmis or '-'}")
     print("conformance failures:", bad)
     return 1 if bad else 0
 

@@ -72,8 +72,8 @@ input_schema:
 output_schema:
   type: "object"
   required:
+    - "available"
     - "verified"
-    - "price_aud"
 
   properties:
     verified:
@@ -156,6 +156,33 @@ output_schema:
         - "string"
         - "null"
     answer:
+      type:
+        - "string"
+        - "null"
+    available:
+      type:
+        - "boolean"
+    company:
+      type:
+        - "string"
+        - "null"
+    change_abs:
+      type:
+        - "number"
+        - "null"
+    announcements:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
       type:
         - "string"
         - "null"

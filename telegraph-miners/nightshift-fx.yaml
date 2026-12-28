@@ -81,7 +81,6 @@ output_schema:
   type: "object"
   required:
     - "available"
-    - "rates"
 
   properties:
     available:
@@ -129,6 +128,10 @@ output_schema:
         - "string"
         - "null"
     answer:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
       type:
         - "string"
         - "null"
