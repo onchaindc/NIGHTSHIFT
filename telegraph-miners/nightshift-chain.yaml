@@ -58,32 +58,127 @@ output_schema:
     answer: { type: [string, "null"] }
 intent_mapping:
   ONCHAIN_METRIC_VERIFY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "ONCHAIN_METRIC_VERIFY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      address: { from: address }
+      block: { from: block }
+      chain: { from: chain }
+      metric: { from: metric }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      balance_gwei: { path: balance_gwei }
+      tx_count: { path: tx_count }
   ONCHAIN_TX_LOOKUP_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "ONCHAIN_TX_LOOKUP_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      tx_hash: { from: tx_hash }
+      chain: { from: chain }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      block_number: { path: block_number }
+      status: { path: status }
+      value_eth: { path: value_eth }
   WALLET_BALANCE_CHECK_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "WALLET_BALANCE_CHECK_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      address: { from: address }
+      chain: { from: chain }
+      token: { from: token }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      balance: { path: balance }
   TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      token: { from: token }
+      chain: { from: chain }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      total_supply: { path: total_supply }
   TOKEN_HOLDER_COUNT_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "TOKEN_HOLDER_COUNT_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      token: { from: token }
+      chain: { from: chain }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   CRYPTO_TRANSFER_VERIFY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "CRYPTO_TRANSFER_VERIFY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      tx_hash: { from: tx_hash }
+      chain: { from: chain }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      gas_fee_native: { path: gas_fee_native }
+      confirmations: { path: confirmations }
+      block_number: { path: block_number }
+      status: { path: status }
+      value_native: { path: value_native }
   GAS_PRICE_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "GAS_PRICE_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      chain: { from: chain }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      gas_price_gwei: { path: gas_price_gwei }
   CROSS_CHAIN_STATE_VERIFY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "CROSS_CHAIN_STATE_VERIFY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      chain: { from: chain }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/chain, query: { intent: "VALIDATOR_PERFORMANCE_VERIFY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/chain"
+    input:
+      query: { from: query }
+      validator_index: { from: validator_index }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      effective_balance: { path: effective_balance_gwei }
 semantics:
   supported_intents:
     - "ONCHAIN_METRIC_VERIFY_GENERAL"

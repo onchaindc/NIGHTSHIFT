@@ -63,50 +63,211 @@ output_schema:
     answer: { type: [string, "null"] }
 intent_mapping:
   CRYPTO_PRICE_USD:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "CRYPTO_PRICE_USD", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      symbol: { from: symbol }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      price_usd: { path: price_usd }
   CRYPTO_YIELD_RATE_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "CRYPTO_YIELD_RATE_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      protocol: { from: protocol }
+      chain: { from: chain }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      best_apy: { path: best_apy }
+      best_pool: { path: best_pool }
+      best_tvl_usd: { path: best_tvl_usd }
   TVL_LOOKUP_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "TVL_LOOKUP_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      protocol: { from: protocol }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      tvl_usd: { path: tvl_usd }
   LIQUIDITY_DEPTH_VERIFY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "LIQUIDITY_DEPTH_VERIFY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   LOAN_INTEREST_RATE_QUOTE_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "LOAN_INTEREST_RATE_QUOTE_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      region: { from: region }
+      rate: { from: rate }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      prime_rate_pct: { path: prime_rate_pct }
+      mortgage_30y_apr_pct: { path: mortgage_30y_apr_pct }
+      fed_funds_upper_pct: { path: fed_funds_upper_pct }
+      personal_loan_apr_pct: { path: personal_loan_apr_pct }
   STOCK_PRICE_US_EQUITY:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "STOCK_PRICE_US_EQUITY", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      ticker: { from: ticker }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   STOCK_PRICE_ASX_EQUITY:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "STOCK_PRICE_ASX_EQUITY", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      code: { from: code }
+      ticker: { from: ticker }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      price_aud: { path: price_aud }
+      change_pct: { path: change_pct }
+      trade_date: { path: trade_date }
+      as_of: { path: as_of }
+      market_state: { path: market_state }
   FX_NOW_EUR:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "FX_NOW_EUR", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      base: { from: base }
+      symbols: { from: symbols }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      rates: { path: rates }
+      rate_date: { path: rate_date }
   FX_NOW_CAD:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "FX_NOW_CAD", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      base: { from: base }
+      symbols: { from: symbols }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      rates: { path: rates }
+      rate_date: { path: rate_date }
   FX_NOW_SEK:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "FX_NOW_SEK", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      base: { from: base }
+      symbols: { from: symbols }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      rates: { path: rates }
+      rate_date: { path: rate_date }
   CURRENCY_EXCHANGE_CONVERT:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "CURRENCY_EXCHANGE_CONVERT", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      amount: { from: amount }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   MACRO_ECONOMIC_INDICATOR_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "MACRO_ECONOMIC_INDICATOR_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      indicator: { from: indicator }
+      country: { from: country }
+      year: { from: year }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      latest_value: { path: latest_value }
+      latest_year: { path: latest_year }
+      indicator: { path: indicator }
+      country_iso: { path: country_iso }
   GRID_POWER_PRICE_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "GRID_POWER_PRICE_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      area: { from: area }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      price_eur_mwh: { path: price_eur_mwh }
+      hour_utc: { path: hour_utc }
+      day_average_eur: { path: day_average_eur }
+      area: { path: area }
   MINING_HASHPRICE_VERIFY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "MINING_HASHPRICE_VERIFY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      block_height: { from: block_height }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      hashprice_sats_per_ph_day: { path: hashprice_sats_per_ph_day }
   FINANCIAL_DATA_GENERAL:
-    request: { method: GET, path: /api/miner/pack/markets, query: { intent: "FINANCIAL_DATA_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/markets"
+    input:
+      query: { from: query }
+      asset: { from: asset }
+      symbol: { from: symbol }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      market_cap: { path: market_cap }
+      volume: { path: volume }
+      price: { path: price }
+      exchange: { path: exchange }
 semantics:
   supported_intents:
     - "CRYPTO_PRICE_USD"

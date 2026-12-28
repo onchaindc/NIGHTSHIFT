@@ -57,29 +57,104 @@ output_schema:
     answer: { type: [string, "null"] }
 intent_mapping:
   SERVER_UPTIME_MONITOR_GENERAL:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "SERVER_UPTIME_MONITOR_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      host: { from: host }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      http_status: { path: http_status }
+      latency_ms: { path: latency_ms }
   API_HEALTH_CHECK_GENERAL:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "API_HEALTH_CHECK_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      host: { from: host }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      http_status: { path: http_status }
   SSL_VERIFICATION_CERT:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "SSL_VERIFICATION_CERT", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      host: { from: host }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   DNS_RECORD_LOOKUP_GENERAL:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "DNS_RECORD_LOOKUP_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      host: { from: host }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   EMAIL_SECURITY_GENERAL:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "EMAIL_SECURITY_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      domain: { from: domain }
+      email: { from: email }
+      host: { from: host }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
+      spoofable: { path: spoofable }
+      label: { path: label }
+      mx_present: { path: mx_present }
+      spf_all_qualifier: { path: spf_all_qualifier }
+      dmarc_policy: { path: dmarc_policy }
   URL_SAFE_GENERAL:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "URL_SAFE_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      url: { from: url }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: url_verdict }
+      answer: { path: answer }
+      detections: { path: detections }
   URL_SCAN_VERDICT:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "URL_SCAN_VERDICT", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      url: { from: url }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
   IP_GEOLOCATION_GENERAL:
-    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "IP_GEOLOCATION_GENERAL", query: "{{query}}" } }
-    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+    endpoint: "/api/miner/pack/preflight"
+    input:
+      query: { from: query }
+      ip: { from: ip }
+      intent: { from: intent }
+    output:
+      available: { path: available }
+      verified: { path: verified }
+      verdict: { path: verdict }
+      answer: { path: answer }
 semantics:
   supported_intents:
     - "SERVER_UPTIME_MONITOR_GENERAL"
