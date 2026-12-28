@@ -727,7 +727,7 @@ export default async function OverviewPage() {
       <div className="mt-6">
         <Link
           href="/desk"
-          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-teal px-5 py-3 text-[14px] font-semibold text-white transition-colors hover:bg-teal/90 sm:w-auto"
+          className="btn-primary w-full sm:w-auto"
         >
           Start an investigation <ArrowRight size={16} aria-hidden />
         </Link>
