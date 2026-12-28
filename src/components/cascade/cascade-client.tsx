@@ -715,76 +715,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   return (
     <div className="cg w-full">
-      <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-2.5 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8 lg:py-3.5">
-        {/* ── hero: headline on the left, ask box on the right ─────── */}
-        <header className="cg-hero">
-          <div className="cg-hero-copy">
-            <p className="cg-kicker">
-              <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--cg-teal)]" />
-              Telegraph Cascade
-            </p>
-            <h1 className="cg-title">When one company goes down, who else feels it?</h1>
-            <p className="cg-lede">
-              Cascade follows a hack or outage in Australia through suppliers, customers, transport and payments — and shows how it could reach you.
-            </p>
-          </div>
-
-          {/* ask box: always visible, plain words, clickable examples */}
-          <section className="cg-ask" aria-label="Ask Cascade">
-            <div className="cg-ask-head">
-              <h2 className="cg-h3">{askLabel}</h2>
-              <p className="cg-prose">No technical knowledge needed.</p>
-            </div>
-            <form
-              className="cg-ask-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                runEngine();
-              }}
-            >
-              <textarea
-                className="cg-input"
-                maxLength={500}
-                rows={1}
-                value={seedText}
-                onChange={(e) => setSeedText(e.target.value)}
-                aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
-                placeholder={
-                  engineMode === "circumstances"
-                    ? "What do you sell or rely on?"
-                    : "Say what happened, in your own words…"
-                }
-              />
-              <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
-                {engineBusy ? "Investigating…" : "Investigate"}
-                {!engineBusy && <ArrowRight size={15} aria-hidden />}
-              </button>
-            </form>
-            {engineError && <p className="cg-error">{engineError}</p>}
-            {engineMode === "circumstances" && (
-              <div className="cg-examples">
-                <span className="cg-examples-label">Try:</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {CIRCUMSTANCE_EXAMPLES.map((ex) => (
-                    <button
-                      key={ex.short}
-                      type="button"
-                      className="cg-ex"
-                      title={ex.full}
-                      onClick={() => {
-                        setSeedText(ex.full);
-                        runEngine(ex.full);
-                      }}
-                    >
-                      {ex.short}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-        </header>
-
+      <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-2 px-4 py-2 sm:gap-2.5 sm:px-6 lg:px-8 lg:py-2.5">
         {/* ── incident picker ──────────────────────────────────────── */}
         <div className="cg-picker" role="group" aria-label="Incidents">
           <span className="cg-picker-label">Incident</span>
@@ -1275,6 +1206,61 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       Start with your own situation, or with an incident. Cascade turns your words into real questions, asks specialist services, and shows who answered and where the answer came from. Unsupported answers stay unknown.
                     </p>
                   </div>
+
+                  {/* ask box: moved into the dossier so the map can sit up top */}
+                  <section className="cg-ask" aria-label="Ask Cascade">
+                    <div className="cg-ask-head">
+                      <h3 className="cg-h3">{askLabel}</h3>
+                      <p className="cg-prose">No technical knowledge needed.</p>
+                    </div>
+                    <form
+                      className="cg-ask-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        runEngine();
+                      }}
+                    >
+                      <textarea
+                        className="cg-input"
+                        maxLength={500}
+                        rows={1}
+                        value={seedText}
+                        onChange={(e) => setSeedText(e.target.value)}
+                        aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
+                        placeholder={
+                          engineMode === "circumstances"
+                            ? "What do you sell or rely on?"
+                            : "Say what happened, in your own words…"
+                        }
+                      />
+                      <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
+                        {engineBusy ? "Investigating…" : "Investigate"}
+                        {!engineBusy && <ArrowRight size={15} aria-hidden />}
+                      </button>
+                    </form>
+                    {engineError && <p className="cg-error">{engineError}</p>}
+                    {engineMode === "circumstances" && (
+                      <div className="cg-examples">
+                        <span className="cg-examples-label">Try:</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CIRCUMSTANCE_EXAMPLES.map((ex) => (
+                            <button
+                              key={ex.short}
+                              type="button"
+                              className="cg-ex"
+                              title={ex.full}
+                              onClick={() => {
+                                setSeedText(ex.full);
+                                runEngine(ex.full);
+                              }}
+                            >
+                              {ex.short}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </section>
 
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
