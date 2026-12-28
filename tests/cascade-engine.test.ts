@@ -274,3 +274,67 @@ describe("engine run", () => {
     for (const n of run.nodes.filter((x) => x.depth > 0)) expect(n.receipt?.costUsd ?? 0).toBe(0);
   });
 });
+
+describe("engine forward-propagation rounds (order 2+)", () => {
+  beforeEach(() => {
+    __setEngineTransportForTests(null);
+  });
+  afterEach(() => {
+    __setEngineTransportForTests(null);
+    delete process.env.NIGHTSHIFT_ENGINE_DISABLED;
+    delete process.env.NIGHTSHIFT_ENGINE_BUDGET_CAP_USD;
+  });
+
+  it("keeps propagating past order 1 while receipted answers name NEW orgs — depth stays capped, order is the truth", async () => {
+    let newsCalls = 0;
+    install((url) => {
+      if (url.includes("/engine/v1/miners")) return REGISTRY_EMPTY;
+      if (url.includes("/api/miner/newsmonitor")) {
+        newsCalls++;
+        // First call: the seed's direct ask names Yotpo twice (bridge-grade).
+        if (newsCalls === 1) {
+          return {
+            status: 200,
+            body: JSON.stringify({
+              verdict: "monitored", available: true, confidence: 0.9,
+              source: "Google News RSS (keyless)", retrieved_at: "2026-12-28T00:00:00.000Z",
+              answer: "Yotpo reported extra sales during the Woolworths outage; Yotpo merchants saw checkout delays spread overnight.",
+            }),
+          };
+        }
+        // Every later call (incl. propagation rounds) returns a clean no-new-org answer.
+        return {
+          status: 200,
+          body: JSON.stringify({
+            verdict: "monitored", available: true, confidence: 0.8,
+            source: "Google News RSS (keyless)", retrieved_at: "2026-12-28T01:00:00.000Z",
+            answer: "Routine reporting only; no new organisations named in today's items.",
+          }),
+        };
+      }
+      return { status: 200, body: JSON.stringify({ verdict: "unknown", available: false, reason: "stub" }) };
+    });
+    const run = await runFromSeed(SEED, { maxQuestions: 6, maxRounds: 4 });
+    // Order never exceeds the round cap; depth stays capped at 2 for map compat.
+    for (const n of run.nodes) {
+      expect((n.order ?? 0)).toBeLessThanOrEqual(4);
+      expect(n.depth).toBeLessThanOrEqual(2);
+    }
+    // The propagation loop really ran: notes say round 2+.
+    expect(run.notes.some((n) => n.note.includes("round 2"))).toBe(true);
+    // And it stopped honestly when nothing new was named.
+    expect(
+      run.notes.some((n) => n.note.includes("nothing meaningful left") || n.note.includes("no receipted findings to propagate")),
+    ).toBe(true);
+  });
+
+  it("never propagates when answers are unsupported (unknown) — no findings, no rounds", async () => {
+    install((url) => {
+      if (url.includes("/engine/v1/miners")) return REGISTRY_EMPTY;
+      return { status: 200, body: JSON.stringify({ verdict: "unknown", available: false, reason: "no evidence here" }) };
+    });
+    const run = await runFromSeed(SEED, { maxQuestions: 6, maxRounds: 4 });
+    expect(run.nodes.filter((n) => (n.order ?? 0) >= 2).length).toBe(0);
+    expect(run.notes.some((n) => n.note.includes("no receipted findings to propagate"))).toBe(true);
+  });
+});
