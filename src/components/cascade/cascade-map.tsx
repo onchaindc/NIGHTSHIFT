@@ -351,17 +351,7 @@ export function CascadeMap({
         <g
           key={`seed-${n.id}`}
           className="cg-node-g"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelectNode(n.id);
-            const rect = svgRef.current?.getBoundingClientRect();
-            setPinnedTip({
-              label: n.label,
-              sub: "Outside Australia — shown for context, not a map location · pinned — click the map to release",
-              x: e.clientX - (rect?.left ?? 0),
-              y: e.clientY - (rect?.top ?? 0),
-            });
-          }}
+          onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); }}
           onPointerEnter={(e) => { setHoverId(n.id); showTip(e, n.label, "Outside Australia — shown for context, not a map location"); }}
           onPointerLeave={() => { setHoverId(n.id === hoverId ? null : hoverId); setTip(null); }}
         >
