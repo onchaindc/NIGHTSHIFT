@@ -311,6 +311,17 @@ export function CascadeMap({
     return () => window.removeEventListener("keydown", onKey);
   }, [pinnedCard]);
 
+  /* Tap / click outside the map releases a pinned card on touch and desktop. */
+  useEffect(() => {
+    if (!pinnedCard) return;
+    const onDocClick = (ev: MouseEvent) => {
+      const wrap = wrapRef.current;
+      if (wrap && !wrap.contains(ev.target as Node)) setPinnedCard(null);
+    };
+    const t = window.setTimeout(() => document.addEventListener("click", onDocClick), 0);
+    return () => { window.clearTimeout(t); document.removeEventListener("click", onDocClick); };
+  }, [pinnedCard]);
+
   const stopFly = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -576,6 +587,7 @@ export function CascadeMap({
             scheduleHideHover();
           }}
         >
+          <circle className="cg-node-hit" cx={x} cy={y} r={16} fill="transparent" pointerEvents="all" />
           <rect
             className="cg-pop"
             x={x - w / 2} y={y - 15} width={w} height={30} rx={15}
@@ -638,6 +650,7 @@ export function CascadeMap({
           scheduleHideHover();
         }}
       >
+        <circle className="cg-node-hit" cx={x} cy={y} r={r + 10} fill="transparent" pointerEvents="all" />
         {(isOrigin || isSim) && (
           <circle className="cg-node-halo" cx={x} cy={y} r={r + 7} fill={color} opacity={isOrigin && originActive ? 0.18 : 0.1}>
             {isOrigin && originActive && (
@@ -751,6 +764,7 @@ export function CascadeMap({
           stroke="rgba(0,0,0,0)"
           strokeWidth={16}
           pointerEvents="stroke"
+          className="cg-edge-hit"
           style={{ cursor: "pointer" }}
           onPointerEnter={(ev) => {
             if (ev.pointerType === "touch") return;
@@ -761,7 +775,13 @@ export function CascadeMap({
             cancelHideHover(); setHoverCard({ seed, client: relPx(ev.clientX, ev.clientY) });
           }}
           onPointerLeave={() => scheduleHideHover()}
-          onClick={(ev) => ev.stopPropagation()}
+          onClick={(ev) => {
+            ev.stopPropagation();
+            // On touch there is no hover, so a tap pins the link's card.
+            setPinnedCard({ seed, client: relPx(ev.clientX, ev.clientY) });
+            setHoverCard(null);
+            cancelHideHover();
+          }}
         />
         <path
           d={d}
@@ -980,10 +1000,11 @@ export function CascadeMap({
                     }
                   }}
                   onPointerEnter={(e) => {
-                    if (e.pointerType !== "touch") setHoverCard({ seed, at: { x: n.x, y: n.y } });
+                    if (e.pointerType !== "touch") { cancelHideHover(); setHoverCard({ seed, at: { x: n.x, y: n.y } }); }
                   }}
                   onPointerLeave={() => scheduleHideHover()}
                 >
+                  <circle className="cg-node-hit" cx={n.x} cy={n.y} r={r + 10} fill="transparent" pointerEvents="all" />
                   {selected && <circle cx={n.x} cy={n.y} r={r + 5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />}
                   {isSeed ? (
                     <circle cx={n.x} cy={n.y} r={r} fill="none" stroke={color} strokeWidth={2} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />

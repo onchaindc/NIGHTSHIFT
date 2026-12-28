@@ -12,7 +12,7 @@
  * modelled / unknown / simulated stay visually distinct everywhere.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Download, LocateFixed, MapPin, Pause, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Download, LocateFixed, MapPin, Pause, Play, Share2 } from "lucide-react";
 
 import { CascadeMap } from "@/components/cascade/cascade-map";
 import {
@@ -221,6 +221,8 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [engineSelected, setEngineSelected] = useState<string | null>(null);
   const [showEngineOverlay, setShowEngineOverlay] = useState(true);
   const [jsonCopied, setJsonCopied] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "error">("idle");
   /* Scenario layer on dynamic runs (founder brief): best/baseline/worst as
    * switchable assumption sets on the receipted substrate; the map redraws
    * as they change. Named discScenario — the curated sim owns `scenario`. */
@@ -361,6 +363,191 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     a.click();
     URL.revokeObjectURL(url);
   }, [engineRun]);
+
+  /** Build a link that reopens this exact view (and run, when there is one). */
+  const shareView = useCallback(async () => {
+    if (typeof window === "undefined") return;
+    setShareBusy(true);
+    setShareStatus("idle");
+    try {
+      const params = new URLSearchParams();
+      params.set("incident", incidentId);
+      params.set("mode", mode);
+      params.set("tab", tab);
+      if (selectedNodeId) params.set("node", selectedNodeId);
+      if (mode === "detonate") {
+        params.set("target", simTarget);
+        params.set("horizon", String(horizon));
+        params.set("scenario", scenario);
+      }
+      if (seedText.trim()) params.set("seed", seedText.trim());
+      params.set("engineMode", engineMode);
+      params.set("maxQ", String(engineMaxQ));
+      if (discScenario !== "baseline") params.set("discScenario", discScenario);
+      try {
+        params.set("profile", JSON.stringify(profile));
+      } catch {
+        /* profile is not serialisable — skip it */
+      }
+
+      if (engineRun) {
+        const res = await fetch("/api/cascade/share", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            snapshot: {
+              version: 1,
+              view: {
+                incidentId,
+                mode,
+                tab,
+                selectedNodeId,
+                simTarget,
+                horizon,
+                scenario,
+                engineMode,
+                engineMaxQ,
+                seedText,
+                discScenario,
+                profile,
+              },
+              run: engineRun,
+            },
+          }),
+        });
+        if (res.ok) {
+          const body = (await res.json()) as { id?: string };
+          if (body?.id) params.set("share", String(body.id));
+        }
+      }
+
+      const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        window.prompt("Copy this link", url);
+      }
+      setShareStatus("copied");
+      window.setTimeout(() => setShareStatus("idle"), 2000);
+    } catch {
+      setShareStatus("error");
+      window.setTimeout(() => setShareStatus("idle"), 2000);
+    } finally {
+      setShareBusy(false);
+    }
+  }, [
+    incidentId,
+    mode,
+    tab,
+    selectedNodeId,
+    simTarget,
+    horizon,
+    scenario,
+    seedText,
+    engineMode,
+    engineMaxQ,
+    discScenario,
+    profile,
+    engineRun,
+  ]);
+
+  /* Reopen a shared view or run from the URL on first load. */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const shareId = params.get("share") || params.get("run");
+
+    const applyView = (v: unknown) => {
+      if (!v || typeof v !== "object") return;
+      const view = v as Record<string, unknown>;
+      if (typeof view.incidentId === "string" && seed.incidents.some((i) => i.id === view.incidentId)) {
+        setIncidentId(view.incidentId);
+      }
+      if (view.mode === "live" || view.mode === "detonate" || view.mode === "replay") {
+        setMode(view.mode as Mode);
+      }
+      if (TABS.some((t) => t.id === view.tab)) {
+        setTab(view.tab as Tab);
+      }
+      if (typeof view.selectedNodeId === "string" || view.selectedNodeId === null) {
+        setSelectedNodeId(view.selectedNodeId as string | null);
+      }
+      if (typeof view.simTarget === "string") setSimTarget(view.simTarget);
+      if (view.horizon === 24 || view.horizon === 168 || view.horizon === 720) {
+        setHorizon(view.horizon as HorizonHours);
+      }
+      if (view.scenario === "best" || view.scenario === "baseline" || view.scenario === "worst") {
+        setScenario(view.scenario as Scenario);
+      }
+      if (view.engineMode === "incident" || view.engineMode === "circumstances") {
+        setEngineMode(view.engineMode as "incident" | "circumstances");
+      }
+      if (typeof view.engineMaxQ === "number") {
+        setEngineMaxQ(Math.min(6, Math.max(1, Math.round(view.engineMaxQ))));
+      }
+      if (typeof view.seedText === "string") setSeedText(view.seedText);
+      if (view.discScenario === "best" || view.discScenario === "baseline" || view.discScenario === "worst") {
+        setDiscScenario(view.discScenario as DiscoveryScenario);
+      }
+      if (view.profile && typeof view.profile === "object") {
+        setProfile(view.profile as FootprintProfile);
+      }
+    };
+
+    if (shareId) {
+      fetch(`/api/cascade/share?id=${encodeURIComponent(shareId)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((body) => {
+          if (cancelled || !body) return;
+          const snap = (body.snapshot ?? body) as { view?: unknown; run?: unknown };
+          applyView(snap?.view ?? snap);
+          if (snap?.run) {
+            setEngineRun(snap.run as EngineRun);
+            setTab("ask");
+          }
+        })
+        .catch(() => {});
+    } else {
+      const inc = params.get("incident");
+      if (inc && seed.incidents.some((i) => i.id === inc)) setIncidentId(inc);
+      const m = params.get("mode");
+      if (m === "live" || m === "detonate" || m === "replay") setMode(m as Mode);
+      const t = params.get("tab");
+      if (TABS.some((x) => x.id === t)) setTab(t as Tab);
+      const node = params.get("node");
+      if (node) setSelectedNodeId(node);
+      const target = params.get("target");
+      if (target) setSimTarget(target);
+      const h = params.get("horizon");
+      if (h === "24" || h === "168" || h === "720") setHorizon(Number(h) as HorizonHours);
+      const sc = params.get("scenario");
+      if (sc === "best" || sc === "baseline" || sc === "worst") setScenario(sc as Scenario);
+      const em = params.get("engineMode");
+      if (em === "incident" || em === "circumstances") setEngineMode(em as "incident" | "circumstances");
+      const mq = params.get("maxQ");
+      if (mq) {
+        const n = Number(mq);
+        if (Number.isFinite(n)) setEngineMaxQ(Math.min(6, Math.max(1, Math.round(n))));
+      }
+      const sd = params.get("seed");
+      if (sd) setSeedText(sd);
+      const ds = params.get("discScenario");
+      if (ds === "best" || ds === "baseline" || ds === "worst") setDiscScenario(ds as DiscoveryScenario);
+      const prof = params.get("profile");
+      if (prof) {
+        try {
+          setProfile(JSON.parse(prof) as FootprintProfile);
+        } catch {
+          /* ignore malformed profile */
+        }
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const graph = useMemo(() => {
     if (!incident) return { nodes: [], edges: [] };
@@ -556,76 +743,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   return (
     <div className="cg w-full">
-      <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-2.5 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8 lg:py-3.5">
-        {/* ── hero: headline on the left, ask box on the right ─────── */}
-        <header className="cg-hero">
-          <div className="cg-hero-copy">
-            <p className="cg-kicker">
-              <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--cg-teal)]" />
-              Telegraph Cascade
-            </p>
-            <h1 className="cg-title">When one company goes down, who else feels it?</h1>
-            <p className="cg-lede">
-              Cascade follows a hack or outage in Australia through suppliers, customers, transport and payments — and shows how it could reach you.
-            </p>
-          </div>
-
-          {/* ask box: always visible, plain words, clickable examples */}
-          <section className="cg-ask" aria-label="Ask Cascade">
-            <div className="cg-ask-head">
-              <h2 className="cg-h3">{askLabel}</h2>
-              <p className="cg-prose">No technical knowledge needed.</p>
-            </div>
-            <form
-              className="cg-ask-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                runEngine();
-              }}
-            >
-              <textarea
-                className="cg-input"
-                maxLength={500}
-                rows={1}
-                value={seedText}
-                onChange={(e) => setSeedText(e.target.value)}
-                aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
-                placeholder={
-                  engineMode === "circumstances"
-                    ? "What do you sell or rely on?"
-                    : "Say what happened, in your own words…"
-                }
-              />
-              <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
-                {engineBusy ? "Investigating…" : "Investigate"}
-                {!engineBusy && <ArrowRight size={15} aria-hidden />}
-              </button>
-            </form>
-            {engineError && <p className="cg-error">{engineError}</p>}
-            {engineMode === "circumstances" && (
-              <div className="cg-examples">
-                <span className="cg-examples-label">Try:</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {CIRCUMSTANCE_EXAMPLES.map((ex) => (
-                    <button
-                      key={ex.short}
-                      type="button"
-                      className="cg-ex"
-                      title={ex.full}
-                      onClick={() => {
-                        setSeedText(ex.full);
-                        runEngine(ex.full);
-                      }}
-                    >
-                      {ex.short}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-        </header>
-
+      <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-2 px-4 py-2 sm:gap-2.5 sm:px-6 lg:px-8 lg:py-2.5">
         {/* ── incident picker ──────────────────────────────────────── */}
         <div className="cg-picker" role="group" aria-label="Incidents">
           <span className="cg-picker-label">Incident</span>
@@ -870,7 +988,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 </button>
               ))}
             </div>
-            <div ref={dossierBodyRef} className="cg-dossier-body cg-scroll flex-1 overflow-y-auto p-4">
+            <div ref={dossierBodyRef} className="cg-dossier-body cg-scroll flex-1 overflow-y-auto p-5">
 
             {/* ── Happening ───────────────────────────────────────── */}
             {tab === "happening" && incident && (
@@ -1166,6 +1284,61 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     </p>
                   </div>
 
+                  {/* ask box: moved into the dossier so the map can sit up top */}
+                  <section className="cg-ask" aria-label="Ask Cascade">
+                    <div className="cg-ask-head">
+                      <h3 className="cg-h3">{askLabel}</h3>
+                      <p className="cg-prose">No technical knowledge needed.</p>
+                    </div>
+                    <form
+                      className="cg-ask-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        runEngine();
+                      }}
+                    >
+                      <textarea
+                        className="cg-input"
+                        maxLength={500}
+                        rows={1}
+                        value={seedText}
+                        onChange={(e) => setSeedText(e.target.value)}
+                        aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
+                        placeholder={
+                          engineMode === "circumstances"
+                            ? "What do you sell or rely on?"
+                            : "Say what happened, in your own words…"
+                        }
+                      />
+                      <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
+                        {engineBusy ? "Investigating…" : "Investigate"}
+                        {!engineBusy && <ArrowRight size={15} aria-hidden />}
+                      </button>
+                    </form>
+                    {engineError && <p className="cg-error">{engineError}</p>}
+                    {engineMode === "circumstances" && (
+                      <div className="cg-examples">
+                        <span className="cg-examples-label">Try:</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {CIRCUMSTANCE_EXAMPLES.map((ex) => (
+                            <button
+                              key={ex.short}
+                              type="button"
+                              className="cg-ex"
+                              title={ex.full}
+                              onClick={() => {
+                                setSeedText(ex.full);
+                                runEngine(ex.full);
+                              }}
+                            >
+                              {ex.short}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -1364,6 +1537,71 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                             ) : (
                               <p className="cg-prose mt-2">Not enough to go on yet. The questions below help sharpen the next run.</p>
                             )}
+                          </div>
+                        );
+                      })()}
+
+                      {engineRun.mode === "circumstances" && (() => {
+                        const bridges = engineRun.bridges ?? [];
+                        const cp = engineRun.circumstances!;
+                        const matchedDeps = [...cp.services, ...cp.products].filter((dep) =>
+                          (engineRun.nodes ?? []).some((n) =>
+                            (n.answerExcerpt ?? "").toLowerCase().includes(dep.toLowerCase()),
+                          ),
+                        );
+                        return (
+                          <div>
+                            <h3 className="cg-section">How this could reach you</h3>
+                            {bridges.length === 0 && matchedDeps.length === 0 ? (
+                              <p className="cg-prose mt-2">
+                                No direct thread found between your situation and this incident in the receipted answers. That is a real result, not a missing one — it means this incident did not name anything you depend on.
+                              </p>
+                            ) : (
+                              <>
+                                {bridges.length > 0 && (
+                                  <p className="cg-prose mt-2">
+                                    You are one possible ripple away from {bridges.length === 1 ? "one named disruption" : `${bridges.length} named disruptions`}. Each is a possible consequence, not a fact.
+                                  </p>
+                                )}
+                                {bridges.length > 0 && (
+                                  <div className="mt-2.5 flex flex-col gap-1.5">
+                                    {bridges.map((b) => (
+                                      <button
+                                        key={`${b.from}->${b.to}`}
+                                        type="button"
+                                        className="cg-card text-left"
+                                        onClick={() => {
+                                          setEngineSelected(b.viaNodeId);
+                                          setTab("ask");
+                                        }}
+                                      >
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <Chip tone="violet">Possible ripple</Chip>
+                                          <span className="cg-meta ml-auto">click for the receipt</span>
+                                        </div>
+                                        <p className="mt-1.5 text-[13.5px] font-semibold leading-snug">
+                                          {b.from} → {b.to}
+                                        </p>
+                                        <p className="cg-prose mt-1">{b.note}</p>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                {matchedDeps.length > 0 && (
+                                  <div className="mt-2.5">
+                                    <p className="cg-meta">Your declared dependencies that appear inside receipted answers:</p>
+                                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                      {matchedDeps.map((d) => (
+                                        <Chip key={d} tone="amber">{d}</Chip>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                            <p className="cg-meta mt-2">
+                              Distance is measured in ripples through named dependencies, not in kilometres or hours. A ripple is an assumption you can switch off in the What-could-happen-next step.
+                            </p>
                           </div>
                         );
                       })()}
@@ -1567,6 +1805,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
             {/* panel footer */}
             <div className="flex flex-col gap-2 border-t border-edge pt-4 px-4 pb-4">
+              <button type="button" className="cg-btn w-full" onClick={() => void shareView()} disabled={shareBusy} title="Copy a link that reopens this view">
+                {shareBusy ? "Creating link…" : shareStatus === "copied" ? "Copied link" : shareStatus === "error" ? "Could not copy" : "Share this view"}
+                {shareStatus === "copied" ? <Check size={15} aria-hidden /> : <Share2 size={15} aria-hidden />}
+              </button>
               <button type="button" className="cg-btn cg-btn-solid w-full" onClick={exportNow} title="Download the dated evidence brief for this incident">
                 <Download size={15} aria-hidden /> Download evidence brief
               </button>
