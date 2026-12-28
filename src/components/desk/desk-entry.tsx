@@ -58,7 +58,7 @@ function TypeCard({ workflow }: { workflow: DeskWorkflowSummary }) {
 
       <Link
         href={`/desk/new?type=${workflow.type}`}
-        className="btn-primary mt-4 inline-flex w-full items-center justify-center !min-h-9 !px-4"
+        className="btn-primary mt-4 inline-flex w-full items-center justify-center !min-h-11 !px-4"
       >
         Start <ArrowRight size={14} aria-hidden className="ml-1.5" />
       </Link>
@@ -140,7 +140,7 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
       <section aria-label="Specialised investigation files" className="mt-12">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="x-label">Investigation files</h2>
-          <button type="button" onClick={() => void refresh()} className="text-[11px] text-ink-faint transition-colors hover:text-ink">
+                      <button type="button" onClick={() => void refresh()} className="min-h-11 text-[11px] text-ink-faint transition-colors hover:text-ink">
             Refresh
           </button>
         </div>
