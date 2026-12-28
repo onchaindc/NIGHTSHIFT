@@ -331,8 +331,12 @@ export function extractReceipt(headers: Headers): TelegraphReceipt | null {
 
 export interface AskOptions {
   query: string;
-  /** Structured params for intents whose miners read canonical fields
-   *  (e.g. { domain } for DNS) — merged into the ask body beside the prose. */
+  /** The intent to pin on a per-miner ask — the node validates canonical
+   *  params against it. */
+  intent?: string;
+  /** Canonical params for the intent (e.g. { name, record_type } for DNS) —
+   *  sent NESTED under the ask body's params key, the shape the node's
+   *  per-miner route validates (verified live: flat params are ignored). */
   params?: Record<string, unknown>;
   /** Remaining budget in USD cents. The engine refuses to pay more than this. */
   remainingBudgetUsdCents: number;
@@ -511,7 +515,11 @@ export async function askAuto(opts: AskOptions): Promise<TelegraphAnswer> {
 async function paidAskFlow(path: string, opts: AskOptions): Promise<TelegraphAnswer> {
   const node = telegraphNodeUrl();
   const url = `${node}${path}`;
-  const body = JSON.stringify({ query: opts.query, ...(opts.params ?? {}) });
+  const body = JSON.stringify({
+    query: opts.query,
+    ...(opts.intent ? { intent: opts.intent } : {}),
+    ...(opts.params ? { params: opts.params } : {}),
+  });
   // The offer we priced ourselves anchors the paying client: its spend
   // allowlist is exactly this asset, and every live requirement must still
   // fit this budget before a signature exists.

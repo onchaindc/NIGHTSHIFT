@@ -87,7 +87,7 @@ describe("engine question planning (dynamic, not per-incident)", () => {
     expect(withPeer.some((p) => p.rail === "paid" && p.minerSlug === "spillway-financials")).toBe(true);
     const dnsPeer = planQuestions(SEED, ents, [{ id: "7039", name: "Footing", slug: "osuwon-footing", base_url: "https://footing.example", capabilities: ["DNS_RECORD_LOOKUP_GENERAL"], costPerCall: 0.01 }], 6)
       .find((p) => p.minerSlug === "osuwon-footing");
-    expect(dnsPeer?.params).toMatchObject({ domain: "woolworths.com.au", record_type: "A" });
+    expect(dnsPeer?.params).toMatchObject({ name: "woolworths.com.au", record_type: "A" });
     const withoutPeer = planQuestions(SEED, ents, [], 6);
     expect(withoutPeer.some((p) => p.rail === "paid")).toBe(false);
   });
