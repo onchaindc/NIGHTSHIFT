@@ -967,7 +967,7 @@ export function CascadeMap({
                     }
                   }}
                   onPointerEnter={(e) => {
-                    if (e.pointerType !== "touch") setHoverCard({ seed, at: { x: n.x, y: n.y } });
+                    if (e.pointerType !== "touch") { cancelHideHover(); setHoverCard({ seed, at: { x: n.x, y: n.y } }); }
                   }}
                   onPointerLeave={() => scheduleHideHover()}
                 >
