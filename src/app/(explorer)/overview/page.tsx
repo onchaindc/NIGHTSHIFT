@@ -257,25 +257,25 @@ function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
         unavailable when a store cannot be read. Wallet-scoped domains say so for the operator identity
         instead of showing a borrowed zero.
       </p>
-      <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {pulses.map((p) => (
           <li key={`${p.label}-${p.href}`}>
             <Link
               href={p.href}
-              className={`group flex h-full flex-col rounded-xl border bg-panel px-3.5 py-3 transition-colors hover:bg-panel-3 ${
+              className={`group flex h-full flex-col rounded-2xl border bg-panel px-4 py-4 shadow-[0_1px_0_rgba(22,24,29,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)] ${
                 p.failed ? "border-risk/40" : "border-edge hover:border-teal/50"
               }`}
             >
               <span className="flex items-baseline justify-between gap-2">
-                <span className="text-[13.5px] font-medium text-ink transition-colors group-hover:text-teal">{p.label}</span>
+                <span className="text-[14px] font-medium text-ink transition-colors group-hover:text-teal">{p.label}</span>
                 {p.failed ? (
-                  <span className="shrink-0 text-[10.5px] font-medium text-risk">unavailable</span>
+                  <span className="shrink-0 rounded-md border border-risk/30 bg-risk/5 px-2 py-0.5 text-[10px] font-medium text-risk">unavailable</span>
                 ) : p.walletScoped ? (
-                  <span className="shrink-0 text-[10.5px] text-ink-faint">wallet-scoped</span>
+                  <span className="shrink-0 rounded-md border border-edge bg-panel-2 px-2 py-0.5 text-[10px] text-ink-faint">wallet-scoped</span>
                 ) : null}
               </span>
-              <span className="mt-1 text-[11.5px] leading-snug text-ink-faint">{p.description}</span>
-              <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              <span className="mt-1.5 text-[11.5px] leading-snug text-ink-faint">{p.description}</span>
+              <span className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
                 {p.failed
                   ? null
                   : p.counts.map((c) => (
@@ -285,7 +285,7 @@ function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
                     ))}
               </span>
               {!p.failed && p.latestLabel && (
-                <span className="mt-1.5 flex items-baseline justify-between gap-2 border-t border-edge pt-1.5">
+                <span className="mt-3 flex items-baseline justify-between gap-2 border-t border-edge pt-2.5">
                   <span className="truncate text-[11px] text-ink-faint">latest: {p.latestLabel}</span>
                   <span className="tabular shrink-0 text-[10px] text-ink-faint">{timeOf(p.latestTs)}</span>
                 </span>
@@ -301,7 +301,9 @@ function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
 function NetworkBand({ data }: { data: NetworkDirectoryData }) {
   return (
     <section id="network" aria-label="The Telegraph network" className="mt-10 scroll-mt-20">
-      <div className="x-card relative overflow-hidden px-4 py-4 sm:px-6 sm:py-5">
+      <div className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-6 sm:px-8 sm:py-8 shadow-[0_1px_0_rgba(22,24,29,0.04)]">
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-teal/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-20 -left-16 size-64 rounded-full bg-amber/10 blur-3xl" />
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
@@ -326,7 +328,7 @@ function NetworkBand({ data }: { data: NetworkDirectoryData }) {
             <li key={c.href}>
               <Link
                 href={c.href}
-                className="group flex h-full flex-col rounded-xl border border-edge bg-panel px-3.5 py-3 transition-colors hover:border-teal/50 hover:bg-panel-3"
+                className="group flex h-full flex-col rounded-2xl border border-edge bg-panel-2/40 px-4 py-4 shadow-[0_1px_0_rgba(22,24,29,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-teal/50 hover:bg-panel-3 hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
               >
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="text-[13.5px] font-medium text-ink transition-colors group-hover:text-teal">{c.label}</span>
