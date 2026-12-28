@@ -28,15 +28,24 @@ import {
   generateFollowUps,
   parseCircumstances,
   planCircumstanceAsks,
+  planReverseDepthAsks,
   type CircumstanceBridge,
   type CircumstanceProfile,
 } from "@/lib/cascade/circumstances";
+import { findWorldPlace, findCountryAnchor } from "@/lib/cascade/world-places";
 
 const MAX_QUESTIONS = 6;
 const MIN_QUESTIONS = 4;
 const MAX_DEPTH = 2;
 const MAX_DEPTH2_BRANCHES = 3;
 const MAX_DEPTH2_PER_ANSWER = 2;
+/** Forward-propagation rounds: consequence order 2, 3, 4… Each round seeds
+ *  questions from the ORGANISATIONS receipted answers actually named. The
+ *  founder brief: do NOT stop at 2nd-order consequences — keep going while
+ *  meaningful findings remain. Guardrails keep it bounded: per-round breadth
+ *  cap, run cap, the $ budget cap and the kill switch all still apply. */
+export const DEFAULT_MAX_ROUNDS = 4;
+export const MAX_ROUND_BREADTH = 3;
 const OWN_HOST = "nightshift-telegraph.vercel.app";
 
 /** Test transport override — installed by hermetic engine tests. When set,
@@ -333,6 +342,10 @@ export interface EngineReceipt {
 export interface EngineNode {
   id: string;
   depth: 0 | 1 | 2;
+  /** Consequence order: 0 seed, 1 direct asks, 2+ propagation rounds. The
+   *  depth field stays capped for map/UI compatibility; order is the truth.
+   *  Optional so hand-built test fixtures remain valid. */
+  order?: number;
   kind: "seed" | "followup";
   label: string;
   question: string | null;
@@ -438,6 +451,8 @@ export interface PlannedAsk {
   minerId?: string | number;
   minerSlug?: string | null;
   depth: 1 | 2;
+  /** Consequence order this ask sits at (1 = direct; 2+ = propagation). */
+  order?: number;
   deriveFrom?: string;
   /** Plain-language relevance note (circumstances planner). */
   why?: string;
@@ -545,11 +560,46 @@ export function planQuestions(seed: string, entities: EngineEntity[], peers: Pee
   } else if (dnsTarget) {
     asks.push({ text: `What are the DNS records for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "free", route: "/api/miner/dns", routeParam: { domain: dnsTarget }, minerSlug: "nightshift-dns", depth: 1 });
   }
+  // Corporate identity: is the primary org a registered entity, and where?
+  // (Receipted registry reads anchor the org to a jurisdiction — real,
+  // keyless, and it disambiguates same-named orgs.)
+  if (primary && asks.length < maxQuestions) {
+    asks.push({ text: `Which corporate registry lists ${primary}, and under what registration?`, intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", rail: "free", route: "/api/miner/registry", routeParam: { name: primary }, minerSlug: "nightshift-registry", depth: 1 });
+  }
+  // Infrastructure dependency probes for the primary org's domain: uptime
+  // and email security are the two dependency surfaces a disruption hits
+  // first (Net Monitor + EmailSec lanes — previously unconsumed here).
+  if (primary && domainProbeable(primary)) {
+    const dom = orgDomain(primary)!;
+    if (asks.length < maxQuestions) {
+      asks.push({ text: `Is ${dom} up right now, and how fast does it respond?`, intent: "SERVER_UPTIME_MONITOR_GENERAL", rail: "free", route: "/api/miner/netmonitor", routeParam: { host: dom }, minerSlug: "nightshift-preflight", depth: 1 });
+    }
+    if (asks.length < maxQuestions) {
+      asks.push({ text: `What do the email-security records of ${dom} show?`, intent: "EMAIL_SECURITY_GENERAL", rail: "free", route: "/api/miner/emailsec", routeParam: { domain: dom }, minerSlug: "nightshift-emailsec", depth: 1 });
+    }
+  }
+  // Severe-weather lane for the seed's places and countries — the founder's
+  // brief is not Australia-only, so the lane resolves any named world place.
+  const worldPlace = findWorldPlace(seed);
+  const countryAnchor = findCountryAnchor(seed);
+  const weatherTarget = worldPlace?.name ?? countryAnchor?.country ?? countries[0];
+  if (weatherTarget && asks.length < maxQuestions) {
+    asks.push({ text: `What severe weather alerts are active in ${weatherTarget} right now?`, intent: "SEVERE_WEATHER_ALERT_GENERAL", rail: "free", route: "/api/miner/storm", routeParam: { area: weatherTarget }, minerSlug: "nightshift-storm", depth: 1 });
+  }
+  if (weatherTarget && asks.length < maxQuestions) {
+    asks.push({ text: `What is the current temperature in ${weatherTarget}?`, intent: "WEATHER_CHECK_TEMPERATURE", rail: "free", route: "/api/miner/weather", routeParam: { location: weatherTarget }, minerSlug: "nightshift-weather-live", depth: 1 });
+  }
   // Top up to the minimum breadth from the second org when the seed was thin.
   if (orgs[1]) {
     asks.push({ text: `What new public reporting exists about ${orgs[1]}?`, intent: "NEWS_SEARCH_GENERAL", rail: "free", route: "/api/miner/newsmonitor", routeParam: { q: `new reporting ${orgs[1]}` }, minerSlug: "nightshift-newsmonitor", depth: 1 });
   }
   return dedupeAsks(asks).slice(0, Math.max(MIN_QUESTIONS, Math.min(MAX_QUESTIONS, maxQuestions)));
+}
+
+/** A domain probe is only planned when the org plausibly maps to a domain
+ *  (orgDomain returns .com.au) — never probed for junk candidates. */
+function domainProbeable(org: string): boolean {
+  return orgDomain(org) !== null;
 }
 
 function dedupeAsks(asks: PlannedAsk[]): PlannedAsk[] {
@@ -581,6 +631,11 @@ export interface RunOptions {
   incidentId?: string | null;
   maxQuestions?: number;
   dryRun?: boolean;
+  /** Forward-propagation round cap (consequence order 2..maxRounds). Default
+   *  DEFAULT_MAX_ROUNDS; the what-if scenarios tune this per assumption. */
+  maxRounds?: number;
+  /** How many new-org branches one propagation round may fire. */
+  roundBreadth?: number;
   /** Default true. When false the paid peer rail is refused for this run —
    *  every peer ask is receipted as unavailable, never faked. Surfaces that
    *  must guarantee $0.00 spend (anonymous MCP callers) set this. */
@@ -632,7 +687,8 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   if (peerNote) note(peerNote);
   const planned =
     mode === "circumstances"
-      ? planCircumstanceAsks(parseCircumstances(seedText), opts.maxQuestions ?? MAX_QUESTIONS)
+      ? [...planCircumstanceAsks(parseCircumstances(seedText), opts.maxQuestions ?? MAX_QUESTIONS),
+         ...planReverseDepthAsks(parseCircumstances(seedText), opts.maxQuestions ?? MAX_QUESTIONS)].slice(0, Math.max(MIN_QUESTIONS, Math.min(MAX_QUESTIONS, (opts.maxQuestions ?? MAX_QUESTIONS) + 2)))
       : planQuestions(seedText, seedEntities, peers, opts.maxQuestions ?? MAX_QUESTIONS);
   note(
     mode === "circumstances"
@@ -641,6 +697,8 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   );
 
   const seenOrgs = new Set(seedEntities.filter((e) => e.kind === "org").map((e) => e.value.toLowerCase()));
+  const maxRounds = Math.max(1, Math.min(6, opts.maxRounds ?? DEFAULT_MAX_ROUNDS));
+  const roundBreadth = Math.max(1, Math.min(MAX_ROUND_BREADTH, opts.roundBreadth ?? MAX_ROUND_BREADTH));
   let depth2Branches = 0;
   /** Full receipted answer text per node id — the frequency signal for the
    *  bridge analysis (excerpts alone cannot tell a headline fragment from a
@@ -650,6 +708,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   const seedNode: EngineNode = {
     id: "seed",
     depth: 0,
+    order: 0,
     kind: "seed",
     label: seedText.slice(0, 160),
     question: null,
@@ -665,6 +724,9 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
 
   let nodeSeq = 0;
   const nextNodeId = () => `q${++nodeSeq}`;
+  /** Receipted answer text for the CURRENT round — propagation seeds only
+ *  from answers this run actually received. */
+  const roundAnswers: Array<{ nodeId: string; order: number; text: string }> = [];
 
   const executeAsk = async (ask: PlannedAsk, fromId: string): Promise<void> => {
     if (ask.rail === "paid" && run.budget.spentUsd + 0.01 > capUsd) {
@@ -748,9 +810,11 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
     }
 
     const id = nextNodeId();
+    const order = ask.order ?? ask.depth;
     const node: EngineNode = {
       id,
-      depth: ask.depth,
+      depth: (order >= 2 ? 2 : order) as 0 | 1 | 2,
+      order,
       kind: "followup",
       label: ask.text.slice(0, 160),
       question: ask.text,
@@ -766,7 +830,12 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
       figures: answerFigures.length > 0 ? answerFigures : undefined,
     };
     run.nodes.push(node);
-    if (answerText) answerTextById.set(id, answerText);
+    if (answerText) {
+      answerTextById.set(id, answerText);
+      if (order >= 1 && (status === "confirmed" || status === "estimate")) {
+        roundAnswers.push({ nodeId: id, order, text: answerText });
+      }
+    }
     run.edges.push({ from: fromId, to: id, relation: "asks", question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, rail: receipt.rail === "planned" ? "planned" : ask.rail, receipt });
     run.asks.push({ question: ask.text, minerSlug: ask.minerSlug ?? null, minerId: ask.minerId != null ? String(ask.minerId) : null, intent: ask.intent, rail: ask.rail, status, costUsd: receipt.costUsd });
 
@@ -830,8 +899,71 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
   };
 
   for (const ask of planned) {
-    if (nodeSeq >= planned.length + MAX_DEPTH2_BRANCHES + 8) break; // structural hard stop
+    if (nodeSeq >= planned.length + MAX_DEPTH2_BRANCHES + 8 + maxRounds * roundBreadth) break; // structural hard stop
     await executeAsk(ask, "seed");
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Forward propagation rounds (consequence order 2..maxRounds)       */
+  /* Each round asks about the NEW organisations receipted answers of  */
+  /* the previous round actually named — the founder's brief: keep     */
+  /* going while meaningful findings remain, never a fixed 2-layer cap.*/
+  /* ---------------------------------------------------------------- */
+  if (mode === "incident") {
+    for (let round = 2; round <= maxRounds; round++) {
+      const frontier = roundAnswers.filter((a) => a.order === round - 1);
+      if (frontier.length === 0) {
+        note(`round ${round}: no receipted findings to propagate — propagation stops honestly`);
+        break;
+      }
+      // Candidate orgs named in the frontier answers, most-mentioned first.
+      const counts = new Map<string, number>();
+      for (const a of frontier) {
+        for (const ent of extractEntities(sanitizeAnswerText(a.text))) {
+          if (ent.kind !== "org") continue;
+          const cleaned = sanitizeEntity(
+            ent.value.split(/\s+/).filter((w) => !ORG_STOP.has(w.toLowerCase()) && !ORG_NOISE.has(w.toLowerCase())).join(" ") ?? "",
+          );
+          if (!cleaned || cleaned.length < 5) continue;
+          const key = cleaned.toLowerCase();
+          if (seenOrgs.has(key) || key === "nightshift") continue;
+          if (GEO_STOP.has(key) || COUNTRIES.some((c) => c.toLowerCase() === key)) continue;
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+      }
+      const candidates = [...counts.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, roundBreadth);
+      if (candidates.length === 0) {
+        note(`round ${round}: every named organisation was already investigated — nothing meaningful left`);
+        break;
+      }
+      note(`round ${round}: propagating to ${candidates.length} new organisation(s) named in receipted answers`);
+      let fired = 0;
+      for (const [key, mentions] of candidates) {
+        if (fired >= roundBreadth) break;
+        const label = key.replace(/\b\w/g, (c) => c.toUpperCase());
+        seenOrgs.add(key);
+        const prop: PlannedAsk = {
+          text: `What new public reporting exists about ${label}?`,
+          intent: "NEWS_SEARCH_GENERAL",
+          rail: "free",
+          route: "/api/miner/newsmonitor",
+          routeParam: { q: `new reporting ${label}` },
+          minerSlug: "nightshift-newsmonitor",
+          depth: 2,
+          order: round,
+          deriveFrom: frontier.map((f) => f.nodeId).join(","),
+        };
+        await executeAsk(prop, frontier[0].nodeId);
+        fired++;
+        void mentions;
+      }
+      if (run.budget.spentUsd >= capUsd) {
+        note(`budget cap $${capUsd.toFixed(2)} reached mid-round — propagation stops, never signs past the cap`);
+        break;
+      }
+    }
   }
 
   // Circumstances mode post-analysis: candidate ripples (butterfly effect)
