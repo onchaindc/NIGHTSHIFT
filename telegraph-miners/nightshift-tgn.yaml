@@ -39,11 +39,15 @@ endpoints:
     params:
       query:
         required:
-          - name: "query"
+          - name: "question"
             type: "string"
             intents: ['*']
             description: "The question about Telegraph, its products or its ecosystem"
         optional:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "Compatibility alias for the question"
           - name: "topic"
             type: "string"
             intents: ['*']
@@ -56,11 +60,14 @@ endpoints:
 input_schema:
   type: object
   required:
-  - query
+  - question
   properties:
-    query:
+    question:
       type: string
       description: "The question about Telegraph"
+    query:
+      type: string
+      description: "Compatibility alias for the question"
     topic:
       type: string
       description: "Curated topic name"

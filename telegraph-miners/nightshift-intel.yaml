@@ -293,6 +293,8 @@ output_schema:
       type: [number, "null"]
     sentiment:
       type: [string, "null"]
+    score:
+      type: [number, "null"]
     temperature_c:
       type: [number, "null"]
     temp_max_c:
@@ -499,6 +501,8 @@ intent_mapping:
       top_headline: { path: top_headline }
   NEWS_SEARCH_GENERAL:
     endpoint: "/api/miner/newsmonitor"
+    input:
+      query: { from: query }
     output:
       answer: { path: answer }
       result_count: { path: result_count }
@@ -545,8 +549,7 @@ intent_mapping:
   GRAMMAR_SPELL_CHECK_GENERAL:
     endpoint: "/api/miner/grammar"
     input:
-      query: { from: query }
-      intent: { from: intent }
+      text: { from: text }
     output:
       available: { path: available }
       verified: { path: verified }
@@ -554,6 +557,8 @@ intent_mapping:
       answer: { path: answer }
   ACADEMIC_SEARCH_GENERAL:
     endpoint: "/api/miner/academic"
+    input:
+      query: { from: query }
     output:
       answer: { path: answer }
       paper_titles: { path: paper_titles }
