@@ -19,6 +19,7 @@ import { AU_STATES, FIT_VIEWBOX, OCEAN_VIEWBOX } from "@/lib/cascade/australia-g
 import { project } from "@/lib/cascade/cascade-ui";
 import type { CascadeEdge, CascadeNode } from "@/lib/cascade/incidents";
 import type { Detonation } from "@/lib/cascade/cascade-ui";
+import type { DiscoveryMapEdge, DiscoveryMapNode } from "@/lib/cascade/discovery-view";
 
 interface ViewBox { x: number; y: number; width: number; height: number }
 
@@ -59,11 +60,28 @@ export interface CascadeMapProps {
   focusNonce?: number;
   /** Height class for the wrapper (mobile: fixed-ish, desktop: taller). */
   wrapClassName?: string;
+  /** Discovery-engine overlay: the live asks a run receipted, fanned around
+   *  the seed's anchor. Visually distinct from the seeded graph: dashed
+   *  rails, diamond question markers, status-coloured. Optional — absent
+   *  means no run has been fired yet. */
+  discoveryNodes?: DiscoveryMapNode[];
+  discoveryEdges?: DiscoveryMapEdge[];
+  selectedDiscoveryId?: string | null;
+  onSelectDiscoveryNode?: (id: string) => void;
 }
 
 const STATUS_COLORS: Record<string, string> = {
   confirmed: "var(--cg-amber)",
   modelled: "var(--cg-teal)",
+  unknown: "var(--cg-ink-faint)",
+};
+
+/** Discovery statuses differ from the seeded graph's: estimate and exposed
+ *  are live miner verdicts, not modelled consequences. */
+const DISCOVERY_COLORS: Record<string, string> = {
+  confirmed: "var(--cg-amber)",
+  estimate: "var(--cg-teal)",
+  exposed: "var(--cg-risk)",
   unknown: "var(--cg-ink-faint)",
 };
 
@@ -93,6 +111,10 @@ export function CascadeMap({
   focusBBox,
   focusNonce,
   wrapClassName,
+  discoveryNodes,
+  discoveryEdges,
+  selectedDiscoveryId,
+  onSelectDiscoveryNode,
 }: CascadeMapProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
@@ -474,13 +496,92 @@ export function CascadeMap({
           </text>
         ))}
 
-        {/* real graph, then simulation overlay */}
+        {/* real graph, then simulation overlay, then the discovery-engine
+            overlay (live receipted asks — visually distinct from the seed) */}
         {edges.map((e) => renderEdge(e, false))}
         {nodes.map((n) => renderNode(n, false))}
         {sim && (
           <g className="cg-simbadge">
             {sim.edges.map((e) => renderEdge(e, true))}
             {sim.nodes.map((n) => renderNode(n as unknown as CascadeNode, true, n.probability))}
+          </g>
+        )}
+        {discoveryNodes && discoveryNodes.length > 0 && (
+          <g className="cg-discovery" opacity={0.95}>
+            {(discoveryEdges ?? []).map((e) => {
+              const a = discoveryNodes.find((n) => n.id === e.from);
+              const b = discoveryNodes.find((n) => n.id === e.to);
+              if (!a || !b) return null;
+              const stroke = DISCOVERY_COLORS[e.status] ?? "var(--cg-ink-faint)";
+              return (
+                <path
+                  key={`disc-${e.from}->${e.to}`}
+                  d={edgePath(a.x, a.y, b.x, b.y)}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={1.3}
+                  strokeDasharray={e.rail === "paid" ? "2 4" : "5 5"}
+                  opacity={e.rail === "planned" ? 0.4 : 0.8}
+                  vectorEffect="non-scaling-stroke"
+                >
+                  <title>{`${e.rail} ask — answered ${e.status}`}</title>
+                </path>
+              );
+            })}
+            {discoveryNodes.map((n) => {
+              const color = DISCOVERY_COLORS[n.status] ?? "var(--cg-ink-faint)";
+              const selected = n.id === selectedDiscoveryId;
+              const r = n.depth === 0 ? 7 : n.depth === 2 ? 4 : 5.5;
+              const isSeed = n.depth === 0;
+              const label = n.depth === 0 ? n.label : n.question ?? n.label;
+              const short = label.length > 44 ? `${label.slice(0, 43)}…` : label;
+              return (
+                <g
+                  key={`disc-${n.id}`}
+                  className="cg-node-g"
+                  style={{ cursor: onSelectDiscoveryNode ? "pointer" : "default" }}
+                  onClick={(e) => { if (onSelectDiscoveryNode) { e.stopPropagation(); onSelectDiscoveryNode(n.id); } }}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "touch") return;
+                    const rect = svgRef.current?.getBoundingClientRect();
+                    setTip({
+                      label: isSeed ? "seed finding" : `${n.minerSlug ?? n.minerId ?? "miner"} · ${n.rail}`,
+                      sub: `${n.status}${n.costUsd ? ` · $${n.costUsd.toFixed(2)}` : ""} — ${(n.question ?? n.label).slice(0, 90)}`,
+                      x: e.clientX - (rect?.left ?? 0),
+                      y: e.clientY - (rect?.top ?? 0),
+                    });
+                  }}
+                  onPointerLeave={() => setTip(null)}
+                >
+                  {selected && <circle cx={n.x} cy={n.y} r={r + 4.5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.2} vectorEffect="non-scaling-stroke" />}
+                  {isSeed ? (
+                    <circle cx={n.x} cy={n.y} r={r} fill="none" stroke={color} strokeWidth={1.8} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+                  ) : (
+                    <rect
+                      x={n.x - r} y={n.y - r} width={r * 2} height={r * 2}
+                      fill={color} fillOpacity={n.status === "unknown" ? 0.12 : 0.3}
+                      stroke={n.rail === "paid" ? "var(--cg-violet)" : color}
+                      strokeWidth={1.5}
+                      transform={`rotate(45 ${n.x} ${n.y})`}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                  <text
+                    x={isSeed ? n.x - r - 4 : n.x + r + 4}
+                    y={n.y + 3}
+                    fontSize={9.5}
+                    fontWeight={isSeed ? 700 : 500}
+                    textAnchor={isSeed ? "end" : "start"}
+                    fill={isSeed ? "var(--cg-ink)" : "var(--cg-ink-soft)"}
+                    stroke="rgba(7,10,16,0.86)" strokeWidth={3} paintOrder="stroke"
+                    style={{ pointerEvents: "none" }}
+                  >
+                    {short}
+                  </text>
+                  <title>{`${n.status} — ${n.question ?? n.label}`}</title>
+                </g>
+              );
+            })}
           </g>
         )}
 

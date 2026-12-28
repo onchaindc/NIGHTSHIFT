@@ -209,4 +209,68 @@ describe("engine run", () => {
     expect(src).not.toMatch(/@\/lib\/store/);
     expect(src).not.toMatch(/durableStore|updateNamed|persist[A-Z]/);
   });
+
+  it("never turns headline fragments (months, 'Update', junk nouns) into organisations — live-probe regression", () => {
+    // The 2026-12-28 live probe produced "What new public reporting exists
+    // about December?" / "about Update?" from rss headline fragments. These
+    // must never become org entities again.
+    const junk = "Update December 2026: Breaking Update — customers warned as records dumped, says statement";
+    const orgs = extractEntities(junk).filter((e) => e.kind === "org").map((e) => e.value);
+    expect(orgs).toEqual([]);
+    const mixed = "Woolworths Group confirmed the incident. Update December: sales fell 3%.";
+    const orgs2 = extractEntities(mixed).filter((e) => e.kind === "org").map((e) => e.value);
+    expect(orgs2).toContain("Woolworths Group");
+    expect(orgs2.some((o) => /Update|December|Breaking/.test(o))).toBe(false);
+  });
+
+  it("depth-2 branches stay clean: headline junk from an answer never becomes a question, and free receipts carry a source", async () => {
+    const { calls } = install((url) => {
+      if (url.includes("/engine/v1/miners")) return REGISTRY_EMPTY;
+      if (url.includes("/api/miner/newsmonitor")) {
+        // An answer made of headline fragments plus a named source list.
+        return {
+          status: 200,
+          body: JSON.stringify({
+            verdict: "monitored", available: true, confidence: 0.9,
+            sources: ["ABC News", "Reuters"], retrieved_at: "2026-12-28T00:00:00.000Z",
+            answer: "Update December 2026: Breaking Update — customers Data says statement.",
+          }),
+        };
+      }
+      return { status: 200, body: JSON.stringify({ verdict: "unknown", available: false, reason: "stub" }) };
+    });
+    const run = await runFromSeed(SEED, { maxQuestions: 4 });
+    const depth2 = run.nodes.filter((n) => n.depth === 2);
+    for (const n of depth2) {
+      expect(n.question).not.toMatch(/Update|December|Breaking|Customers|Data|Statement/);
+    }
+    const newsNode = run.nodes.find((n) => n.minerSlug === "nightshift-newsmonitor");
+    expect(newsNode?.source).toBeTruthy(); // provenance falls back to sources[0]
+    expect(newsNode?.source).toBe("ABC News");
+    expect(calls.filter((u) => u.includes("/api/miner/newsmonitor")).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("refuses the paid rail when allowPaidRail=false — receipted as unavailable, $0.00 spent", async () => {
+    install((url) => {
+      if (url.includes("/engine/v1/miners")) {
+        return {
+          status: 200,
+          body: JSON.stringify({
+            miners: [
+              { id: "7039", name: "Footing", slug: "osuwon-footing", base_url: "https://footing.example", capabilities: ["DNS_RECORD_LOOKUP_GENERAL"], cost_per_call: 0.01 },
+            ],
+          }),
+        };
+      }
+      return { status: 200, body: JSON.stringify({ verdict: "unknown", available: false, reason: "stub" }) };
+    });
+    const run = await runFromSeed(SEED, { maxQuestions: 6, allowPaidRail: false });
+    expect(run.budget.spentUsd).toBe(0);
+    const paidAsks = run.asks.filter((a) => a.rail === "paid");
+    expect(paidAsks.length).toBeGreaterThanOrEqual(1);
+    for (const a of paidAsks) expect(a.status).toBe("unknown");
+    expect(run.notes.some((n) => n.note.includes("paid rail disabled for this run"))).toBe(true);
+    // No ask ever errored its way into a fabricated receipt.
+    for (const n of run.nodes.filter((x) => x.depth > 0)) expect(n.receipt?.costUsd ?? 0).toBe(0);
+  });
 });

@@ -38,6 +38,8 @@ const TOOLS: Array<{ name: string; line: string }> = [
   { name: "nightshift_get_task", line: "Task record + spend ledger." },
   { name: "nightshift_get_task_evidence", line: "Signal hashes, receipts, settlements." },
   { name: "nightshift_verify_task", line: "Independent re-verification." },
+  { name: "cascade_followup_engine", line: "Seed → generated questions → receipted edge list." },
+  { name: "cascade_get_discoveries", line: "Discovery ledger; dated receipted findings." },
 ];
 
 const CURL_SAMPLE = `curl "${
