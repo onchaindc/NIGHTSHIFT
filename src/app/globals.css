@@ -863,7 +863,7 @@ html.dark .cg {
 /* Hero — headline on the left, ask box on the right on desktop; stacked on mobile */
 .cg-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: end; }
 @media (min-width: 1024px) {
-  .cg-hero { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: 24px; }
+  .cg-hero { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 32px; }
 }
 .cg-ask { max-width: 760px; }
 .cg-hero-copy { min-width: 0; }
@@ -873,11 +873,11 @@ html.dark .cg {
   color: var(--cg-teal);
 }
 .cg-title {
-  margin-top: 4px; font-family: var(--cg-serif); font-weight: 400;
-  font-size: clamp(1.5rem, 2.3vw, 2rem); line-height: 1.06; letter-spacing: -0.012em; color: var(--cg-ink);
-  max-width: 28ch; text-wrap: balance;
+  margin-top: 6px; font-family: var(--cg-serif); font-weight: 400;
+  font-size: clamp(1.9rem, 3vw, 2.6rem); line-height: 1.02; letter-spacing: -0.014em; color: var(--cg-ink);
+  max-width: 26ch; text-wrap: balance;
 }
-.cg-lede { margin-top: 5px; max-width: 60ch; font-size: 13.5px; line-height: 1.5; color: var(--cg-ink-soft); }
+.cg-lede { margin-top: 8px; max-width: 58ch; font-size: 14.5px; line-height: 1.55; color: var(--cg-ink-soft); }
 
 /* Ask card — one compact row with short example chips */
 .cg-ask {
@@ -948,7 +948,7 @@ html.dark .cg {
    the first screen; the dossier is a slimmer rail beside it on desktop. */
 .cg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
 @media (min-width: 1100px) {
-  .cg-grid { grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; }
+  .cg-grid { grid-template-columns: minmax(0, 1fr) 480px; gap: 18px; position: sticky; top: 12px; }
 }
 .cg-stage { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 @media (min-width: 1100px) {
@@ -978,7 +978,7 @@ html.dark .cg {
 .cg-seg-sm { padding: 2px; border-radius: 11px; }
 .cg-seg-sm button { min-height: 30px; padding: 4px 10px; font-size: 12.5px; border-radius: 8px; }
 .cg-seg-tabs {
-  display: flex; width: 100%; padding: 8px 12px 0; gap: 2px; border: 0; border-radius: 0;
+  display: flex; width: 100%; padding: 11px 12px 0; gap: 2px; border: 0; border-radius: 0;
   border-bottom: 1px solid var(--cg-edge);
   background: var(--cg-panel);
   flex: none;
@@ -991,7 +991,12 @@ html.dark .cg {
 }
 .cg-seg-tabs button[aria-pressed="true"] {
   background: var(--cg-panel-2); box-shadow: 0 0 0 1px var(--cg-edge); border-bottom: 0;
-  color: var(--cg-ink); font-weight: 650;
+  color: var(--cg-ink); font-weight: 700;
+  position: relative;
+}
+.cg-seg-tabs button[aria-pressed="true"]::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px;
+  background: var(--cg-teal); border-radius: 2px 2px 0 0;
 }
 .cg-seg-tabs button:hover:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--cg-panel-2) 60%, transparent); }
 
@@ -1066,13 +1071,21 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 }
 
 .cg-dossier {
-  background: var(--cg-panel); border: 1px solid var(--cg-edge); border-radius: 18px;
+  background: var(--cg-panel); border: 1px solid var(--cg-edge); border-radius: 20px;
   box-shadow: var(--shadow-card, 0 1px 2px rgba(22, 24, 29, .05), 0 12px 30px -22px rgba(22, 24, 29, .28));
+  overflow: hidden;
+  position: relative;
+}
+.cg-dossier::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, var(--cg-teal), var(--cg-amber));
+  z-index: 5;
 }
 .cg-card {
-  background: var(--cg-panel-2); border: 1px solid var(--cg-edge); border-radius: 14px; padding: 12px 14px;
+  background: var(--cg-panel-2); border: 1px solid var(--cg-edge); border-radius: 16px; padding: 14px 16px;
   transition: border-color 140ms ease, background 140ms ease, transform 120ms ease, box-shadow 140ms ease;
   animation: cg-cardin 160ms ease both;
+  box-shadow: 0 1px 2px rgba(22, 24, 29, 0.03);
 }
 @media (hover: hover) {
   .cg-card:hover { border-color: var(--cg-edge-strong); transform: translateY(-1px); box-shadow: 0 6px 16px -14px rgba(22, 24, 29, 0.28); }
@@ -1319,14 +1332,15 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 /* Details modal over the map */
 .cg-modal-backdrop {
   position: absolute; inset: 0; z-index: 40;
-  display: flex; align-items: center; justify-content: center; padding: 16px;
-  background: rgba(4, 8, 16, 0.55);
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px;
+  background: rgba(4, 8, 16, 0.62);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   animation: cg-fadein 160ms ease both;
 }
 .cg-modal {
-  position: relative; width: 100%; max-width: 340px;
-  max-height: min(70vh, 420px);
+  position: relative; width: 100%; max-width: 440px;
+  max-height: min(78vh, 560px);
+  margin-top: 8px;
   overflow-y: auto;
   display: flex; flex-direction: column; gap: 6px;
   background: rgba(8, 13, 24, 0.96); border: 1px solid var(--cg-edge-strong); border-radius: 16px;
