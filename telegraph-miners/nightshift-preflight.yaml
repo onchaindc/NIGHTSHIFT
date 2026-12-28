@@ -1,0 +1,96 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-preflight
+protocol: "generic"
+name: Nightshift Preflight Pack
+description: >-
+  Infra before an agent acts: uptime, TLS, DNS, email auth, URL safety, IP geo.
+  Dispatches to live Nightshift specialists.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 4
+cache_ttl_sec: 60
+circuit_threshold: 8
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/pack/preflight"
+    external_path: "/api/miner/pack/preflight"
+    method: "GET"
+    description: "Preflight pack. Pass intent= plus query/host."
+    intents:
+      - "SERVER_UPTIME_MONITOR_GENERAL"
+      - "API_HEALTH_CHECK_GENERAL"
+      - "SSL_VERIFICATION_CERT"
+      - "DNS_RECORD_LOOKUP_GENERAL"
+      - "EMAIL_SECURITY_GENERAL"
+      - "URL_SAFE_GENERAL"
+      - "URL_SCAN_VERDICT"
+      - "IP_GEOLOCATION_GENERAL"
+    params:
+      query:
+        required:
+          - name: "intent"
+            type: "string"
+            intents: ['*']
+            description: "Catalog intent name"
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "Plain-language question or host/url"
+input_schema:
+  type: object
+  properties:
+    query: { type: string }
+    intent: { type: string }
+  additionalProperties: true
+output_schema:
+  type: object
+  required: [available]
+  properties:
+    available: { type: boolean }
+    verified: { type: [boolean, "null"] }
+    verdict: { type: [string, "null"] }
+    answer: { type: [string, "null"] }
+intent_mapping:
+  SERVER_UPTIME_MONITOR_GENERAL:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "SERVER_UPTIME_MONITOR_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  API_HEALTH_CHECK_GENERAL:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "API_HEALTH_CHECK_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  SSL_VERIFICATION_CERT:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "SSL_VERIFICATION_CERT", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  DNS_RECORD_LOOKUP_GENERAL:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "DNS_RECORD_LOOKUP_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  EMAIL_SECURITY_GENERAL:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "EMAIL_SECURITY_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  URL_SAFE_GENERAL:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "URL_SAFE_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  URL_SCAN_VERDICT:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "URL_SCAN_VERDICT", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+  IP_GEOLOCATION_GENERAL:
+    request: { method: GET, path: /api/miner/pack/preflight, query: { intent: "IP_GEOLOCATION_GENERAL", query: "{{query}}" } }
+    response: { available: { path: available }, verified: { path: verified }, verdict: { path: verdict }, answer: { path: answer } }
+semantics:
+  supported_intents:
+    - "SERVER_UPTIME_MONITOR_GENERAL"
+    - "API_HEALTH_CHECK_GENERAL"
+    - "SSL_VERIFICATION_CERT"
+    - "DNS_RECORD_LOOKUP_GENERAL"
+    - "EMAIL_SECURITY_GENERAL"
+    - "URL_SAFE_GENERAL"
+    - "URL_SCAN_VERDICT"
+    - "IP_GEOLOCATION_GENERAL"
+  signal_mapping:
+    label_field: "verdict"
+    confidence_field: "confidence"
+    reason_field: "reason"
