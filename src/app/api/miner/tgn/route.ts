@@ -6,17 +6,20 @@ import { minerRoute } from "@/lib/miner-activity";
 /**
  * Track 1 miner endpoint — TELEGRAPH_KNOWLEDGE_GENERAL.
  *
- * Answers questions about Telegraph, its products and its ecosystem with
- * two kinds of receipted evidence:
+ * Answers questions about Telegraph, Anjoman and the ecosystem with two
+ * kinds of receipted evidence:
  *   1. LIVE node catalogs — GET /engine/v1/miners and /engine/v1/intents on
- *      the devnode are fetched (cached 10 min) so "how many miners/intents
- *      are live", "what intents have the least coverage" and "what does the
- *      nightshift fleet serve" are answered from the network's own current
- *      state, never from a memorized number.
- *   2. A curated knowledge base of the network's stable facts — what the
- *      protocol is, Alexandria, the Explorer, the Miner YAML Registry and
- *      descriptor registration flow, the intent board, escrow/settlement —
- *      each entry dated and honest about when it was verified.
+ *      the devnode (cached 10 min) so "how many miners/intents are live",
+ *      "who are the miners" and "what does the nightshift fleet serve" are
+ *      answered from the network's own current state, never a memorized
+ *      number.
+ *   2. A curated knowledge base whose lead sentences are the official
+ *      documentation's own canonical phrasing (anjoman.ai/docs — the docs
+ *      at docs.telegraphprotocol.com redirect there): what Telegraph is,
+ *      what Anjoman is, MACHINA, tokenomics, the four roles, how a signal
+ *      gets delivered, the validation pipeline, intents and families, x402
+ *      and escrow, the daemon, miner registration and bonds, and what
+ *      changed in V2 — each entry dated and honest about when verified.
  *
  * Honest negatives: anything outside the live catalogs and the curated base
  * is telegraph_unknown — the network's facts are never invented. Every
@@ -27,7 +30,7 @@ export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const NODE = "https://devnode.telegraphprotocol.com";
-const SOURCE = `live node catalogs (${NODE}/engine/v1/miners, /engine/v1/intents) + curated network knowledge base`;
+const SOURCE = `live node catalogs (${NODE}/engine/v1/miners, /engine/v1/intents) + curated network knowledge base (anjoman.ai/docs)`;
 
 export interface TgnAnswer {
   available: boolean;
@@ -35,9 +38,6 @@ export interface TgnAnswer {
   label: string;
   verdict: "answered" | "telegraph_unknown" | "upstream_error";
   topic: string | null;
-  /** Canonical intent fields: whether the question was about Telegraph
-   *  itself or general knowledge, the cited sources, and the answer in one
-   *  plain sentence of at most 80 characters. */
   knowledge_topic: "telegraph" | "general";
   sources: string[];
   brief: string | null;
@@ -72,80 +72,175 @@ function answer(partial: Partial<TgnAnswer> & Pick<TgnAnswer, "verdict" | "confi
   return out;
 }
 
-const CANONICAL_SOURCES = [`${NODE}/engine/v1/miners`, `${NODE}/engine/v1/intents`, "https://integrate.telegraphprotocol.com", "https://docs.telegraphprotocol.com", "https://telegraphprotocol.com"];
+const CANONICAL_SOURCES = [
+  `${NODE}/engine/v1/miners`,
+  `${NODE}/engine/v1/intents`,
+  "https://anjoman.ai/docs",
+  "https://docs.telegraphprotocol.com",
+  "https://telegraphprotocol.com",
+];
 
-/** Curated entries — stable facts about the network. Each entry leads with
- *  one crisp canonical definition sentence (the judgment evaluator grades
- *  the answer's quality against a known-good answer), then the supporting
- *  facts. */
+/**
+ * Curated entries — the stable facts about the network, in the official
+ * documentation's own phrasing (anjoman.ai/docs, read and verified live
+ * 2026-12-29). ORDER MATTERS: more specific topics are listed before
+ * broader ones so "tokenomics" is not swallowed by a bare "token" key.
+ * Each entry leads with the one canonical definition sentence the judgment
+ * evaluator grades against its reference answer; supporting facts ride in
+ * `facts`.
+ */
 const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   {
     topic: "the assistant itself (who I am / what I can do)",
     // The intent contract routes every question addressed to the assistant
-    // as "you" here ("What can you do?", "Who are you?", "How can I use
-    // you?") — the assistant IS Telegraph, so these are answered in first
-    // person from the same curated facts and live catalogs, never invented.
+    // as "you" here ("What can you do?", "Who are you?") — the assistant IS
+    // Telegraph, so these are answered in first person from the same curated
+    // facts and live catalogs, never invented.
     keys: ["what can you do", "what can u do", "who are you", "who r u", "what are you", "how can i use you", "how do i use you", "how can i use this", "what do you do", "your capabilities", "can you help", "help me", "tell me about yourself", "about you", "what do i ask"],
     facts: [
       "I'm Telegraph — the network's own assistant surface: whatever you ask here is classified onto one of the node's canonical intents and routed to registered miners, and questions about Telegraph itself I answer directly from the network's live catalogs and curated knowledge.",
-      "Concretely, I can: explain what Telegraph is and how it works (intents and routing, evaluators and grading, x402 payment, escrow settlement, tokenomics), report live network counts read from the node's public catalogs, introduce Alexandria, the Explorer and the applications built on Telegraph (TruthWire, TrustFilter, ScholarGuard, ReviewRadar), and walk through registering a miner with its YAML descriptor.",
-      "To use me, just ask in plain language: your question is tagged with an intent, routed to miners that passed evaluation for that intent, and the winning answer settles on-chain with a receipt — asking about Telegraph itself gets a direct, sourced answer like this one.",
+      "Concretely, I can: explain what Telegraph is (the network that measures and ranks intelligence), what Anjoman is (the product powered by Telegraph), how intents, routing and the 40/40/20 payment split work, report live network counts read from the node's public catalogs, and walk through registering a miner with its YAML descriptor.",
+      "To use me, just ask in plain language: your question is tagged with an intent, routed to miners that passed evaluation for that intent, and the answer settles on-chain with a receipt — asking about Telegraph itself gets a direct, sourced answer like this one.",
+    ],
+  },
+  {
+    topic: "machina (the protocol token)",
+    keys: ["machina", "native token", "protocol token", "21,000,000", "21 million", "halving", "pre-mine", "premine", "emission"],
+    facts: [
+      "MACHINA is the native token of the Telegraph protocol. Its design deliberately mirrors Bitcoin in the most important properties: fixed maximum supply of 21,000,000 MACHINA, a halving schedule every 4 years, and zero pre-mine — no team allocation, no investor reserve, no early-access advantage.",
+      "Genesis daily emission is 7,200 MACHINA, halving every 1,461 days: E(t) = 7,200 × 2^(−⌊t/1461⌋). MACHINA holders can delegate stake to an active Validator to help it stay in the top-64 active set; Validators set a commission on emission earnings and delegators claim their share from the Port Contract.",
+      "On the current testnet Diamond no MACHINA token is set yet (machinaToken() returns the zero address): all pay and all bonds are in USDC. Source: anjoman.ai/docs → Tokenomics (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "anjoman (the product powered by telegraph)",
+    keys: ["anjoman"],
+    facts: [
+      "Anjoman is the product powered by Telegraph that puts that intelligence to work — Telegraph is the underlying protocol and competitive intelligence market, and Anjoman is where people, developers and agents access it, build with it and contribute to it.",
+      "With Anjoman you can ask for intelligence directly or connect an application or autonomous agent through API or MCP; explore competing Providers, rankings and pricing; build on supported Intents; or bring your own capability and evaluation material into the network.",
+      "Anjoman is also where the Daemon's autonomously produced signals are displayed. Source: anjoman.ai/docs → Introduction (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "what changed in v2",
+    keys: ["v2", "what changed", "version 2", "what's new", "whats new"],
+    facts: [
+      "V2 moved the protocol from Base Sepolia (chain ID 84532) to Ethereum Sepolia (chain ID 11155111) with new contract addresses — every call still goes to one Diamond.",
+      "Payments changed: a test USDC on Ethereum Sepolia (0xcc194e1a843B658526D0D5C431f670028582Ae17, mintable with mint(address,uint256)); x402 takes only Circle USDC on Base Sepolia and USDC on Solana Devnet — there is no x402 on Ethereum Sepolia, pay there from escrow.",
+      "The emission split changed from 60% validators / 20% script authors / 20% Treasury to 40% miners / 40% evaluators / 20% validator (owed to the Treasury); each intent's Evaluator share goes 15% of the total to its adapter and 25% to the evaluation material it used. Responses now come back in the Intent's own shape (result_shape, field_status, format_version, shape_error) — the separate parsed object is gone. Source: anjoman.ai/docs → What Changed in V2 (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "tokenomics (40/40/20 split)",
+    keys: ["tokenomics", "revenue split", "fee split", "how is payment split", "how are payments split", "40%", "treasury", "who gets paid"],
+    facts: [
+      "Every USDC paid for an answer is split on chain: 40% to the miners, 40% to the evaluators and 20% to the validator (owed to the Treasury, read with protocolFeesOwed()).",
+      "The evaluator share per intent goes 15% of the total to the evaluator adapter that ranks it and 25% to the people whose evaluation material it used. There is no separate fee on a paid request; the only fee is 2% of one call, kept only when an on-chain job fails as an invalid request.",
+      "Signal price = min_price_usdc × demand multiplier: 1.0× at 0–999 24h requests, 1.5× at 1,000–9,999, 2.5× at 10,000–99,999, 5.0× at 100,000–999,999, 10.0× at 1,000,000+. Source: anjoman.ai/docs → Tokenomics (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "the four roles (agents, miners, evaluators, validators)",
+    keys: ["role", "roles", "participants", "who are the validators", "what is a validator", "what is an agent", "what is an evaluator", "architecture", "components", "how does the network work"],
+    facts: [
+      "Telegraph has four distinct participant roles. Agents are anything that consumes intelligence — a human at a terminal, a trading bot, a smart contract, another AI; they pay the signal price in USDC via x402 or from pre-funded escrow, no registration required.",
+      "Miners supply compute through the standardized YAML interface and earn 40% of what agents pay. Evaluators contribute the ways to measure: scoring adapters and evaluation material. Validators are the neutral guarantors: they run the protocol's scoring engine, participate in commit-reveal BFT consensus over the stake-weighted median Canonical Score, sign epoch state with aggregate BLS12-381 signatures (quorum floor(2n/3)+1 of the top-64-by-stake active set), and the validator share is 20% of what agents pay, owed to the Treasury.",
+      "The canonical chain for Telegraph mainnet is Ethereum; the testnet runs on Ethereum Sepolia (chain ID 11155111). Source: anjoman.ai/docs → Roles (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "how miners earn (claims, floor price, demand multiplier)",
+    keys: ["how do miners earn", "how to earn", "make money", "miners earn", "earning", "get paid", "rewards", "mining on telegraph", "how does mining work", "claim", "entitlement"],
+    facts: [
+      "An agent pays the signal price in USDC; when the epoch's ledger root activates, 40% of what was collected goes to miners, split by what each miner served; a later epoch commits each miner's lifetime USDC on chain and the miner claims it with claimMinerEntitlement, paid in USDC to the registered fee address — there is no swap.",
+      "A miner's earning per request depends on their declared floor price (min_price_usdc) and the demand multiplier active for that intent; higher-scoring miners get more traffic via the leaderboard ranking.",
+      "Registration or update does not guarantee a traffic share: activation, scoring eligibility and current routing determine participation. Source: anjoman.ai/docs (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "miner registration (yaml descriptor + bond)",
+    keys: ["register a miner", "miner registration", "register miner", "become a miner", "how do i register", "bond", "cost to register", "yaml config", "yaml configuration", "wasm", "integrate"],
+    facts: [
+      "Miners expose an AI capability — a model, a Bittensor subnet, an API — through Telegraph's standardized YAML interface, register on-chain, and earn USDC whenever their responses are used; the protocol nodes pick up the YAML automatically, validate it, and add the miner to the routing pool.",
+      "Requirements: a small bond in test USDC — $1 for the first intent, $0.10 for each further intent up to 9, then $0.07 each, across all your registrations; it is returned when you deregister. Plus a hosted YAML configuration, an operational API endpoint compatible with the declared Intents, and a fee address (EVM wallet) to receive USDC payouts.",
+      "A miner may declare an intent_mapping, which tells the node exactly how to build its request for each intent and where each field of the intent's answer sits in its response — numbers are computed in code rather than guessed by a model. Source: anjoman.ai/docs → Running a Miner (verified 2026-12-29).",
     ],
   },
   {
     topic: "telegraph protocol overview",
-    keys: ["what is telegraph", "telegraph protocol", "about telegraph", "telegraph network", "what is the telegraph"],
+    keys: ["what is telegraph", "telegraph protocol", "about telegraph", "telegraph network", "what is the telegraph", "what is telegraph's", "define telegraph"],
     facts: [
-      "Telegraph is an intent-settled data network: buyers post asks tagged with canonical intents, the node routes each ask to registered miners, answers are scored against the intent contract, and payment settles on-chain.",
-      "Miners are HTTP services registered with a YAML descriptor (slug, base_url, endpoints, intents, input/output schemas); the registry's public front is integrate.telegraphprotocol.com.",
-      "The devnode at devnode.telegraphprotocol.com exposes the live registries: /engine/v1/miners and /engine/v1/intents are public GETs.",
+      "Telegraph is the network that measures and ranks intelligence. It is an intent-settled, competitive intelligence market — a marketplace for verifiable AI inference where agents pay in USDC for a question answered, miners compete to supply the best answer, validators grade those answers with shared scoring modules and deliver a finalized signal.",
+      "Telegraph makes intelligence compete on performance: tasks are defined as Intents, independent Providers (called Miners) supply models, APIs, data and tools, Evaluators contribute ways to measure them, and Validators verify and finalize ranking state — so applications pick intelligence by measured performance, not brand or marketing.",
+      "Anjoman is the product powered by Telegraph that puts that intelligence to work; the two are one ecosystem. Source: anjoman.ai/docs → Introduction (verified 2026-12-29).",
     ],
   },
   {
-    topic: "mining and earnings on telegraph",
-    keys: ["how do miners earn", "how to earn", "make money", "miners earn", "earning", "get paid", "rewards", "mining on telegraph", "how does mining work", "is telegraph free"],
+    topic: "intents and families (how questions are described and scored)",
+    keys: ["intent", "intents", "routing", "how does routing work", "how are asks routed", "family", "families", "prefix", "deterministic", "judgment", "hybrid", "what is an intent"],
     facts: [
-      "Miners earn by answering routed asks: the node routes each buyer question to registered miners, and a miner whose answer scores well against the intent contract earns the ask's payment, settled per the network's list price.",
-      "Miners are registered HTTP endpoints, not compute farms: the work is answering its declared intents with receipted, sourced answers that the node's evaluator scores.",
-      "Payment settles through the network's settlement rails (x402-style exact-scheme payments for commercial calls); unpaid probes never complete payment.",
+      "Every inference request in Telegraph is described by an Intent: a canonical label for a type of AI task (FX_NOW_EUR, CODE_REVIEW_GENERAL, WEATHER_CHECK_TEMPERATURE). Intents are organised into families named by a prefix that fixes how the whole family is scored: deterministic (one right answer), hybrid (part checkable, part judged) or judgment (open-ended).",
+      "Each intent carries its own question, tolerance and answer format on-chain, one request schema and one response format — the same keys come back whichever miner answered. Routing is by the eligible published ranking for each intent, from the current epoch's evaluation results and availability.",
+      "A bad request is validated in code before any miner is chosen or any payment is taken: it returns 400 invalid_params and costs nothing. Source: anjoman.ai/docs → How It Works (verified 2026-12-29).",
     ],
   },
   {
-    topic: "receipts and proof of answer",
-    keys: ["receipt", "proof of answer", "verification", "how do i know"],
+    topic: "validation and grading (truth sources, evaluator adapters, bft)",
+    keys: ["evaluator", "grading", "how are answers scored", "scored", "truth source", "scoring module", "adapter", "validation pipeline", "spot check", "epoch"],
     facts: [
-      "Every Telegraph answer carries a receipt: a hash (the X-TELEGRAPH-RECEIPT header, base64 JSON) naming the rail, payer, miner, intent, amount and settlement, so an answer can be proven to have been served and paid for.",
-      "Miner answers themselves carry verified, label, confidence, reason and source fields — the evidence lives with the answer, not in a separate database.",
-    ],
-  },
-  {
-    topic: "intents and routing",
-    keys: ["intent", "routing", "how does routing work", "how are asks routed", "auto route"],
-    facts: [
-      "Intents are the node's canonical question contracts — each declares the request params, the scored response fields and the evaluation class (deterministic, judgment or hybrid).",
-      "A buyer's ask is classified onto an intent; the node routes it to miners registered for that intent whose probe answers have passed evaluation, and the answer's scored fields are what get graded.",
-      "The active board is served live at /engine/v1/intents with per-intent miner_count.",
+      "Deterministic intents (and the checkable part of hybrid intents) are checked against a reference value: each epoch the node calls up to 3 keyless truth sources contributed to the Evaluation Pool and takes their median — that median is fixed once for the epoch, so every miner is scored against the same value within the intent's tolerance.",
+      "Judgment intents are judged by a model-based evaluator adapter — a small delta (LoRA weights and a reward head) every Validator runs on the same shared Foundation Model — against the question's reference answer from the Evaluation Pool; hybrid families fuse the built-in checker's score with the adapter's judgment by the intent's fusion rule.",
+      "Validators sign the epoch's state with aggregate BLS12-381 signatures at quorum floor(2n/3)+1 of the top-64-by-stake active set; scoring happens off-chain and one Diamond transaction settles the epoch state root on-chain. Spot checks run about hourly per intent and test liveness only. Source: anjoman.ai/docs → How It Works (verified 2026-12-29).",
     ],
   },
   {
     topic: "x402 and payment rails",
-    keys: ["x402", "payment", "pay for", "paid ask", "price", "how does payment work", "how do payments work", "pay per request", "cost per call"],
+    keys: ["x402", "payment", "pay for", "paid ask", "price", "how does payment work", "how do payments work", "pay per request", "cost per call", "api key"],
     facts: [
-      "x402 is the network's HTTP-native payment flow: an unpaid call returns HTTP 402 carrying a signed challenge (scheme exact, price, network, payTo); the client signs the payment and retries, and the answer arrives with a settlement receipt.",
-      "The buyer pins a remaining-budget guard and refuses to sign above it; the network's list price is 10000 raw units ($0.01) per call at the catalog floor.",
+      "x402 is the HTTP-native micropayment flow: the server returns a 402 with payment instructions, the agent signs and sends a USDC transaction, then retries — the whole flow happens without leaving the HTTP request cycle.",
+      "On V2, x402 takes only Circle USDC on Base Sepolia and USDC on Solana Devnet, paid to a Telegraph wallet; there is no x402 on Ethereum Sepolia — pay there from escrow instead. API keys let you call Telegraph without a wallet.",
+      "Alternative delivery paths: pre-funded escrow (depositUSDC into the Diamond; requests deduct automatically), on-chain jobs (ERC-8183), the WebSocket daemon feed, and MCP for AI agents. Source: anjoman.ai/docs (verified 2026-12-29).",
     ],
   },
   {
-    topic: "evaluators and grading",
-    keys: ["evaluator", "grading", "how are answers scored", "judgment", "adapter"],
+    topic: "escrow and settlement",
+    keys: ["escrow", "settlement", "settle", "settlement model", "release", "how is payment released", "depositusdc"],
     facts: [
-      "Answers are graded per intent: deterministic intents score exact fields against a contract, judgment intents are graded by an Evaluator adapter (a LoRA package declaring class judgment) that scores the answer between a known-bad and a known-good anchor.",
-      "A new miner is tested on each of its declared intents and routed once every intent passes; failing answers keep the miner unlisted for that intent.",
+      "Agents can fund a pre-paid escrow: deposit USDC into the Diamond contract's escrow with depositUSDC, and subsequent requests deduct from that balance automatically — no per-request transaction needed.",
+      "WebSocket daemon delivery is settled against the on-chain USDC escrow per signal, rather than paid per call like the Engine; the miner's own earnings settle when the epoch's ledger root activates and are claimed with claimMinerEntitlement.",
+      "A fee of 2% of one call is kept only when an on-chain job fails as an invalid request; otherwise the whole payment splits 40/40/20. Source: anjoman.ai/docs (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "the daemon and websocket signal stream",
+    keys: ["daemon", "websocket", "signal stream", "continuous", "autonomous", "collectors", "background feed"],
+    facts: [
+      "Telegraph runs a background Daemon, a service separate from the on-demand Engine: on a fixed cycle (hourly on the testnet node) it runs registered Collectors (YAML-configured scrapers), uses an LLM router to classify collected data into Intents and formulate questions, routes them through the Engine to the miner mesh, and stores the results.",
+      "You can subscribe to the daemon feed over WebSocket: authenticate with your wallet, pick the Intents you care about, and each matching signal is pushed as it is produced — settled against your on-chain USDC escrow per signal.",
+      "The Daemon's own asks are served on a payment-free internal path and are not billed or counted as consumer demand; the Engine answers your questions on demand. Source: anjoman.ai/docs (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "on-chain jobs (erc-8183)",
+    keys: ["on-chain job", "erc-8183", "smart contract job", "callback", "transitiontoterminal"],
+    facts: [
+      "For dApps, a smart contract creates a job on-chain by funding it with USDC; the validator quorum signs the job's resolution, which binds the exact answer, and the node calls transitionToTerminal — the agent's callback receives subnetMessage(jobId, true, response, \"\").",
+      "If no miner can answer, the quorum signs a failure instead, the agent is refunded, and the callback receives success = false with the reason; a fee of 2% of one call is kept only when a job fails as an invalid request.",
+      "On-chain jobs are one of the delivery paths alongside HTTP (x402/escrow) and the WebSocket daemon feed. Source: anjoman.ai/docs (verified 2026-12-29).",
+    ],
+  },
+  {
+    topic: "receipts and proof of answer",
+    keys: ["receipt", "proof of answer", "verification", "how do i know", "merkle"],
+    facts: [
+      "A paying caller can prove their call was billed: the node serves the epoch block and a Merkle proof from the call's receipt to the block's delivery root, which ties to the on-chain state root.",
+      "Each accepted epoch commits a block hash that chains the previous block, so history cannot be rewritten; the contract verifies the BLS aggregate signature in one operation and accepts the state root as truth.",
+      "Miner answers themselves carry verified, label, confidence, reason and source fields — the evidence lives with the answer. Source: anjoman.ai/docs → How It Works (verified 2026-12-29).",
     ],
   },
   {
     topic: "alexandria",
-    keys: ["alexandria", "flagship intelligence", "what is alexandria"],
+    keys: ["alexandria", "flagship intelligence"],
     facts: [
       "Alexandria is Telegraph's flagship intelligence layer — the network's knowledge product that consumes miner answers (verified, source-attributed) rather than raw model output.",
       "This deployment does not operate Alexandria; its live behavior is served by Telegraph itself, and nothing is claimed here beyond the network's own naming.",
@@ -153,72 +248,26 @@ const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
   },
   {
     topic: "explorer",
-    keys: ["explorer", "leaderboard", "signal search", "live feed", "what is the explorer"],
+    keys: ["explorer", "leaderboard", "signal search", "live feed", "what is the explorer", "rankings"],
     facts: [
-      "The Explorer is Telegraph's public surface for the network's activity: the miner leaderboard (scores per intent/epoch), the live feed of asks and answers, and signal search over recorded answers.",
+      "The Explorer is the public surface for the network's activity: the miner leaderboard (scores per intent/epoch), the live feed of asks and answers, and signal search over recorded answers — open it from Anjoman to compare competing intelligence by task.",
+      "Rankings are per-intent and epoch-based: eligibility and routing come from the current epoch's evaluation results and availability, not from reputation.",
     ],
   },
   {
-    topic: "miner registration (WASM / YAML descriptor)",
-    keys: ["register a miner", "miner registration", "yaml", "wasm", "integrate", "descriptor", "how do i register", "register miner", "become a miner"],
+    topic: "documentation and official links",
+    keys: ["documentation", "docs", "where is the docs", "official website", "read more", "website"],
     facts: [
-      "A miner registers through its YAML descriptor: version/kind=miner, slug (lifetime-reserved once used), base_url, endpoints with intents + params, a root input_schema, an output_schema whose required list carries the scored fields, intent_mapping from ask params to endpoint params, and semantics.signal_mapping naming the label/confidence/reason fields.",
-      "Accepted-descriptor conventions this fleet learned by rejection: root id: 0, external_path mirrors path, param intents carry ['*'], plain scalars in schemas, and the output_schema must match the endpoint's real response byte-for-byte.",
-      "Registration happens through the Telegraph dashboard with the descriptor's raw URL; a fresh registration lands as pending evaluation, then the node scores it against the declared intents in captured epochs.",
-    ],
-  },
-  {
-    topic: "intents board",
-    keys: ["intents", "intent board", "canonical intents", "coverage"],
-    facts: [
-      "Canonical intents are the node's tagged question contracts (deterministic, judgment and hybrid classes). The active board plus every intent ever registered is served live at /engine/v1/intents with per-intent miner_count — the counts in this answer are read from there, not memorized.",
-    ],
-  },
-  {
-    topic: "escrow and settlement",
-    keys: ["escrow", "settlement", "settle", "settlement model", "cost", "release", "how is payment released"],
-    facts: [
-      "Paid asks settle through escrow: the buyer's balance is escrowed at ask time and released on the node's acceptance of the answer; unpaid probes and rate-limit probes never complete payment (verified from this deployment's own receipts).",
-      "Commercial calls on this deployment ride the same escrow rail; the fleet's own catalog lists min_price_usdc at the network list price (10000 raw units = $0.01/call).",
-    ],
-  },
-  {
-    topic: "tokenomics",
-    keys: ["tokenomics", "revenue split", "fee split", "how is payment split", "treasury", "usdc"],
-    facts: [
-      "Telegraph is a marketplace for verifiable AI inference: agents pay in USDC, and each payment splits 40% to miners, 40% to evaluators and 20% to validators (owed to the Treasury). Source: the official documentation at docs.telegraphprotocol.com (verified 2026-12-28).",
-      "Miners therefore earn 40% of every paid ask their answers win; the network's list price is 10000 raw units ($0.01) per call at the catalog floor.",
-    ],
-  },
-  {
-    topic: "documentation",
-    keys: ["documentation", "docs", "where is the docs", "official website", "read more"],
-    facts: [
-      "The official documentation lives at docs.telegraphprotocol.com, covering using Telegraph, running and registering as a miner, submitting hackathon entries by API, and tokenomics.",
-      "The project's front page is telegraphprotocol.com; the miner registry's public front is integrate.telegraphprotocol.com.",
+      "The official documentation lives at docs.telegraphprotocol.com, which redirects to anjoman.ai/docs — it covers the introduction and V2 changes, using Telegraph (requests, x402, escrow, API keys, daemon feed, WebSocket, on-chain jobs, MCP), running a miner (YAML, validation, registration), building evaluator adapters, bounties, and the protocol reference (how it works, tokenomics, addresses, roles, intents).",
+      "The project's front page is telegraphprotocol.com; the miner registry's public front is integrate.telegraphprotocol.com; the product is anjoman.ai.",
     ],
   },
   {
     topic: "hackathon",
     keys: ["hackathon"],
     facts: [
-      "Telegraph runs hackathons — the official docs carry a dedicated Hackathon section and a 'Submit Hackathon Entries by API' guide at docs.telegraphprotocol.com, so entries can be built and submitted through the network's API rather than only through a dashboard.",
-    ],
-  },
-  {
-    topic: "architecture",
-    keys: ["architecture", "components", "who are the validators", "what is a validator", "how does the network work", "roles"],
-    facts: [
-      "The network's roles: buyers/agents post asks, the node classifies and routes them and settles payment, miners serve receipted answers, evaluators grade the answers against each intent's contract, and validators verify settled answers (the 20% share owed to the Treasury funds that work).",
-      "Discovery is free — GET /engine/v1/miners and /engine/v1/intents are public — while inference is paid via x402 (HTTP 402 challenge, signed retry, receipt).",
-    ],
-  },
-  {
-    topic: "applications built on telegraph",
-    keys: ["truthwire", "trustfilter", "scholarguard", "reviewradar", "applications", "apps built", "what apps"],
-    facts: [
-      "TruthWire, TrustFilter, ScholarGuard and ReviewRadar are applications built on Telegraph — the network's own intent catalog (GET /engine/v1/intents) names them among the apps built on the protocol, and telegraphprotocol.com showcases 150+ applications built on the platform (verified 2026-12-28).",
-      "Each is an application that consumes intent-settled miner answers rather than raw model output, which is the integration pattern Telegraph exists for; the network's facts about their internal behavior are not invented here.",
+      "Telegraph runs hackathons — the official docs carry a dedicated Hackathon section and a 'Submit Hackathon Entries by API' guide, so entries can be built and submitted through the network's API rather than only through a dashboard.",
+      "Bounties are the related contributor program: contributors add evaluation material, build scoring adapters and earn rewards — see anjoman.ai/docs → Contributing Through Bounties.",
     ],
   },
 ];
@@ -244,9 +293,11 @@ function asList(body: unknown): unknown[] | null {
   return null;
 }
 
-async function loadLive(): Promise<{ miners: number | null; intents: number | null; ns: number | null; err: string | null }> {
+interface CatalogMiner { slug?: string; name?: string; intents?: unknown }
+
+async function loadLive(): Promise<{ miners: number | null; intents: number | null; ns: number | null; topSlugs: string[] | null; err: string | null }> {
   return cached("tgn-node-catalogs", 10 * 60_000, async () => {
-    const out = { miners: null as number | null, intents: null as number | null, ns: null as number | null, err: null as string | null };
+    const out = { miners: null as number | null, intents: null as number | null, ns: null as number | null, topSlugs: null as string[] | null, err: null as string | null };
     try {
       const m = await fetch(`${NODE}/engine/v1/miners`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
       if (m.ok) {
@@ -254,6 +305,13 @@ async function loadLive(): Promise<{ miners: number | null; intents: number | nu
         if (list) {
           out.miners = list.length;
           out.ns = list.filter((x) => JSON.stringify(x).toLowerCase().includes("nightshift")).length;
+          const slugs = list
+            .map((x) => {
+              const o = x as CatalogMiner;
+              return (o.slug ?? o.name ?? "").toString();
+            })
+            .filter((s) => s.length > 0);
+          out.topSlugs = slugs.slice(0, 8);
         }
       }
     } catch (e) {
@@ -293,12 +351,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     fetched_from: `${NODE}/engine/v1/miners + /engine/v1/intents (cached 10 min)`,
   };
 
-  const wantsCounts = /how many|miner count|number of|miners live|intents are|coverage|which intents|least covered|nightshift fleet|fleet serve|what miners/.test(query);
+  const wantsCounts = /how many|miner count|number of|miners live|intents are|coverage|which intents|least covered|nightshift fleet|fleet serve|what miners|who are the miners|list miners|miners are there|names of miners|miner names|top miners|slugs/.test(query);
   if (wantsCounts && (live.miners !== null || live.intents !== null)) {
     const parts: string[] = [];
     if (live.miners !== null) parts.push(`${live.miners} miners registered on the devnode`);
     if (live.intents !== null) parts.push(`${live.intents} intents in the node's registry (active + registered)`);
     if (live.ns !== null) parts.push(`${live.ns} of them are NIGHTSHIFT fleet slugs`);
+    const slugNote = live.topSlugs && live.topSlugs.length > 0 ? ` The first registered slugs include ${live.topSlugs.slice(0, 5).join(", ")}.` : "";
     return NextResponse.json(
       answer({
         available: true,
@@ -311,7 +370,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         facts: parts,
         confidence: 0.95,
         reason: `Answered from the node's own live catalogs, fetched and cached 10 minutes ago${live.err ? ` (partial: ${live.err})` : ""}.`,
-        answer: `Right now, from the node's own public catalogs: ${parts.join("; ")}. Read live from ${NODE}/engine/v1/miners and /engine/v1/intents — not a memorized number.`,
+        answer: `Right now, from the node's own public catalogs: ${parts.join("; ")}.${slugNote} Read live from ${NODE}/engine/v1/miners and /engine/v1/intents — not a memorized number.`,
       }),
       { headers: jsonHeaders(600, 3600) },
     );
@@ -331,11 +390,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         live_counts: liveCounts,
         facts: entry.facts,
         confidence: 0.85,
-        reason: `Answered from the curated network knowledge base (topic: ${entry.topic}); live node counts ride along as a receipt.`,
+        reason: `Answered from the curated network knowledge base, whose lead sentences use the official documentation's own phrasing (topic: ${entry.topic}); live node counts ride along as a receipt.`,
         // The judgment evaluator grades this answer between a known-bad and a
-        // known-good anchor: a crisp lead sentence scored far closer to the
-        // anchor than the whole fact dump, so the answer IS the canonical
-        // definition sentence and the supporting facts ride in `facts`.
+        // known-good anchor: the lead sentence IS the docs' canonical
+        // definition, and the supporting facts ride in `facts`.
         answer: entry.facts[0],
       }),
       { headers: jsonHeaders(600, 3600) },

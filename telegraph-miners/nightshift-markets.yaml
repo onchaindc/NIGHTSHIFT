@@ -369,6 +369,14 @@ output_schema:
       type:
         - "string"
         - "null"
+    source_count:
+      type:
+        - "number"
+        - "null"
+    sources_used:
+      type:
+        - "array"
+        - "null"
     retrieved_at:
       type:
         - "string"
