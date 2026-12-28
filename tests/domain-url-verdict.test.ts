@@ -50,6 +50,7 @@ async function scan(url = "https://clean.example/path") {
     safe: boolean | null;
     verdict: string;
     url_verdict: string;
+    confidence: number;
     openphish_listed: boolean | null;
     urlhaus_urls: number | null;
     registered: boolean | null;
@@ -71,6 +72,7 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
     expect(body.verified).toBe(true);
     expect(body.available).toBe(true);
     expect(body.url_verdict).toBe("Safe");
+    expect(body.confidence).toBe(0.9);
   });
 
   it("returns safe=false when OpenPhish confirms a malicious host", async () => {
@@ -105,12 +107,18 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
     expect(body.openphish_listed).toBe(null);
   });
 
-  it("does not turn a URLhaus outage into a clean verdict", async () => {
+  it("answers with a readable partial-coverage clean verdict when URLhaus is unavailable", async () => {
+    // URLhaus's API began requiring an auth key (verified 2026-12-28), so a
+    // clean verdict gated on URLhaus would never be readable. OpenPhish-clean
+    // is now a real verdict with the reduced coverage stated in the receipt.
     installTransport({ openPhish: "ok", urlhaus: "down", rdap: "ok" });
     const body = await scan();
-    expect(body.safe).toBe(null);
-    expect(body.verified).toBe(false);
-    expect(body.urlhaus_urls).toBe(null);
+    expect(body.safe).toBe(true);
+    expect(body.verified).toBe(true);
+    expect(body.available).toBe(true);
+    expect(body.url_verdict).toBe("Safe");
+    expect(body.confidence).toBe(0.65);
+    expect(body.reason).toContain("OpenPhish alone");
   });
 
   it("keeps the verdict inconclusive when both threat feeds are unavailable", async () => {
