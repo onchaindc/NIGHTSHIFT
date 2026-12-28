@@ -28,6 +28,10 @@ interface FxAnswer {
   base: string;
   date: string | null;
   rates: Record<string, number>;
+  // FX_NOW_*'s published contract: the request builder sends `currency` (the
+  // code quoted per US dollar) and the evaluator grades the `rate` field.
+  currency: string | null;
+  rate: number | null;
   live: boolean;
   source: string;
   rate_date: string | null;
@@ -86,7 +90,10 @@ function roundRate(n: number): number {
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const base = (param(url, ["base", "from", "from_currency"]) || "USD").toUpperCase();
-  const symbolsRaw = (param(url, ["symbols", "to", "to_currency", "symbol"]) || "EUR,CAD,SEK").toUpperCase();
+  // The FX_NOW_* request builder sends `currency` — the code quoted per US
+  // dollar (e.g. EUR). It takes precedence over the symbols list.
+  const currencyParam = (param(url, ["currency"]) || "").toUpperCase();
+  const symbolsRaw = (currencyParam || param(url, ["symbols", "to", "to_currency", "symbol"]) || "EUR,CAD,SEK").toUpperCase();
   const symbols = symbolsRaw.split(/[,\s]+/).filter((s) => ISO3.test(s));
   const query = param(url, ["query", "q"]);
 
@@ -99,6 +106,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         base,
         date: null,
         rates: {},
+        currency: null,
+        rate: null,
         live: false,
         rate_date: null,
         source: "live FX feeds (Coinbase → open.er-api.com → Frankfurter)",
@@ -183,6 +192,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         base,
         date: null,
         rates: rates ?? {},
+        currency: asked,
+        rate: null,
         live: false,
         rate_date: null,
         source: "live FX feeds (Coinbase → open.er-api.com → Frankfurter)",
@@ -205,6 +216,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       base,
       date: rateDate,
       rates,
+      currency: asked,
+      rate,
       live,
       source,
       rate_date: rateDate,

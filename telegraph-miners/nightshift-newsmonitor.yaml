@@ -141,22 +141,23 @@ output_schema:
         - "null"
 
 intent_mapping:
-  NEWS_SEARCH_GENERAL:
-    endpoint: "/api/miner/newsmonitor"
-    input:
-      topic: { from: topic }
-      query: { from: query }
-    output:
-      count: { path: count }
-      items: { path: items }
   NEWS_HEADLINES_GENERAL:
     endpoint: "/api/miner/newsmonitor"
     input:
       topic: { from: topic }
-      query: { from: query }
     output:
-      count: { path: count }
-      items: { path: items }
+      topic: { path: topic }
+      headlines: { path: headlines }
+      urls: { path: urls }
+      window: { path: window }
+      top_headline: { path: top_headline }
+  NEWS_SEARCH_GENERAL:
+    endpoint: "/api/miner/newsmonitor"
+    output:
+      answer: { path: answer }
+      result_count: { path: result_count }
+      sources: { path: sources }
+      brief: { path: brief }
 semantics:
   supported_intents:
       - "NEWS_SEARCH_GENERAL"

@@ -53,6 +53,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Set to 'announcements' to request the company's ASX announcement list (best-effort, honest block)"
+          - name: "ticker"
+            type: "string"
+            intents: ['*']
+            description: "ASX ticker code, e.g. BHP"
 
 input_schema:
   type: object
@@ -191,15 +195,9 @@ intent_mapping:
   STOCK_PRICE_ASX_EQUITY:
     endpoint: "/api/miner/asx"
     input:
-      query: { from: query }
-      code: { from: code }
-      mode: { from: mode }
+      ticker: { from: ticker }
     output:
       price_aud: { path: price_aud }
-      change_pct: { path: change_pct }
-      trade_date: { path: trade_date }
-      as_of: { path: as_of }
-      market_state: { path: market_state }
 semantics:
   supported_intents:
       - "STOCK_PRICE_ASX_EQUITY"
