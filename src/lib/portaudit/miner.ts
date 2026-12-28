@@ -428,31 +428,42 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
     return a;
   }
 
-  // Passive reads, bounded and independent.
+  // Passive reads, bounded and independent — every read runs in parallel.
   const httpsProbe = probes ? probes.https(host, ip) : nodeHttpsProbe(host, ip);
   const httpProbe = probes ? probes.http(host, ip) : nodeHttpProbe(host, ip);
-  const [mx, txt, dmarc, ns, ...srv] = await Promise.all([
+  const [mx, txt, dmarc, ns, ct, ...srv] = await Promise.all([
     dohQuery(host, "MX"),
     dohQuery(host, "TXT"),
     dohQuery(`_dmarc.${host}`, "TXT"),
     dohQuery(host, "NS"),
+    crtshQuery(host),
     ...SRV_DAEMON_NAMES.map((svc) => dohQuery(`${svc}.${host}`, "SRV")),
   ]);
   const httpsRes = await httpsProbe;
   const httpRes = await httpProbe;
-  const ct = await crtshQuery(host);
 
   const services: ServiceFinding[] = [serviceFrom443(httpsRes, host), serviceFrom80(httpRes)];
   const webOpen = services.some((s) => s.state === "open");
 
   const mxRecords = mx?.data?.Answer?.filter((r) => r.type === 15) ?? [];
+  // RFC 7505 null MX: a single MX pointing at "." declares the domain
+  // accepts NO mail — that is a finding, not a mail exchanger with an
+  // empty name.
+  const nullMx = mxRecords.some((r) => {
+    const parts = r.data.trim().split(/\s+/);
+    return parts.length === 2 && parts[1] === ".";
+  });
   const mailExchangers = mxRecords
     .map((r) => {
       const m = /^(\d+)\s+(.+)$/.exec(r.data.trim());
-      return m ? { priority: Number(m[1]), exchange: m[2].replace(/\.$/, "") } : null;
+      // Keep the target's trailing dot on a bare "." — stripping it would
+      // erase the RFC 7505 null-MX marker this code filters on.
+      const exchange = m ? (m[2].length > 1 ? m[2].replace(/\.$/, "") : m[2]) : null;
+      return m && exchange !== null ? { priority: Number(m[1]), exchange } : null;
     })
-    .filter((x): x is { priority: number; exchange: string } => x !== null)
+    .filter((x): x is { priority: number; exchange: string } => x !== null && x.exchange !== ".")
     .sort((a, b) => a.priority - b.priority);
+  const mxNote = nullMx && mailExchangers.length === 0 ? "a null MX (RFC 7505) — the domain accepts no mail" : null;
 
   const txtRecords = (txt?.data?.Answer ?? []).map((r) => r.data).filter((d) => typeof d === "string");
   const dmarcRecords = (dmarc?.data?.Answer ?? []).map((r) => String(r.data));
@@ -476,7 +487,7 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
   const ctHostnames = ctNames ? { count: ctNames.length, sample: ctNames.slice(0, 8) } : null;
 
   const dnsEvidence =
-    mailExchangers.length > 0 || srvDaemons.length > 0 || nameservers !== null || txtNotables !== null || ctHostnames !== null;
+    mailExchangers.length > 0 || mxNote !== null || srvDaemons.length > 0 || nameservers !== null || txtNotables !== null || ctHostnames !== null;
 
   if (!webOpen && !dnsEvidence) {
     const a = blankAnswer(asOf);
@@ -516,6 +527,7 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
       : "80 not answering",
   );
   if (mailExchangers.length) parts.push(`${mailExchangers.length} mail exchanger(s) in DNS (lowest priority: ${mailExchangers[0].exchange})`);
+  else if (mxNote) parts.push(mxNote);
   if (srvDaemons.length) parts.push(`${srvDaemons.length} SRV daemon record(s): ${srvDaemons.map((d) => d.service).join(", ")}`);
   if (ctHostnames) parts.push(`${ctHostnames.count} hostname(s) disclosed in certificate transparency`);
 
@@ -542,6 +554,6 @@ export async function answerPortAudit(input: { host?: string; query?: string }):
     sources,
     as_of: asOf,
     confidence: webOpen ? 0.85 : 0.6,
-    reason: `Passive reads at answer time: 443 probe — ${s443.detail}; 80 probe — ${s80.detail}; DNS via ${DOH_URL} (keyless) supplied ${mailExchangers.length} MX, ${srvDaemons.length} SRV, ${nameservers?.length ?? 0} NS record(s)${txtNotables ? (txtNotables.dmarc_record ? "; DMARC present" : txtNotables.spf_record ? "; SPF present" : "") : "; no notable TXT"}${ctHostnames ? `; crt.sh disclosed ${ctHostnames.count} name(s)` : "; the crt.sh read failed and stays null"}. ${PASSIVE_NOTE}.`,
+    reason: `Passive reads at answer time: 443 probe — ${s443.detail}; 80 probe — ${s80.detail}; DNS via ${DOH_URL} (keyless) supplied ${mailExchangers.length} MX${mxNote ? ` (${mxNote})` : ""}, ${srvDaemons.length} SRV, ${nameservers?.length ?? 0} NS record(s)${txtNotables ? (txtNotables.dmarc_record ? "; DMARC present" : txtNotables.spf_record ? "; SPF present" : "") : "; no notable TXT"}${ctHostnames ? `; crt.sh disclosed ${ctHostnames.count} name(s)` : "; the crt.sh read failed and stays null"}. ${PASSIVE_NOTE}.`,
   };
 }
