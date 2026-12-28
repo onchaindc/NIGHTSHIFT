@@ -188,31 +188,77 @@ async function readSlug(slug: string): Promise<{ status: number; data: Record<st
 }
 
 /** The US quote API carries no market-cap field (verified live 2026-12-27);
- *  the equity's quote PAGE does. Read it from the same keyless origin and
- *  parse the Market Cap cell ("3.52T") — a failed page read leaves the
- *  scored field null rather than substituting a guess. */
-async function readUsMarketCap(ticker: string): Promise<number | null> {
+ *  the scored market_cap_usd comes from two keyless fallbacks: the equity's
+ *  quote PAGE on the same origin (Market Cap cell), then SEC EDGAR's XBRL
+ *  company facts — the latest EntityCommonStockSharesOutstanding × the live
+ *  price. A failed read leaves the scored field null rather than a guess. */
+const SEC_UA = "NIGHTSHIFT miner research (keyless company-facts read; contact via github.com/onchaindc/NIGHTSHIFT)";
+const tickerCikCache = new Map<string, { cik: string; at: number }>();
+const sharesCache = new Map<string, { shares: number; at: number }>();
+
+async function edgarShares(ticker: string): Promise<number | null> {
+  const now = Date.now();
+  try {
+    let cik = tickerCikCache.get(ticker)?.cik;
+    if (!cik) {
+      const res = await fetch("https://www.sec.gov/files/company_tickers.json", {
+        headers: { "User-Agent": SEC_UA, Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const rows = Object.values((await res.json()) as Record<string, { cik_str: number; ticker: string }>);
+      const row = rows.find((r) => r.ticker.toUpperCase() === ticker.toUpperCase());
+      if (!row) return null;
+      cik = String(row.cik_str).padStart(10, "0");
+      tickerCikCache.set(ticker, { cik, at: now });
+    }
+    const cachedShares = sharesCache.get(cik);
+    if (cachedShares && now - cachedShares.at < 86_400_000) return cachedShares.shares;
+    const res = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
+      headers: { "User-Agent": SEC_UA, Accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const facts = (await res.json()) as { facts?: { dei?: { EntityCommonStockSharesOutstanding?: { units?: Record<string, Array<{ val: number; end: string }>> } } } };
+    const units = facts.facts?.dei?.EntityCommonStockSharesOutstanding?.units ?? {};
+    const all = Object.values(units).flat();
+    const latest = all.sort((a, b) => (a.end > b.end ? -1 : 1))[0];
+    if (!latest || typeof latest.val !== "number" || latest.val <= 0) return null;
+    sharesCache.set(cik, { shares: latest.val, at: now });
+    return latest.val;
+  } catch {
+    return null;
+  }
+}
+
+async function readUsMarketCap(ticker: string, price: number | null): Promise<number | null> {
   try {
     const res = await fetch(`https://stockanalysis.com/stocks/${encodeURIComponent(ticker.toLowerCase())}/`, {
       headers: { "User-Agent": UA, Accept: "text/html" },
       signal: AbortSignal.timeout(12_000),
     });
-    if (!res.ok) return null;
-    const html = await res.text();
-    // The raw markup nests the value inside anchor/whitespace between the
-    // label cell and the figure ("…market-cap/\">5.02T"), so allow any
-    // intervening tags on both patterns.
-    const m =
-      /Market Cap<\/td>\s*<td[^>]*>(?:<[^>]+>)*\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html) ??
-      /market-cap\/"[^>]*>\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html);
-    if (!m) return null;
-    const value = Number(m[1]);
-    if (!Number.isFinite(value)) return null;
-    const mult: Record<string, number> = { T: 1e12, B: 1e9, M: 1e6, K: 1e3 };
-    return value * (mult[m[2].toUpperCase()] ?? 1);
+    if (res.ok) {
+      const html = await res.text();
+      // The raw markup nests the value inside anchor/whitespace between the
+      // label cell and the figure ("…market-cap/\">5.02T"), so allow any
+      // intervening tags on both patterns.
+      const m =
+        /Market Cap<\/td>\s*<td[^>]*>(?:<[^>]+>)*\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html) ??
+        /market-cap\/"[^>]*>\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html);
+      if (m) {
+        const value = Number(m[1]);
+        const mult: Record<string, number> = { T: 1e12, B: 1e9, M: 1e6, K: 1e3 };
+        if (Number.isFinite(value)) return value * (mult[m[2].toUpperCase()] ?? 1);
+      }
+    }
   } catch {
-    return null;
+    // fall through to EDGAR
   }
+  const shares = await edgarShares(ticker);
+  if (shares !== null && price !== null && price > 0) return shares * price;
+  return null;
 }
 
 async function readToken(id: string): Promise<{ usd: number; mcapUsd: number | null; volUsd: number | null } | null> {
@@ -331,7 +377,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const asOf = typeof data.u === "string" ? (data.u as string) : null;
   const ageDays = tradeDate ? Math.floor((Date.now() - new Date(`${tradeDate}T00:00:00Z`).getTime()) / 86_400_000) : null;
   const stale = ageDays !== null && ageDays > 5;
-  const mc = num(data.mc) ?? (asset.market === "us" ? await readUsMarketCap(asset.symbol) : null);
+  const mc = num(data.mc) ?? (asset.market === "us" ? await readUsMarketCap(asset.symbol, price) : null);
   const vol = num(data.v);
   const cp = num(data.cp);
   // The scored field is USD: AUD quotes convert at the live Coinbase rate,
