@@ -255,7 +255,7 @@ describe("macro — MACRO_ECONOMIC_INDICATOR_GENERAL", () => {
   it("names monthly prints and policy rates as not served", async () => {
     stubFetch((url) => (url.includes("api.worldbank.org") ? json(200, [{ lastupdated: WB_ROWS.lastupdated }, WB_ROWS.rows]) : null));
     const { body } = await call("macro", `query=${encodeURIComponent("latest inflation print for Australia")}`);
-    expect(String(body.answer)).toContain("monthly prints are not served");
+    expect(String(body.answer)).toContain("not a live monthly read");
   });
 
   it("is indicator_not_mapped for an unknown indicator", async () => {

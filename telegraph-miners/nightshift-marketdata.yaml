@@ -47,6 +47,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Ticker symbol; overrides the question"
+          - name: "asset"
+            type: "string"
+            intents: ['*']
+            description: "The company, token or market; overrides the question (canonical intent param)"
 
 input_schema:
   type: object
@@ -157,6 +161,7 @@ intent_mapping:
   FINANCIAL_DATA_GENERAL:
     endpoint: "/api/miner/marketdata"
     input:
+      asset: { from: asset }
       query: { from: query }
       symbol: { from: symbol }
     output:

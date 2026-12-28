@@ -48,11 +48,24 @@ export interface NewsMonitorAnswer {
   available: boolean;
   verdict: "monitored" | "no_new_items" | "query_too_short" | "upstream_error";
   query: string;
+  /** Canonical intent fields (NEWS_HEADLINES_GENERAL grades these): the
+   *  topic echoed back, the headline titles and their URLs in order, the
+   *  window they were drawn from, and the top headline on its own. */
+  topic: string;
+  headlines: string[];
+  urls: string[];
+  window: string;
+  top_headline: string | null;
+  /** Canonical fields for NEWS_SEARCH_GENERAL: the answer written out,
+   *  how many sources it drew on, the source list, and a ≤80-char brief. */
+  answer: string | null;
+  result_count: number;
+  sources: string[];
+  brief: string | null;
   count: number;
   items: NewsMonitorItem[];
   feeds: { feed: string; label: string; status: string; items: number; note?: string }[];
   retrieved_at: string;
-  answer: string | null;
   confidence: number;
   reason: string;
 }
@@ -96,11 +109,19 @@ async function monitorQuery(query: string): Promise<NewsMonitorAnswer> {
   const envelope = (partial: Partial<NewsMonitorAnswer> & Pick<NewsMonitorAnswer, "verdict" | "confidence" | "reason">): NewsMonitorAnswer => ({
     available: false,
     query,
+    topic: query,
+    headlines: [],
+    urls: [],
+    window: "public RSS feeds, latest items at ask time",
+    top_headline: null,
+    answer: null,
+    result_count: 0,
+    sources: [],
+    brief: null,
     count: 0,
     items: [],
     feeds: [],
     retrieved_at: new Date().toISOString(),
-    answer: null,
     ...partial,
   });
 
@@ -156,14 +177,28 @@ async function monitorQuery(query: string): Promise<NewsMonitorAnswer> {
     });
   }
 
+  const headlines = items.slice(0, 10).map((i) => i.title);
+  const urls = items.slice(0, 10).map((i) => i.url);
+  const top = items[0];
+  const dated = (ts: string | null) => (ts ? ` (${ts.slice(0, 10)})` : "");
+  const answerText = top
+    ? `${top.title}${dated(top.publishedAt)}${items.length > 1 ? ` — plus ${items.length - 1} more dated public report(s), latest: ${items.slice(1, 4).map((i) => i.title).join("; ")}.` : ""}`
+    : null;
+  const brief = top ? `${top.title}`.slice(0, 80) : null;
   return envelope({
     verdict: "monitored",
     available: true,
     count: items.length,
     items: items.slice(0, 20),
+    headlines,
+    urls,
+    top_headline: top ? top.title : null,
+    answer: answerText,
+    result_count: items.length,
+    sources: [...new Set(items.map((i) => i.source))].slice(0, 10),
+    brief,
     confidence: 0.9,
     reason: `${items.length} receipted public-reporting item(s) for "${query}" across ${okFeeds.length} reachable feed(s). Items are dated, linked reports — evidence that a story exists, not verification of its claims.`,
-    answer: `${items.length} public-reporting item(s) matched "${query}".`,
     feeds,
   });
 }

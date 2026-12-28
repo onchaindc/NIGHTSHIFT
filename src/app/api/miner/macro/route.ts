@@ -30,13 +30,18 @@ export interface MacroAnswer {
   available: boolean;
   verified: boolean;
   label: string;
-  verdict: "quoted" | "indicator_not_mapped" | "country_not_resolved" | "upstream_error";
+  verdict: "quoted" | "indicator_not_mapped" | "country_not_resolved" | "year_not_reported" | "upstream_error";
   indicator: string | null;
   indicator_code: string | null;
   country_iso: string | null;
   country_name: string | null;
+  /** The intent's scored field: the indicator's value in percent for the
+   *  percent-unit indicators (unemployment, CPI, GDP growth, interest rate);
+   *  null for count/dollar indicators (population, GDP per capita). */
+  rate_pct: number | null;
   latest_value: number | null;
   latest_year: string | null;
+  year_requested: string | null;
   previous_value: number | null;
   previous_year: string | null;
   unit: string | null;
@@ -57,8 +62,10 @@ function answer(partial: Partial<MacroAnswer> & Pick<MacroAnswer, "verdict" | "c
     indicator_code: null,
     country_iso: null,
     country_name: null,
+    rate_pct: null,
     latest_value: null,
     latest_year: null,
+    year_requested: null,
     previous_value: null,
     previous_year: null,
     unit: null,
@@ -99,6 +106,42 @@ const COUNTRIES: { iso: string; name: string; aliases: string[] }[] = [
   { iso: "BRA", name: "Brazil", aliases: ["brazil"] },
   { iso: "MEX", name: "Mexico", aliases: ["mexico"] },
   { iso: "IDN", name: "Indonesia", aliases: ["indonesia"] },
+  { iso: "FRA", name: "France", aliases: ["france", "french"] },
+  { iso: "ITA", name: "Italy", aliases: ["italy", "italian"] },
+  { iso: "ESP", name: "Spain", aliases: ["spain", "spanish"] },
+  { iso: "NLD", name: "Netherlands", aliases: ["netherlands", "dutch"] },
+  { iso: "SWE", name: "Sweden", aliases: ["sweden", "swedish"] },
+  { iso: "NOR", name: "Norway", aliases: ["norway", "norwegian"] },
+  { iso: "DNK", name: "Denmark", aliases: ["denmark", "danish"] },
+  { iso: "FIN", name: "Finland", aliases: ["finland", "finnish"] },
+  { iso: "POL", name: "Poland", aliases: ["poland", "polish"] },
+  { iso: "TUR", name: "Turkey", aliases: ["turkey", "turkish", "türkiye"] },
+  { iso: "ARG", name: "Argentina", aliases: ["argentina", "argentinian"] },
+  { iso: "CHL", name: "Chile", aliases: ["chile", "chilean"] },
+  { iso: "COL", name: "Colombia", aliases: ["colombia", "colombian"] },
+  { iso: "ZAF", name: "South Africa", aliases: ["south africa", "south african"] },
+  { iso: "NGA", name: "Nigeria", aliases: ["nigeria", "nigerian"] },
+  { iso: "EGY", name: "Egypt", aliases: ["egypt", "egyptian"] },
+  { iso: "KEN", name: "Kenya", aliases: ["kenya", "kenyan"] },
+  { iso: "PAK", name: "Pakistan", aliases: ["pakistan", "pakistani"] },
+  { iso: "BGD", name: "Bangladesh", aliases: ["bangladesh"] },
+  { iso: "VNM", name: "Vietnam", aliases: ["vietnam", "vietnamese"] },
+  { iso: "THA", name: "Thailand", aliases: ["thailand", "thai"] },
+  { iso: "MYS", name: "Malaysia", aliases: ["malaysia", "malaysian"] },
+  { iso: "PHL", name: "Philippines", aliases: ["philippines", "filipino"] },
+  { iso: "IRL", name: "Ireland", aliases: ["ireland", "irish"] },
+  { iso: "ISR", name: "Israel", aliases: ["israel", "israeli"] },
+  { iso: "AUT", name: "Austria", aliases: ["austria", "austrian"] },
+  { iso: "BEL", name: "Belgium", aliases: ["belgium", "belgian"] },
+  { iso: "PRT", name: "Portugal", aliases: ["portugal", "portuguese"] },
+  { iso: "GRC", name: "Greece", aliases: ["greece", "greek"] },
+  { iso: "CZE", name: "Czechia", aliases: ["czechia", "czech republic", "czech"] },
+  { iso: "ROU", name: "Romania", aliases: ["romania", "romanian"] },
+  { iso: "HUN", name: "Hungary", aliases: ["hungary", "hungarian"] },
+  { iso: "SAU", name: "Saudi Arabia", aliases: ["saudi arabia", "saudi"] },
+  { iso: "ARE", name: "United Arab Emirates", aliases: ["united arab emirates", "uae", "dubai"] },
+  { iso: "RUS", name: "Russia", aliases: ["russia", "russian"] },
+  { iso: "UKR", name: "Ukraine", aliases: ["ukraine", "ukrainian"] },
 ];
 
 function resolve(query: string, indicatorParam: string, countryParam: string) {
@@ -117,7 +160,8 @@ function resolve(query: string, indicatorParam: string, countryParam: string) {
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = param(url, ["query", "q"]);
+  const query = param(url, ["query", "q", "question"]);
+  const yearParam = /^\d{4}$/.test(param(url, ["year"])) ? param(url, ["year"]) : null;
   const { indicator, country } = resolve(query, param(url, ["indicator"]), param(url, ["country"]));
 
   if (!indicator) {
@@ -147,7 +191,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   let rows: Row[] | null = null;
   let lastUpdated: string | null = null;
   try {
-    const body = await cached(`wb-${indicator.code}-${country.iso}`, 30 * 60_000, async () => {
+    // A requested year can sit outside the latest 8 rows: pull a wider window
+    // (bounded at 70 — the series' whole history) when one is named.
+    const body = await cached(`wb-${indicator.code}-${country.iso}-${yearParam ?? "latest"}`, 30 * 60_000, async () => {
       // One bounded retry: the World Bank API occasionally hangs on a cold
       // lambda (observed live 2026-12-27 — a 12s timeout then a clean read),
       // and a failed first read must not print as a permanent upstream_error.
@@ -155,7 +201,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const res = await fetch(
-            `https://api.worldbank.org/v2/country/${country.iso}/indicator/${indicator.code}?format=json&per_page=8`,
+            `https://api.worldbank.org/v2/country/${country.iso}/indicator/${indicator.code}?format=json&per_page=${yearParam ? 70 : 8}`,
             { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12_000) },
           );
           if (!res.ok) throw new Error(`World Bank HTTP ${res.status}`);
@@ -201,10 +247,34 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const latest = dated[0];
-  const prev = dated[1] ?? null;
+  const requested = yearParam;
+  const picked = requested ? dated.find((r) => r.date === requested) : null;
+  if (requested && !picked) {
+    return NextResponse.json(
+      answer({
+        verdict: "year_not_reported",
+        indicator: indicator.label,
+        indicator_code: indicator.code,
+        country_iso: country.iso,
+        country_name: country.name,
+        year_requested: requested,
+        latest_value: dated[0].value as number,
+        latest_year: dated[0].date,
+        confidence: 0.6,
+        reason: `World Bank has no reported ${indicator.code} value for ${country.name} in ${requested} (reported years: ${dated.slice(0, 6).map((r) => r.date).join(", ")}…); the latest reported year is ${dated[0].date}. Nothing is guessed.`,
+      }),
+      { headers: jsonHeaders(900, 7200) },
+    );
+  }
+
+  const latest = picked ?? dated[0];
+  const prev = dated[(dated.findIndex((r) => r.date === latest.date) ?? 0) + 1] ?? null;
   const val = latest.value as number;
   const pretty = Math.abs(val) >= 1000 ? val.toLocaleString("en-US", { maximumFractionDigits: 0 }) : String(Math.round(val * 100) / 100);
+  const isPct = indicator.unit.startsWith("%");
+  const boundary = requested
+    ? `World Bank ${indicator.code} for ${requested}.`
+    : `World Bank ${indicator.code}, latest reported year (${latest.date}) — these are published ANNUAL statistics, not a live monthly read.`;
 
   return NextResponse.json(
     answer({
@@ -215,15 +285,17 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       indicator_code: indicator.code,
       country_iso: country.iso,
       country_name: country.name,
+      rate_pct: isPct ? val : null,
       latest_value: val,
       latest_year: latest.date,
+      year_requested: requested,
       previous_value: prev ? (prev.value as number) : null,
       previous_year: prev ? prev.date : null,
       unit: indicator.unit,
       series_lastupdated: lastUpdated,
       confidence: 0.92,
-      reason: `World Bank annual series ${indicator.code} for ${country.name}, latest reported year ${latest.date} (series last updated ${lastUpdated ?? "unknown"}).`,
-      answer: `${indicator.label} — ${country.name}: ${pretty} ${indicator.unit} for ${latest.date}${prev && prev.value !== null ? ` (previous reported year ${prev.date}: ${Math.round((prev.value as number) * 100) / 100} ${indicator.unit})` : ""}. These are published ANNUAL statistics — the latest print means the latest reported year, not a live monthly read; monthly prints are not served by this keyless source. Source: ${SOURCE}${lastUpdated ? ` (series last updated ${lastUpdated})` : ""}.`,
+      reason: `World Bank annual series ${indicator.code} for ${country.name}, ${requested ? `reported year ${latest.date}` : `latest reported year ${latest.date}`} (series last updated ${lastUpdated ?? "unknown"}).`,
+      answer: `The ${indicator.names[0]} ${isPct ? "rate" : "figure"} of ${country.name} was ${pretty}${indicator.unit === "% per year" ? "% per year" : ` ${indicator.unit}`} in ${latest.date}${!requested && prev && prev.value !== null ? ` (previous reported year ${prev.date}: ${Math.round((prev.value as number) * 100) / 100})` : ""}. Source: ${boundary}`,
     }),
     { headers: jsonHeaders(900, 7200) },
   );

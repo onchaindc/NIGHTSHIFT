@@ -75,4 +75,5 @@ export const FLEET_REGISTRY: FleetEntry[] = [
   { slug: "tgn", dir: "tgn", label: "Telegraph knowledge", intent: "TELEGRAPH_KNOWLEDGE_GENERAL", probe: { query: "How many miners and intents are live on the Telegraph node right now?" } },
   { slug: "gridpower", dir: "gridpower", label: "Grid power price", intent: "GRID_POWER_PRICE_GENERAL", probe: { query: "What is the latest day-ahead electricity price for Finland in EUR?" } },
   { slug: "storm", dir: "storm", label: "Storm alerts", intent: "STORM_ALERT_GENERAL", probe: { query: "Are there any active storm or flood alerts for Florida right now?" } },
+  { slug: "wide-pack", dir: "pack", label: "Wide pack dispatcher (53-intent facade)", intent: "SERVER_UPTIME_MONITOR_GENERAL", probe: { query: "Is example.com up right now?" } },
 ];
