@@ -17,30 +17,118 @@ docs:
 errors:
   message_path: "error"
 endpoints:
-  - path: "/api/miner/pack/preflight"
-    external_path: "/api/miner/pack/preflight"
+  - path: "/api/miner/netmonitor"
+    external_path: "/api/miner/netmonitor"
     method: "GET"
-    description: "Preflight pack. Pass intent= plus query/host."
+    description: "Uptime probe of a site or host: DNS, TLS, HTTPS status and latency, with root-cause hints."
     intents:
       - "SERVER_UPTIME_MONITOR_GENERAL"
+    params:
+      query:
+        required:
+          - name: "url"
+            type: "string"
+            intents: ['*']
+            description: "Site URL or host to probe"
+  - path: "/api/miner/netmonitor"
+    external_path: "/api/miner/netmonitor"
+    method: "GET"
+    description: "Health check of an API endpoint: reachability, status code and latency."
+    intents:
       - "API_HEALTH_CHECK_GENERAL"
+    params:
+      query:
+        required:
+          - name: "url"
+            type: "string"
+            intents: ['*']
+            description: "API URL or host to check"
+  - path: "/api/miner/ssl"
+    external_path: "/api/miner/ssl"
+    method: "GET"
+    description: "TLS certificate verification for a host: validity, issuer, dates."
+    intents:
       - "SSL_VERIFICATION_CERT"
+    params:
+      query:
+        required:
+          - name: "host"
+            type: "string"
+            intents: ['*']
+            description: "Hostname"
+  - path: "/api/miner/dns"
+    external_path: "/api/miner/dns"
+    method: "GET"
+    description: "DNS record lookup for a domain: whether the requested record type exists, and the records."
+    intents:
       - "DNS_RECORD_LOOKUP_GENERAL"
+    params:
+      query:
+        required:
+          - name: "name"
+            type: "string"
+            intents: ['*']
+            description: "Domain name"
+          - name: "record_type"
+            type: "string"
+            intents: ['*']
+            description: "DNS record type, e.g. MX or TXT"
+  - path: "/api/miner/emailsec"
+    external_path: "/api/miner/emailsec"
+    method: "GET"
+    description: "Email-security posture of a domain: the requested DNS lookup's status, SPF, DKIM and DMARC."
+    intents:
       - "EMAIL_SECURITY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "domain"
+            type: "string"
+            intents: ['*']
+            description: "Email domain"
+          - name: "record_type"
+            type: "string"
+            intents: ['*']
+            description: "DNS record type to look up, e.g. MX or TXT"
+  - path: "/api/miner/domain"
+    external_path: "/api/miner/domain"
+    method: "GET"
+    description: "URL safety check against threat feeds and blocklists, with detection count."
+    intents:
       - "URL_SAFE_GENERAL"
+    params:
+      query:
+        required:
+          - name: "url"
+            type: "string"
+            intents: ['*']
+            description: "The URL"
+  - path: "/api/miner/domain"
+    external_path: "/api/miner/domain"
+    method: "GET"
+    description: "Single safe/unsafe verdict for a URL, from live threat feeds."
+    intents:
       - "URL_SCAN_VERDICT"
+    params:
+      query:
+        required:
+          - name: "url"
+            type: "string"
+            intents: ['*']
+            description: "The URL"
+  - path: "/api/miner/ipgeo"
+    external_path: "/api/miner/ipgeo"
+    method: "GET"
+    description: "Geolocation of an IP address: country, city, coordinates, ISP."
+    intents:
       - "IP_GEOLOCATION_GENERAL"
     params:
       query:
         required:
-          - name: "intent"
+          - name: "ip"
             type: "string"
             intents: ['*']
-            description: "Catalog intent name"
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "Plain-language question or host/url"
+            description: "IP address"
 input_schema:
   type: object
   properties:
@@ -51,6 +139,40 @@ output_schema:
   type: object
   required: [available]
   properties:
+    record_type:
+      type: [string, "null"]
+    lookup_ok:
+      type: [boolean, "null"]
+    has_record:
+      type: [boolean, "null"]
+    certificate_valid:
+      type: [boolean, "null"]
+    safe:
+      type: [boolean, "null"]
+    detections:
+      type: [number, "null"]
+    url:
+      type: [string, "null"]
+    ip:
+      type: [string, "null"]
+    country:
+      type: [string, "null"]
+    city:
+      type: [string, "null"]
+    latitude:
+      type: [string, "null"]
+    longitude:
+      type: [string, "null"]
+    isp:
+      type: [string, "null"]
+    summary:
+      type: [string, "null"]
+    topic:
+      type: [string, "null"]
+    headlines:
+      type: array
+    window:
+      type: [string, "null"]
     available: { type: boolean }
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
@@ -82,114 +204,84 @@ output_schema:
 
 intent_mapping:
   SERVER_UPTIME_MONITOR_GENERAL:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/netmonitor"
     input:
       query: { from: query }
       host: { from: host }
       intent: { from: intent }
     output:
       available: { path: available }
-      verified: { path: verified }
       verdict: { path: verdict }
       answer: { path: answer }
       http_status: { path: http_status }
       latency_ms: { path: latency_ms }
   API_HEALTH_CHECK_GENERAL:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/netmonitor"
     input:
       query: { from: query }
       host: { from: host }
       intent: { from: intent }
     output:
       available: { path: available }
-      verified: { path: verified }
       verdict: { path: verdict }
       answer: { path: answer }
       http_status: { path: http_status }
   SSL_VERIFICATION_CERT:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/ssl"
     input:
-      query: { from: query }
       host: { from: host }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      certificate_valid: { path: certificate_valid }
   DNS_RECORD_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/dns"
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      name: { from: name }
+      record_type: { from: record_type }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      has_record: { path: has_record }
   EMAIL_SECURITY_GENERAL:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/emailsec"
     input:
-      query: { from: query }
       domain: { from: domain }
-      email: { from: email }
-      host: { from: host }
-      intent: { from: intent }
+      record_type: { from: record_type }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      spoofable: { path: spoofable }
-      label: { path: label }
-      mx_present: { path: mx_present }
-      spf_all_qualifier: { path: spf_all_qualifier }
-      dmarc_policy: { path: dmarc_policy }
+      lookup_ok: { path: lookup_ok }
   URL_SAFE_GENERAL:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/domain"
     input:
-      query: { from: query }
       url: { from: url }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
+      url: { path: url }
       verdict: { path: url_verdict }
-      answer: { path: answer }
       detections: { path: detections }
+      summary: { path: summary }
   URL_SCAN_VERDICT:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/domain"
     input:
-      query: { from: query }
       url: { from: url }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      safe: { path: safe }
   IP_GEOLOCATION_GENERAL:
-    endpoint: "/api/miner/pack/preflight"
+    endpoint: "/api/miner/ipgeo"
     input:
-      query: { from: query }
       ip: { from: ip }
-      intent: { from: intent }
     output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      ip: { path: ip }
+      country: { path: country }
+      city: { path: city }
+      latitude: { path: latitude }
+      longitude: { path: longitude }
+      isp: { path: isp }
 semantics:
   supported_intents:
-    - "SERVER_UPTIME_MONITOR_GENERAL"
-    - "API_HEALTH_CHECK_GENERAL"
-    - "SSL_VERIFICATION_CERT"
-    - "DNS_RECORD_LOOKUP_GENERAL"
-    - "EMAIL_SECURITY_GENERAL"
-    - "URL_SAFE_GENERAL"
-    - "URL_SCAN_VERDICT"
-    - "IP_GEOLOCATION_GENERAL"
+      - "SERVER_UPTIME_MONITOR_GENERAL"
+      - "API_HEALTH_CHECK_GENERAL"
+      - "SSL_VERIFICATION_CERT"
+      - "DNS_RECORD_LOOKUP_GENERAL"
+      - "EMAIL_SECURITY_GENERAL"
+      - "URL_SAFE_GENERAL"
+      - "URL_SCAN_VERDICT"
+      - "IP_GEOLOCATION_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"
