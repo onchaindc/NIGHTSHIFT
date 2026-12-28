@@ -161,12 +161,29 @@ async function audToUsd(): Promise<number | null> {
   }
 }
 
-function resolveAsset(stated: string, query: string): { symbol: string; market: "asx" | "us" | "token"; display: string } | null {
+/** ISO fiat codes FINANCIAL_DATA asks about ("financial data for EUR").
+ *  A fiat currency has no market cap or volume — its live financial datum
+ *  is the exchange rate, read keyless from Coinbase and stated as USD per
+ *  unit with the inverse. ISO codes that collide with real US/ASX tickers
+ *  are excluded so an equity ask still routes to the quote slug. */
+const FIAT_CODES = new Set([
+  "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK",
+  "CNY", "HKD", "SGD", "KRW", "INR", "MXN", "BRL", "ZAR", "TRY", "PLN",
+  "CZK", "HUF", "ILS", "THB", "IDR", "PHP", "MYR", "RON",
+]);
+
+function resolveAsset(stated: string, query: string): { symbol: string; market: "asx" | "us" | "token" | "fx"; display: string } | null {
   const statedTrim = stated.trim();
   const lower = statedTrim.toLowerCase();
   // A token name wins when stated directly.
   if (TOKENS[lower]) return { symbol: TOKENS[lower], market: "token", display: statedTrim };
   if (NAMES[lower]) return { symbol: NAMES[lower].ticker, market: NAMES[lower].market, display: statedTrim };
+  // A stated ISO fiat code is a currency ask, not an equity ticker —
+  // "financial data for EUR" must answer the live USD/EUR rate, not a
+  // not_listed miss against a stock slug (battery finding 2026-12-29).
+  if (/^[A-Z]{3}$/.test(statedTrim) && FIAT_CODES.has(statedTrim)) {
+    return { symbol: statedTrim, market: "fx", display: statedTrim };
+  }
   // An explicit ticker in the stated param: AUD/AUS context from the question
   // routes to the ASX slug, otherwise the US slug.
   const ticker = statedTrim.toUpperCase().replace(/\.(AX|TO|L)$/g, "");
@@ -347,6 +364,27 @@ async function readUsMarketCap(ticker: string, price: number | null): Promise<{ 
   return { value: null, via: `${pageVia}+edgar-${shares !== null ? "shares-no-price" : "no-shares"}` };
 }
 
+/** Live USD rate for a fiat currency: Coinbase's keyless exchange-rates
+ *  feed answers rates.USD = units of the currency per 1 USD, so the USD
+ *  price of one unit is its reciprocal. USD itself answers trivially. */
+async function readFxUsd(code: string): Promise<{ usdPerUnit: number; unitsPerUsd: number } | null> {
+  if (code === "USD") return { usdPerUnit: 1, unitsPerUsd: 1 };
+  try {
+    const res = await fetch(`https://api.coinbase.com/v2/exchange-rates?currency=${encodeURIComponent(code)}`, {
+      headers: { "User-Agent": UA, Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => null)) as { data?: { rates?: Record<string, string> } } | null;
+    const unitsPerUsd = Number(body?.data?.rates?.USD);
+    if (!Number.isFinite(unitsPerUsd) || unitsPerUsd <= 0) return null;
+    return { usdPerUnit: Number((1 / unitsPerUsd).toPrecision(8)), unitsPerUsd };
+  } catch {
+    return null;
+  }
+}
+
 async function readToken(id: string): Promise<{ usd: number; mcapUsd: number | null; volUsd: number | null } | null> {
   try {
     const res = await fetch(
@@ -414,6 +452,40 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         source: "CoinGecko simple price API (keyless)",
         reason: `CoinGecko's keyless simple-price API returned live USD figures for ${asset.display}.`,
         answer: `${asset.display} trades at $${tok.usd.toFixed(4)} USD with a market cap of ${fmtBig(tok.mcapUsd)} USD and 24-hour volume of ${fmtBig(tok.volUsd)} USD.`,
+      }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
+
+  // Fiat lane: a currency's financial datum is the live USD exchange rate;
+  // market cap and volume do not apply, so they are stated null, not guessed.
+  if (asset.market === "fx") {
+    const fx = await readFxUsd(asset.symbol);
+    if (!fx) {
+      return NextResponse.json(
+        answer({ verdict: "upstream_error", asset: asset.display, symbol: asset.symbol, confidence: 0.1, reason: `The live USD rate for ${asset.display} could not be read from Coinbase's exchange-rates feed — no figure is guessed.` }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.json(
+      answer({
+        available: true,
+        verified: true,
+        verdict: "quoted",
+        asset: asset.display,
+        symbol: asset.symbol,
+        exchange: "fiat currency",
+        currency: "USD",
+        price: fx.usdPerUnit,
+        market_cap_usd: null,
+        market_cap: null,
+        volume_24h_usd: null,
+        volume: null,
+        as_of: new Date().toISOString(),
+        confidence: 0.95,
+        source: FX_SOURCE,
+        reason: `${asset.display} trades at ${fx.usdPerUnit.toFixed(4)} USD per ${asset.symbol} (${fx.unitsPerUsd.toFixed(4)} ${asset.symbol} per USD), read live from Coinbase's exchange-rates feed. A fiat currency has no market cap or 24-hour volume — those fields do not apply, so they are stated null rather than guessed.`,
+        answer: `${asset.display} is trading at ${fx.usdPerUnit.toFixed(4)} USD per ${asset.symbol} (${fx.unitsPerUsd.toFixed(4)} ${asset.symbol} per USD) — a fiat currency, so market cap and volume do not apply.`,
       }),
       { headers: jsonHeaders(60, 600) },
     );

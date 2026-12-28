@@ -158,6 +158,11 @@ export function extractSymbol(text: string): string | null {
   // is the most specific signal, so it wins before any bare all-caps pass.
   const suffixedText = /\b([A-Z]{1,5}\.[A-Z]{1,4})\b/.exec(text);
   if (suffixedText) return suffixedText[1];
+  // Class-share tickers in free text ("What is BRK-B trading at?") — the
+  // hyphen form is the second specific signal; without it the bare all-caps
+  // pass would read only "BRK" and drop the class letter.
+  const classShare = /\b([A-Z]{1,5}-[A-Z])\b/.exec(text);
+  if (classShare) return classShare[1];
   const cash = /\$([A-Za-z]{1,5})\b/.exec(text);
   if (cash) return cash[1].toUpperCase();
   const allCaps = text.match(/\b[A-Z]{1,5}\b/g) ?? [];
@@ -172,12 +177,35 @@ export function extractSymbol(text: string): string | null {
  *  live quote, and outside them the latest close (spot-checks compare
  *  against the market price with a tolerance, so a closed market still lands
  *  inside it). */
-// Last-known-good quotes, best-effort per lambda: Yahoo 429s Vercel egress
-// chronically, and when every live read fails a clearly-labeled stale quote
-// beats a bare refusal for a price ask. Never older than 24h; the receipt
-// states the age and drops confidence to 0.35.
+/** Last-known-good quotes, best-effort per lambda: Yahoo 429s Vercel egress
+ *  chronically, and when every live read fails a clearly-labeled stale quote
+ *  beats a bare refusal for a price ask. Never older than 24h; the receipt
+ *  states the age and drops confidence to 0.35. */
 const LAST_GOOD = new Map<string, { price: number; at: number; source: string }>();
 const STALE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Exchange suffix (WOW.AX, MPL.AX, ABC.L, XYZ.V) vs US class share
+ *  (BRK-B, BRK.B, BF.B). Rule: a hyphen form is always a US class share;
+ *  a dot form whose suffix has 2+ letters is an exchange (.AX, .TO, .DE);
+ *  a one-letter dot suffix is a US class share unless it is L, V or F
+ *  (real one-letter exchange suffixes: London, TSX Venture, Frankfurt). */
+export function isExchangeSuffixed(symbol: string | null): boolean {
+  if (!symbol) return false;
+  if (symbol.includes("-")) return false; // BRK-B and friends are US class shares
+  const m = /^([A-Z]{1,5})\.([A-Z]{1,4})$/.exec(symbol);
+  if (!m) return false;
+  const suffix = m[2];
+  if (suffix.length >= 2) return true; // .AX, .TO, .DE
+  return ["L", "V", "F"].includes(suffix);
+}
+
+/** The class-share forms a source may serve: dot (stockanalysis, Nasdaq)
+ *  and hyphen (Yahoo, Stooq, CNBC). Plain symbols yield one form. */
+function classShareForms(symbol: string): string[] {
+  const dot = symbol.includes("-") ? symbol.replace("-", ".") : symbol;
+  const hyphen = symbol.includes(".") ? symbol.replace(".", "-") : symbol;
+  return [...new Set([dot, hyphen])];
+}
 
 async function fetchStooqClose(symbol: string): Promise<{ close: number; when: string | null }> {
   // Both ticker forms race in parallel under one hard budget — an
@@ -212,9 +240,30 @@ async function fetchStooqClose(symbol: string): Promise<{ close: number; when: s
  *  the same core request stack and hands back the status even on 404, so a
  *  missing symbol stays distinguishable from a connection failure. */
 async function fetchNasdaqQuote(symbol: string): Promise<{ last: number; when: string | null }> {
+  // Class shares exist under both forms across vendors (BRK.B / BRK-B), so
+  // both are tried before the rung is called failed.
   const { status, body } = await getAllow404<{
     data?: { primaryData?: { lastSalePrice?: string; lastTradeTimestamp?: string } } | null;
-  }>(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info?assetclass=stocks`, 6_000);
+  }>(
+    `https://api.nasdaq.com/api/quote/${encodeURIComponent(classShareForms(symbol)[0])}/info?assetclass=stocks`,
+    6_000,
+  );
+  if (status === 404 && classShareForms(symbol).length > 1) {
+    const retry = await getAllow404<{
+      data?: { primaryData?: { lastSalePrice?: string; lastTradeTimestamp?: string } } | null;
+    }>(
+      `https://api.nasdaq.com/api/quote/${encodeURIComponent(classShareForms(symbol)[1])}/info?assetclass=stocks`,
+      6_000,
+    );
+    return nasdaqParse(retry.status, retry.body ?? null);
+  }
+  return nasdaqParse(status, body ?? null);
+}
+
+function nasdaqParse(
+  status: number,
+  body: { data?: { primaryData?: { lastSalePrice?: string; lastTradeTimestamp?: string } } | null } | null,
+): { last: number; when: string | null } {
   if (status === 404) throw new Error("Nasdaq HTTP 404");
   const raw = body?.data?.primaryData?.lastSalePrice ?? "";
   const last = Number(String(raw).replace(/[$,]/g, ""));
@@ -227,29 +276,49 @@ async function fetchNasdaqQuote(symbol: string): Promise<{ last: number; when: s
  *  2026-12-28): `s/<ticker>` answers with data.p = last price, td = trade
  *  date, u = as-of stamp. */
 async function fetchStockAnalysisQuote(symbol: string): Promise<{ last: number; asOf: string | null }> {
-  const res = await fetch(`https://stockanalysis.com/api/quotes/s/${encodeURIComponent(symbol.toLowerCase())}`, {
-    headers: { "User-Agent": UA, Accept: "application/json" },
-    signal: AbortSignal.timeout(12_000),
-  });
-  const body = res.ok ? ((await res.json().catch(() => null)) as { data?: { p?: unknown; u?: unknown } } | null) : null;
-  const raw = body?.data?.p;
-  const last = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(last) || last <= 0) throw new Error(`stockanalysis HTTP ${res.status} returned no price`);
-  return { last, asOf: typeof body?.data?.u === "string" ? (body.data.u as string) : null };
+  // Class shares are served under the dot form (verified live 2026-12-29:
+  // s/brk.b answers 590.155, s/brk-b is a 404), so both forms are tried.
+  const forms = classShareForms(symbol).map((f) => f.toLowerCase());
+  let lastErr = "no form attempted";
+  for (const form of forms) {
+    const res = await fetch(`https://stockanalysis.com/api/quotes/s/${encodeURIComponent(form)}`, {
+      headers: { "User-Agent": UA, Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = res.ok ? ((await res.json().catch(() => null)) as { data?: { p?: unknown; u?: unknown } } | null) : null;
+    const raw = body?.data?.p;
+    const last = typeof raw === "number" ? raw : Number(raw);
+    if (!Number.isFinite(last) || last <= 0) {
+      lastErr = `stockanalysis HTTP ${res.status} returned no price`;
+      continue;
+    }
+    return { last, asOf: typeof body?.data?.u === "string" ? (body.data.u as string) : null };
+  }
+  throw new Error(lastErr);
 }
 
 /** CNBC's keyless quote API — the last keyless rung before the key-gated
  *  reads. `last` arrives as a string; last_time as a display timestamp. */
 async function fetchCnbcQuote(symbol: string): Promise<{ last: number; when: string | null }> {
-  const body = await getJson<{ FormattedQuoteResult?: { FormattedQuote?: { last?: unknown; last_time?: unknown }[] } }>(
-    `https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=${encodeURIComponent(symbol)}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json`,
-    8_000,
-    { "User-Agent": UA },
-  );
-  const quote = body?.FormattedQuoteResult?.FormattedQuote?.[0];
-  const last = Number(quote?.last);
-  if (!Number.isFinite(last) || last <= 0) throw new Error("CNBC returned no last price");
-  return { last, when: typeof quote?.last_time === "string" ? (quote.last_time as string) : null };
+  // CNBC lists class shares under the hyphen form; the dot form is the
+  // fallback attempt before the rung is called failed.
+  const forms = classShareForms(symbol);
+  let lastErr = "CNBC attempted no form";
+  for (const form of forms) {
+    const body = await getJson<{ FormattedQuoteResult?: { FormattedQuote?: { last?: unknown; last_time?: unknown }[] } }>(
+      `https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=${encodeURIComponent(form)}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json`,
+      8_000,
+      { "User-Agent": UA },
+    );
+    const quote = body?.FormattedQuoteResult?.FormattedQuote?.[0];
+    const last = Number(quote?.last);
+    if (!Number.isFinite(last) || last <= 0) {
+      lastErr = "CNBC returned no last price";
+      continue;
+    }
+    return { last, when: typeof quote?.last_time === "string" ? (quote.last_time as string) : null };
+  }
+  throw new Error(lastErr);
 }
 
 /** Finnhub's free-tier quote — only read when FINNHUB_API_KEY is configured
@@ -286,9 +355,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     (url.searchParams.get("symbol") ?? url.searchParams.get("ticker") ?? "").trim().toUpperCase();
   // Exchange-suffixed symbols (WOW.AX, MPL.AX, …) pass through verbatim —
   // the dot form is unambiguous and Yahoo serves non-US exchanges directly.
-  // Bare symbols keep the strict 1–5 letter US-ticker form.
-  const symbol = /^[A-Z]{1,5}(\.[A-Z]{1,4})?$/.test(stated) ? stated : extractSymbol(query);
-  const suffixed = symbol?.includes(".") ?? false;
+  // Class-share symbols (BRK-B, BRK.B, BF.B, …) are also accepted: the
+  // hyphen/dot pair is normalized to Yahoo's hyphen form and the US ladder
+  // runs for them. Bare symbols keep the strict 1–5 letter US-ticker form.
+  const symbol = /^[A-Z]{1,5}([.-][A-Z]{1,4})?$/.test(stated) ? stated : extractSymbol(query);
+  // True only for genuine EXCHANGE suffixes (.AX, .TO, .L, .V, …) — those
+  // are non-US listings, so the US-only ladder is honestly skipped and
+  // Yahoo (which serves foreign exchanges) is the quote source. A single
+  // letter class share (.B/.A, or the hyphen form) is US-listed and must
+  // NOT be classified as suffixed.
+  const suffixed = isExchangeSuffixed(symbol);
 
   if (!symbol) {
     return NextResponse.json(
@@ -304,7 +380,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   let meta: Record<string, unknown> | null = null;
   let yahooErr = "unknown";
   try {
-    meta = await fetchChartMeta(symbol);
+    // Yahoo serves class shares under the hyphen form (BRK-B, not BRK.B);
+    // exchange-suffixed and plain symbols pass through verbatim.
+    const yahooForm = !isExchangeSuffixed(symbol) ? symbol.replace(".", "-") : symbol;
+    meta = await fetchChartMeta(yahooForm);
   } catch (err) {
     yahooErr = err instanceof Error ? err.message : String(err);
 
