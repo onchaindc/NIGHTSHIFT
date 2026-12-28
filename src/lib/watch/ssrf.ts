@@ -134,7 +134,11 @@ export async function assertPublicTarget(
     }
   }
   // Pin to the first public address; remaining addresses already validated.
-  return { url, ip: addresses[0].address };
+  // Prefer an IPv4 address: serverless egress (Vercel) has no IPv6 route, so
+  // an IPv6 pin would make every socket read time out and every IP-keyed
+  // service (e.g. Shodan InternetDB) 404 — prefer family 4 when present.
+  const ipv4 = addresses.find((a) => a.family === 4);
+  return { url, ip: (ipv4 ?? addresses[0]).address };
 }
 
 export interface HopResponse {
