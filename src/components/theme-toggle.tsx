@@ -24,7 +24,7 @@ export function ThemeToggle() {
   return (
     <button
       onClick={toggle}
-      className="btn-quiet !min-h-9 !w-9 !justify-center !px-0"
+      className="btn-quiet !min-h-10 !w-10 !justify-center !px-0 sm:!min-h-9 sm:!w-9"
       aria-label={dark ? "Switch to light" : "Switch to night"}
       title={dark ? "Switch to light" : "Switch to night"}
     >
