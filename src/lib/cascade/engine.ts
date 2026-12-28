@@ -378,7 +378,7 @@ export function planQuestions(seed: string, entities: EngineEntity[], peers: Pee
   const dnsPeer = peers.find((p) => p.capabilities.includes("DNS_RECORD_LOOKUP_GENERAL"));
   const dnsTarget = hosts[0] ?? (primary ? orgDomain(primary) : null);
   if (dnsPeer && dnsTarget) {
-    asks.push({ text: `What do DNS records show for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "paid", minerId: dnsPeer.id, minerSlug: dnsPeer.slug, depth: 1, params: { domain: dnsTarget, record_type: "A" } });
+    asks.push({ text: `What do DNS records show for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "paid", minerId: dnsPeer.id, minerSlug: dnsPeer.slug, depth: 1, params: { name: dnsTarget, record_type: "A" } });
   } else if (dnsTarget) {
     asks.push({ text: `What are the DNS records for ${dnsTarget}?`, intent: "DNS_RECORD_LOOKUP_GENERAL", rail: "free", route: "/api/miner/dns", routeParam: { domain: dnsTarget }, minerSlug: "nightshift-dns", depth: 1 });
   }
@@ -526,6 +526,7 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
             query: ask.text,
             minerId: ask.minerId!,
             remainingBudgetUsdCents: Math.round((capUsd - run.budget.spentUsd) * 100),
+            intent: ask.intent,
             params: ask.params,
           });
           run.budget.spentUsd += answer.costUsd ?? 0;
