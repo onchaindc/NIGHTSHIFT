@@ -1075,11 +1075,6 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   overflow: hidden;
   position: relative;
 }
-.cg-dossier::before {
-  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
-  background: linear-gradient(90deg, var(--cg-teal), var(--cg-amber));
-  z-index: 5;
-}
 .cg-card {
   background: var(--cg-panel-2); border: 1px solid var(--cg-edge); border-radius: 16px; padding: 14px 16px;
   transition: border-color 140ms ease, background 140ms ease, transform 120ms ease, box-shadow 140ms ease;
@@ -1175,7 +1170,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 
 /* Stats rail */
 .cg-stats {
-  display: flex; flex-wrap: wrap; overflow: hidden;
+  display: flex; flex-wrap: wrap; overflow: visible;
   border: 1px solid var(--cg-edge); border-radius: 14px; background: var(--cg-panel);
 }
 .cg-stat {
@@ -1249,15 +1244,16 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 }
 .cg-legend {
   position: absolute; left: 12px; bottom: 12px; z-index: 20;
-  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 11px;
-  padding: 7px 11px; border-radius: 999px; border: 1px solid var(--cg-edge);
-  background: var(--cg-panel); color: var(--cg-ink-soft);
-  font-size: 11px; line-height: 1.4;
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  max-width: 300px;
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  padding: 6px 9px; border-radius: 8px; border: 1px solid var(--cg-edge);
+  background: rgba(7, 12, 22, 0.62); color: var(--cg-ink-soft);
+  font-size: 10.5px; line-height: 1.4;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  max-width: calc(100% - 24px);
+  overflow: visible;
 }
 .cg-legend-title { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cg-ink-faint); }
-.cg-legend-row { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cg-legend-row { display: flex; align-items: center; gap: 5px; white-space: normal; }
 .cg-swatch { width: 10px; height: 10px; flex: none; border-radius: 50%; display: inline-block; }
 .cg-swatch-amp { background: var(--cg-amber); }
 .cg-swatch-teal { background: var(--cg-teal); }

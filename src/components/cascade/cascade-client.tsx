@@ -24,13 +24,14 @@ import {
   replayAt,
   replaySteps,
   footprintExposure,
+  orderLabel,
+  project,
   type Detonation,
   type FootprintProfile,
   type FootprintResult,
   type HorizonHours,
   type Scenario,
 } from "@/lib/cascade/cascade-ui";
-import { project } from "@/lib/cascade/cascade-ui";
 import type { EngineRun } from "@/lib/cascade/engine";
 import {
   assumptionActive,
@@ -82,13 +83,7 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "replay", label: "Replay", hint: "Rewind to what was known on an earlier date" },
 ];
 
-/** Plain words for where a node sits in the chain. */
-function orderLabel(order: number): string {
-  if (order <= 0) return "Starting point";
-  if (order === 1) return "One step away";
-  if (order === 2) return "Two steps away";
-  return "Three steps away";
-}
+
 
 /** Engine statuses in the user's language — jargon stays in the receipt. */
 function plainStatusLabel(status: string): string {
@@ -915,7 +910,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
             {/* ── Happening ───────────────────────────────────────── */}
             {tab === "happening" && incident && (
-              <>
+              <div className="flex flex-col gap-5">
                 <div>
                   <div className="flex flex-wrap gap-1.5">
                     {statusChip(incident.status)}
@@ -989,12 +984,12 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     ))}
                   </div>
                 </div>
-              </>
+              </div>
             )}
 
             {/* ── Affected ────────────────────────────────────────── */}
             {tab === "affected" && incident && (
-              <>
+              <div className="flex flex-col gap-5">
                 {mode === "detonate" && (
                   <div className="cg-card">
                     <Chip tone="teal">Simulation</Chip>
@@ -1192,14 +1187,14 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                   </p>
                   <p className="cg-meta mt-1.5">{calib.note}</p>
                 </details>
-              </>
+              </div>
             )}
 
             {/* ── Ask Cascade ─────────────────────────────────────── */}
             {tab === "ask" && incident && (() => {
               const sv = discoveryView?.summary;
               return (
-                <>
+                <div className="flex flex-col gap-5">
                   <div>
                     <h2 className="cg-h2">Ask Cascade</h2>
                     <p className="cg-prose mt-2">
@@ -1632,13 +1627,13 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       </details>
                     </>
                   )}
-                </>
+                </div>
               );
             })()}
 
             {/* ── My Footprint ────────────────────────────────────── */}
             {tab === "footprint" && (
-              <>
+              <div className="flex flex-col gap-5">
                 <div>
                   <h2 className="cg-h2">My Footprint</h2>
                   <p className="cg-prose mt-2">
@@ -1721,7 +1716,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     ))}
                   </>
                 )}
-              </>
+              </div>
             )}
 
             </div>
