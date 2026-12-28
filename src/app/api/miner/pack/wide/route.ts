@@ -30,7 +30,9 @@ export const INTENT_PATH: Record<string, string> = {
   // On-chain
   ONCHAIN_METRIC_VERIFY_GENERAL: "/api/miner/onchain",
   ONCHAIN_TX_LOOKUP_GENERAL: "/api/miner/onchain",
-  WALLET_BALANCE_CHECK_GENERAL: "/api/miner/wallet",
+  // Wallet balance is a chain-state read (native/ERC-20 balance via /api/miner/onchain).
+  // /api/miner/wallet is the OFAC sanctions screener and answers a different intent.
+  WALLET_BALANCE_CHECK_GENERAL: "/api/miner/onchain",
   TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL: "/api/miner/onchain",
   TOKEN_HOLDER_COUNT_GENERAL: "/api/miner/onchain",
   CRYPTO_TRANSFER_VERIFY_GENERAL: "/api/miner/transfer",
