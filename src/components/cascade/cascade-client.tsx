@@ -1291,6 +1291,71 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                         );
                       })()}
 
+                      {engineRun.mode === "circumstances" && (() => {
+                        const bridges = engineRun.bridges ?? [];
+                        const cp = engineRun.circumstances!;
+                        const matchedDeps = [...cp.services, ...cp.products].filter((dep) =>
+                          (engineRun.nodes ?? []).some((n) =>
+                            (n.answerExcerpt ?? "").toLowerCase().includes(dep.toLowerCase()),
+                          ),
+                        );
+                        return (
+                          <div>
+                            <h3 className="cg-section">How this could reach you</h3>
+                            {bridges.length === 0 && matchedDeps.length === 0 ? (
+                              <p className="cg-prose mt-2">
+                                No direct thread found between your situation and this incident in the receipted answers. That is a real result, not a missing one — it means this incident did not name anything you depend on.
+                              </p>
+                            ) : (
+                              <>
+                                {bridges.length > 0 && (
+                                  <p className="cg-prose mt-2">
+                                    You are one possible ripple away from {bridges.length === 1 ? "one named disruption" : `${bridges.length} named disruptions`}. Each is a possible consequence, not a fact.
+                                  </p>
+                                )}
+                                {bridges.length > 0 && (
+                                  <div className="mt-2.5 flex flex-col gap-1.5">
+                                    {bridges.map((b) => (
+                                      <button
+                                        key={`${b.from}->${b.to}`}
+                                        type="button"
+                                        className="cg-card text-left"
+                                        onClick={() => {
+                                          setEngineSelected(b.viaNodeId);
+                                          setTab("ask");
+                                        }}
+                                      >
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <Chip tone="violet">Possible ripple</Chip>
+                                          <span className="cg-meta ml-auto">click for the receipt</span>
+                                        </div>
+                                        <p className="mt-1.5 text-[13.5px] font-semibold leading-snug">
+                                          {b.from} → {b.to}
+                                        </p>
+                                        <p className="cg-prose mt-1">{b.note}</p>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                {matchedDeps.length > 0 && (
+                                  <div className="mt-2.5">
+                                    <p className="cg-meta">Your declared dependencies that appear inside receipted answers:</p>
+                                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                      {matchedDeps.map((d) => (
+                                        <Chip key={d} tone="amber">{d}</Chip>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                            <p className="cg-meta mt-2">
+                              Distance is measured in ripples through named dependencies, not in kilometres or hours. A ripple is an assumption you can switch off in the What-could-happen-next step.
+                            </p>
+                          </div>
+                        );
+                      })()}
+
                       {(engineRun.followUps?.length ?? 0) > 0 && (
                         <div>
                           <h3 className="cg-section">Cascade asks you back — answer any of these, then run again</h3>
