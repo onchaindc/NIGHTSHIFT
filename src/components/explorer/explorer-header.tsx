@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Plug } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 import { NavLinks } from "@/components/explorer/nav-links";
@@ -35,8 +35,16 @@ export function ExplorerHeader() {
           <NavLinks items={PRIMARY_NAV} />
         </nav>
 
-        <div className="flex items-center gap-2 justify-self-end">
+        <div className="flex items-center gap-1.5 justify-self-end sm:gap-2">
           <ThemeToggle />
+          <Link
+            href="/connect"
+            aria-label="Connect"
+            title="Connect"
+            className="btn-quiet !min-h-9 !w-9 !justify-center !px-0"
+          >
+            <Plug size={15} aria-hidden />
+          </Link>
           <Link
             href="/terminal"
             aria-label="Ask the network"

@@ -24,12 +24,11 @@ export function ThemeToggle() {
   return (
     <button
       onClick={toggle}
-      className="btn-quiet !min-h-8 !px-2.5 !text-[12px]"
+      className="btn-quiet !min-h-9 !w-9 !justify-center !px-0"
       aria-label={dark ? "Switch to light" : "Switch to night"}
+      title={dark ? "Switch to light" : "Switch to night"}
     >
-      {dark ? <Sun size={14} aria-hidden /> : <Moon size={14} aria-hidden />}
-      {/* Icon only on a phone: the label would crowd the brand and Ask in a 56px bar. */}
-      <span className="ml-1.5 hidden sm:inline">{dark ? "Light" : "Night"}</span>
+      {dark ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
     </button>
   );
 }
