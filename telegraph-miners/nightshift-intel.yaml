@@ -67,6 +67,31 @@ output_schema:
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
     answer: { type: [string, "null"] }
+    intent_served:
+      type:
+        - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
+        - "null"
+    supported_intents:
+      type:
+        - "array"
+        - "null"
+    pack:
+      type:
+        - "string"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    confidence:
+      type:
+        - "number"
+        - "null"
+
 intent_mapping:
   THREAT_INTELLIGENCE_INDICATOR:
     request: { method: GET, path: /api/miner/pack/intel, query: { intent: "THREAT_INTELLIGENCE_INDICATOR", query: "{{query}}" } }
