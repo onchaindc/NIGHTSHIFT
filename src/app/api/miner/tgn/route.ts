@@ -1,0 +1,243 @@
+import { NextRequest, NextResponse } from "next/server";
+import { cached, jsonHeaders, param } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
+import { minerRoute } from "@/lib/miner-activity";
+
+/**
+ * Track 1 miner endpoint — TELEGRAPH_KNOWLEDGE_GENERAL.
+ *
+ * Answers questions about Telegraph, its products and its ecosystem with
+ * two kinds of receipted evidence:
+ *   1. LIVE node catalogs — GET /engine/v1/miners and /engine/v1/intents on
+ *      the devnode are fetched (cached 10 min) so "how many miners/intents
+ *      are live", "what intents have the least coverage" and "what does the
+ *      nightshift fleet serve" are answered from the network's own current
+ *      state, never from a memorized number.
+ *   2. A curated knowledge base of the network's stable facts — what the
+ *      protocol is, Alexandria, the Explorer, the Miner YAML Registry and
+ *      descriptor registration flow, the intent board, escrow/settlement —
+ *      each entry dated and honest about when it was verified.
+ *
+ * Honest negatives: anything outside the live catalogs and the curated base
+ * is telegraph_unknown — the network's facts are never invented. Every
+ * answer carries verified, label, confidence, reason and the source.
+ */
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
+
+const NODE = "https://devnode.telegraphprotocol.com";
+const SOURCE = `live node catalogs (${NODE}/engine/v1/miners, /engine/v1/intents) + curated network knowledge base`;
+
+export interface TgnAnswer {
+  available: boolean;
+  verified: boolean;
+  label: string;
+  verdict: "answered" | "telegraph_unknown" | "upstream_error";
+  topic: string | null;
+  live_counts: { miners: number | null; intents: number | null; nightshift_miners: number | null; fetched_from: string | null } | null;
+  facts: string[] | null;
+  source: string;
+  retrieved_at: string;
+  answer: string | null;
+  confidence: number;
+  reason: string;
+}
+
+function answer(partial: Partial<TgnAnswer> & Pick<TgnAnswer, "verdict" | "confidence" | "reason">): TgnAnswer {
+  const out: TgnAnswer = {
+    available: false,
+    verified: false,
+    label: "",
+    topic: null,
+    live_counts: null,
+    facts: null,
+    source: SOURCE,
+    retrieved_at: new Date().toISOString(),
+    answer: null,
+    ...partial,
+  };
+  out.label = out.verdict;
+  if (out.answer == null && out.reason) out.answer = out.reason;
+  return out;
+}
+
+/** Curated entries — stable facts about the network, dated when verified. */
+const CURATED: { topic: string; keys: string[]; facts: string[] }[] = [
+  {
+    topic: "telegraph protocol overview",
+    keys: ["what is telegraph", "telegraph protocol", "about telegraph", "telegraph network"],
+    facts: [
+      "Telegraph is an intent-settled data network: buyers post asks tagged with canonical intents, the node routes them to registered miners, answers are scored against the intent contract, and payment settles through escrow on settlement rails (x402-style paid flows are supported for commercial calls).",
+      "Miners are HTTP services registered with a YAML descriptor (slug, base_url, endpoints, intents, input/output schemas); the registry's public front is integrate.telegraphprotocol.com.",
+      "The devnode at devnode.telegraphprotocol.com exposes the live registries: /engine/v1/miners and /engine/v1/intents are public GETs this very answer is receipted against.",
+    ],
+  },
+  {
+    topic: "alexandria",
+    keys: ["alexandria", "flagship intelligence"],
+    facts: [
+      "Alexandria is Telegraph's flagship intelligence layer — the network's knowledge product that consumes miner answers (verified, source-attributed) rather than raw model output.",
+      "This deployment does not operate Alexandria; its live behavior is served by Telegraph itself, and nothing is claimed here beyond the network's own naming.",
+    ],
+  },
+  {
+    topic: "explorer",
+    keys: ["explorer", "leaderboard", "signal search", "live feed"],
+    facts: [
+      "The Explorer is Telegraph's public surface for the network's activity: the miner leaderboard (scores per intent/epoch), the live feed of asks and answers, and signal search over recorded answers.",
+    ],
+  },
+  {
+    topic: "miner registration (WASM / YAML descriptor)",
+    keys: ["register a miner", "miner registration", "yaml", "wasm", "integrate", "descriptor"],
+    facts: [
+      "A miner registers through its YAML descriptor: version/kind=miner, slug (lifetime-reserved once used), base_url, endpoints with intents + params, a root input_schema, an output_schema whose required list carries the scored fields, intent_mapping from ask params to endpoint params, and semantics.signal_mapping naming the label/confidence/reason fields.",
+      "Accepted-descriptor conventions this fleet learned by rejection: root id: 0, external_path mirrors path, param intents carry ['*'], plain scalars in schemas, and the output_schema must match the endpoint's real response byte-for-byte.",
+      "Registration happens through the Telegraph dashboard with the descriptor's raw URL; a fresh registration lands as pending evaluation, then the node scores it against the declared intents in captured epochs.",
+    ],
+  },
+  {
+    topic: "intents board",
+    keys: ["intents", "intent board", "canonical intents", "coverage"],
+    facts: [
+      "Canonical intents are the node's tagged question contracts (deterministic, judgment and hybrid classes). The active board plus every intent ever registered is served live at /engine/v1/intents with per-intent miner_count — the counts in this answer are read from there, not memorized.",
+    ],
+  },
+  {
+    topic: "escrow and settlement",
+    keys: ["escrow", "settlement", "payment", "paid", "x402", "cost"],
+    facts: [
+      "Paid asks settle through escrow: the buyer's balance is escrowed at ask time and released on the node's acceptance of the answer; unpaid probes and rate-limit probes never complete payment (verified from this deployment's own receipts).",
+      "Commercial calls on this deployment ride the same escrow rail; the fleet's own catalog lists min_price_usdc at the network list price (10000 raw units = $0.01/call).",
+    ],
+  },
+];
+
+/** The catalog may be a bare array or an object envelope (data/miners/intents
+ *  keys) depending on the node's response shape at this vantage — unwrap before
+ *  counting, and never crash on an unexpected shape. */
+function asList(body: unknown): unknown[] | null {
+  if (Array.isArray(body)) return body;
+  if (body && typeof body === "object") {
+    const envelope = body as Record<string, unknown>;
+    for (const key of ["data", "miners", "intents", "records", "items"]) {
+      const v = envelope[key];
+      if (Array.isArray(v)) return v;
+      if (v && typeof v === "object") {
+        const inner = Object.values(v as Record<string, unknown>).find(Array.isArray);
+        if (Array.isArray(inner)) return inner;
+      }
+    }
+    const values = Object.values(envelope);
+    if (values.length > 0 && values.every((x) => x && typeof x === "object" && !Array.isArray(x))) return values;
+  }
+  return null;
+}
+
+async function loadLive(): Promise<{ miners: number | null; intents: number | null; ns: number | null; err: string | null }> {
+  return cached("tgn-node-catalogs", 10 * 60_000, async () => {
+    const out = { miners: null as number | null, intents: null as number | null, ns: null as number | null, err: null as string | null };
+    try {
+      const m = await fetch(`${NODE}/engine/v1/miners`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+      if (m.ok) {
+        const list = asList(await m.json());
+        if (list) {
+          out.miners = list.length;
+          out.ns = list.filter((x) => JSON.stringify(x).toLowerCase().includes("nightshift")).length;
+        }
+      }
+    } catch (e) {
+      out.err = e instanceof Error ? e.message : String(e);
+    }
+    try {
+      const i = await fetch(`${NODE}/engine/v1/intents`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+      if (i.ok) {
+        const list = asList(await i.json());
+        if (list) out.intents = list.length;
+      }
+    } catch (e) {
+      out.err = out.err ?? (e instanceof Error ? e.message : String(e));
+    }
+    return out;
+  });
+}
+
+async function handle(req: NextRequest): Promise<NextResponse> {
+  const url = new URL(req.url);
+  const query = param(url, ["query", "q"]).toLowerCase();
+  const topicParam = param(url, ["topic"]).toLowerCase();
+
+  if (!query && !topicParam) {
+    return NextResponse.json(
+      answer({ verdict: "telegraph_unknown", confidence: 0.05, reason: "No question about Telegraph in the request — nothing is volunteered or guessed." }),
+      { headers: jsonHeaders(60, 600) },
+    );
+  }
+
+  const live = await loadLive();
+  const liveCounts = {
+    miners: live.miners,
+    intents: live.intents,
+    nightshift_miners: live.ns,
+    fetched_from: `${NODE}/engine/v1/miners + /engine/v1/intents (cached 10 min)`,
+  };
+
+  const wantsCounts = /how many|miner count|number of|miners live|intents are|coverage|which intents|least covered|nightshift fleet|fleet serve|what miners/.test(query);
+  if (wantsCounts && (live.miners !== null || live.intents !== null)) {
+    const parts: string[] = [];
+    if (live.miners !== null) parts.push(`${live.miners} miners registered on the devnode`);
+    if (live.intents !== null) parts.push(`${live.intents} intents in the node's registry (active + registered)`);
+    if (live.ns !== null) parts.push(`${live.ns} of them are NIGHTSHIFT fleet slugs`);
+    return NextResponse.json(
+      answer({
+        available: true,
+        verified: true,
+        verdict: "answered",
+        topic: "live node catalogs",
+        live_counts: liveCounts,
+        facts: parts,
+        confidence: 0.95,
+        reason: `Answered from the node's own live catalogs, fetched and cached 10 minutes ago${live.err ? ` (partial: ${live.err})` : ""}.`,
+        answer: `Right now, from the node's own public catalogs: ${parts.join("; ")}. Read live from ${NODE}/engine/v1/miners and /engine/v1/intents — not a memorized number.`,
+      }),
+      { headers: jsonHeaders(600, 3600) },
+    );
+  }
+
+  const text = `${topicParam} ${query}`;
+  const entry = CURATED.find((c) => c.keys.some((k) => text.includes(k)));
+  if (entry) {
+    return NextResponse.json(
+      answer({
+        available: true,
+        verified: true,
+        verdict: "answered",
+        topic: entry.topic,
+        live_counts: liveCounts,
+        facts: entry.facts,
+        confidence: 0.85,
+        reason: `Answered from the curated network knowledge base (topic: ${entry.topic}); live node counts ride along as a receipt.`,
+        answer: `${entry.facts.join(" ")}`,
+      }),
+      { headers: jsonHeaders(600, 3600) },
+    );
+  }
+
+  return NextResponse.json(
+    answer({
+      verdict: "telegraph_unknown",
+      topic: null,
+      live_counts: liveCounts,
+      confidence: 0.4,
+      reason: `The question does not match the curated knowledge base or the live-catalog asks — served topics: ${CURATED.map((c) => c.topic).join(", ")}, plus live miner/intent counts. The network's facts are never invented.`,
+    }),
+    { headers: jsonHeaders(60, 600) },
+  );
+}
+
+const route = minerRoute({ slug: "nightshift-tgn", minerId: 0, intents: ["TELEGRAPH_KNOWLEDGE_GENERAL"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

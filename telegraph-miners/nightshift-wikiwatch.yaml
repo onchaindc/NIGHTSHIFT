@@ -1,0 +1,140 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-wikiwatch
+protocol: "generic"
+name: Nightshift WikiWatch (Wikipedia revisions + pageviews, keyless)
+description: >-
+    What changed recently on one Wikipedia page, answered with receipted keyless reads of the
+    Wikimedia APIs: the page's latest revisions (timestamp, editor, revision link, size delta)
+    within the watch window, plus the page's canonical URL. Revision presence is evidence the
+    community page CHANGED, not that any claim on it is true; the receipt never states content
+    truth. A page the ask does not name is page_not_identified (an ask must name its page, never
+    guess one); a missing page is page_missing; a page with no revisions inside the window is
+    no_new_revisions — a valid monitoring result; a throttled or failed read is upstream_error with
+    the reason. Sources: Wikimedia MediaWiki and REST APIs (keyless). Every answer carries
+    available, label, confidence, reason and the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/wikiwatch"
+    external_path: "/api/miner/wikiwatch"
+    method: "GET"
+    description: "Latest revisions of one Wikipedia page, with links and size deltas."
+    intents:
+      - "RESEARCH_QUERY_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question; the page title may be quoted inside it, e.g. page 'X'"
+        optional:
+          - name: "page"
+            type: "string"
+            intents: ['*']
+            description: "The exact Wikipedia page title; overrides the question"
+          - name: "limit"
+            type: "string"
+            intents: ['*']
+            description: "Maximum revisions to return (1-25, default 10)"
+
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The question; the page may be quoted inside it"
+    page:
+      type: string
+      description: "The exact Wikipedia page title"
+    limit:
+      type: string
+      description: "Maximum revisions (1-25)"
+
+output_schema:
+  type: "object"
+  required:
+    - "available"
+
+  properties:
+    available:
+      type: "boolean"
+    page:
+      type:
+        - "string"
+        - "null"
+    canonicalPage:
+      type:
+        - "string"
+        - "null"
+    revisions:
+      type:
+        - "array"
+        - "null"
+    latestRevision:
+      type:
+        - "string"
+        - "null"
+    pageUrl:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "watched"
+        - "no_new_revisions"
+        - "page_not_identified"
+        - "page_missing"
+        - "upstream_error"
+    confidence:
+      type:
+        - "number"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    answer:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+
+intent_mapping:
+  RESEARCH_QUERY_GENERAL:
+    endpoint: "/api/miner/wikiwatch"
+    input:
+      query: { from: query }
+      page: { from: page }
+      limit: { from: limit }
+    output:
+      page: { path: page }
+      revisions: { path: revisions }
+      latestRevision: { path: latestRevision }
+      pageUrl: { path: pageUrl }
+semantics:
+  supported_intents:
+      - "RESEARCH_QUERY_GENERAL"

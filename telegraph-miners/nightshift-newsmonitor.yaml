@@ -1,0 +1,125 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-newsmonitor
+protocol: "generic"
+name: Nightshift AU News Monitor (Google News RSS + AU cybersecurity feed, keyless)
+description: >-
+    What new reporting exists about one topic, answered with receipted keyless reads of public news
+    feeds: a Google News RSS search (cross-outlet, AU edition) and the Australian Cybersecurity
+    Magazine's own feed, filtered by the query's content words. Items carry their outlet, date and
+    link — item presence is evidence a story EXISTS, not that its claims are true; the receipt never
+    states the claim, only the reporting. A blocked or erroring feed is reported per-feed (status
+    blocked/error) and never silently dropped; when every feed fails the verdict is upstream_error
+    with the per-feed reasons; when feeds succeed but nothing matches, the verdict is no_new_items —
+    a valid monitoring result, not an error. Sources: Google News RSS, Australian Cybersecurity
+    Magazine (keyless). Every answer carries available, label, confidence, reason and the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/newsmonitor"
+    external_path: "/api/miner/newsmonitor"
+    method: "GET"
+    description: "New public reporting about one topic, with per-feed read receipts."
+    intents:
+      - "NEWS_SEARCH_GENERAL"
+      - "NEWS_HEADLINES_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The topic to monitor — the content words drive the feed filtering"
+
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The topic to monitor"
+
+output_schema:
+  type: "object"
+  required:
+    - "available"
+
+  properties:
+    available:
+      type: "boolean"
+    count:
+      type:
+        - "number"
+        - "null"
+    items:
+      type:
+        - "array"
+        - "null"
+    feeds:
+      type:
+        - "array"
+        - "null"
+    query:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "monitored"
+        - "no_new_items"
+        - "query_too_short"
+        - "upstream_error"
+    confidence:
+      type:
+        - "number"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    answer:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+
+intent_mapping:
+  NEWS_SEARCH_GENERAL:
+    endpoint: "/api/miner/newsmonitor"
+    input:
+      query: { from: query }
+    output:
+      count: { path: count }
+      items: { path: items }
+  NEWS_HEADLINES_GENERAL:
+    endpoint: "/api/miner/newsmonitor"
+    input:
+      query: { from: query }
+    output:
+      count: { path: count }
+      items: { path: items }
+semantics:
+  supported_intents:
+      - "NEWS_SEARCH_GENERAL"
+      - "NEWS_HEADLINES_GENERAL"

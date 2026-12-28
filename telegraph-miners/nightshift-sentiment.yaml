@@ -1,0 +1,155 @@
+version: "1"
+kind: "miner"
+id: 0
+slug: nightshift-sentiment
+protocol: "generic"
+name: Nightshift Sentiment (deterministic lexicon, keyless)
+description: >-
+    Scores the sentiment of one text with a fully deterministic AFINN-style lexicon computed in-
+    process — no model, no upstream read, no cost. Word scores ride a three-word negation window and
+    intensifier/dampener multipliers; the answer carries the raw score, a -1..1 normalized score,
+    the label (positive, negative, mixed or neutral), the positive/negative/negated hit counts and
+    the matched terms. The method is disclosed in every answer: a transparent word-list scorer, not
+    an LLM judgment; confidence is scaled by how much of the text the lexicon actually matched, and
+    a text with no scored terms is honestly neutral at low confidence. Missing text is text_missing.
+    Sources: in-process lexicon (keyless). Every answer carries verified, label, confidence, reason
+    and the source.
+base_url: "https://nightshift-telegraph.vercel.app"
+rate_limit_per_sec: 2
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+limitations:
+  - code: "MAX_BODY_SIZE"
+    message: "JSON body at most 65536 bytes"
+    property: "size_bytes"
+    value_bytes: 65536
+    operator: "lte"
+errors:
+  message_path: "error"
+endpoints:
+  - path: "/api/miner/sentiment"
+    external_path: "/api/miner/sentiment"
+    method: "GET"
+    description: "Deterministic lexicon sentiment score, label and matched terms for one text."
+    intents:
+      - "SENTIMENT_ANALYSIS_GENERAL"
+    params:
+      query:
+        required:
+          - name: "query"
+            type: "string"
+            intents: ['*']
+            description: "The question; the text to score may be quoted inside it or follow 'sentiment of'"
+        optional:
+          - name: "text"
+            type: "string"
+            intents: ['*']
+            description: "The text to score; overrides any quoted span in the question"
+
+input_schema:
+  type: object
+  required:
+  - query
+  properties:
+    query:
+      type: string
+      description: "The question; the text may be quoted inside it"
+    text:
+      type: string
+      description: "The text to score"
+
+output_schema:
+  type: "object"
+  required:
+    - "available"
+    - "verified"
+
+  properties:
+    verified:
+      type: "boolean"
+    sentiment:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "positive"
+        - "negative"
+        - "mixed"
+        - "neutral"
+    score:
+      type:
+        - "number"
+        - "null"
+    score_normalized:
+      type:
+        - "number"
+        - "null"
+    positive_hits:
+      type:
+        - "number"
+        - "null"
+    negative_hits:
+      type:
+        - "number"
+        - "null"
+    negated_hits:
+      type:
+        - "number"
+        - "null"
+    matched_terms:
+      type:
+        - "array"
+        - "null"
+    method:
+      type:
+        - "string"
+        - "null"
+    verdict:
+      type:
+        - "string"
+        - "null"
+      enum:
+        - "analyzed"
+        - "text_missing"
+    label:
+      type: "string"
+    confidence:
+      type:
+        - "number"
+        - "null"
+    reason:
+      type:
+        - "string"
+        - "null"
+    answer:
+      type:
+        - "string"
+        - "null"
+    available:
+      type:
+        - "boolean"
+    source:
+      type:
+        - "string"
+        - "null"
+    retrieved_at:
+      type:
+        - "string"
+        - "null"
+
+intent_mapping:
+  SENTIMENT_ANALYSIS_GENERAL:
+    endpoint: "/api/miner/sentiment"
+    input:
+      query: { from: query }
+      text: { from: text }
+    output:
+      sentiment: { path: sentiment }
+      score: { path: score_normalized }
+      matched_terms: { path: matched_terms }
+semantics:
+  supported_intents:
+      - "SENTIMENT_ANALYSIS_GENERAL"

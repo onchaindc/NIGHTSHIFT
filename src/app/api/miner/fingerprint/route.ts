@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { extractHost, jsonHeaders, param } from "@/lib/minerx";
+import { extractHost, jsonHeaders, param, postToGet } from "@/lib/minerx";
 import { readDnsRecords, readTxtOverDoh, resolveCnameChain, resolveFirstA } from "@/app/api/miner/dns/route";
 import { readCert, connectErrorClass } from "@/app/api/miner/ssl/route";
 import { readGeoRecord } from "@/app/api/miner/ipgeo/route";
@@ -382,5 +382,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 export function __fingerprintForTests(host: string, opts?: FingerprintOptions) {
   return buildFingerprint(host, opts);
 }
+
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const POST = postToGet(handle);
 
 export const GET = handle;

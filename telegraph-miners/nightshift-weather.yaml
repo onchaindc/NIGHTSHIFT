@@ -31,12 +31,20 @@ endpoints:
         required:
           - name: "location"
             type: "string"
+            intents: ['*']
             description: "City or place name, or latitude,longitude"
+input_schema:
+  type: object
+  required:
+  - location
+  properties:
+    location:
+      type: string
+      description: City or place name, or latitude,longitude
 output_schema:
   type: "object"
   required:
-    - "verified"
-    - "temperature_c"
+    - "available"
   properties:
     temperature_c:
       type:

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { param } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -212,10 +213,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       confidence: live ? 0.97 : 0.9,
       reason: `${base}/${asked} read at question time from ${source} (${staleness}): 1 ${base} = ${rate} ${asked}.${errors.length ? ` Fallback chain notes: ${errors.join("; ")}.` : ""}`,
     } satisfies FxAnswer,
-    { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120" } },
+    { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } },
   );
 }
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-fx", minerId: 6226, intents: ["FX_NOW_EUR", "FX_NOW_CAD", "FX_NOW_SEK"] }, handle);
+const route = minerRoute({ slug: "nightshift-fx", minerId: 6226, intents: ["FX_NOW_EUR", "FX_NOW_CAD", "FX_NOW_SEK"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractHost, jsonHeaders, param } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 import tls from "node:tls";
 import dns from "node:dns";
@@ -7,24 +8,7 @@ import { isNotPublicIp, safeHttpGet } from "@/lib/watch/ssrf";
 
 /**
  * Track 1 miner endpoint — SERVER_UPTIME_MONITOR_GENERAL.
- *
- * "Is api.example.com up right now?" → answered by running the checks
- * ourselves: DNS resolution (timed), a real HTTPS request (status + latency),
- * and a direct TLS handshake to read the live certificate. The scored fields
- * are the measured numbers (latency_ms, dns_ms, tls_ms, http_status,
- * cert_days_remaining), not a vendor's dashboard. When the target is down or
- * degraded, root_cause_hint names the layer that failed — DNS, certificate,
- * origin, or connectivity — the way an operator would triage it. A host that
- * does not resolve is "unresolvable": the honest negative.
- *
- * Attack surface (fixed): every resolved address is checked against the
- * shared SSRF blocklist and a host resolving ONLY to private/loopback/
- * link-local/metadata space is refused without any request (verdict
- * blocked_non_public); the HTTPS check runs through safeHttpGet (pinned IP,
- * every redirect hop revalidated); the TLS dial pins the validated address so
- * a re-resolve cannot slip to an internal target; connection failures are
- * reported as sanitized classes. An attacker-named host can no longer turn
- * this miner into a probe of the deployment's internal network.
+ * DNS + HTTPS (safeHttpGet, httpsOnly) + TLS cert. Ace fields: http_status, tls_ok, latency_ms, source, retrieved_at.
  */
 
 export const runtime = "nodejs";
@@ -42,6 +26,8 @@ interface MonitorAnswer {
   dns_ms: number | null;
   tls_ms: number | null;
   cert_valid: boolean | null;
+  /** Alias of cert_valid — Ace/Cascade website-check contract. */
+  tls_ok: boolean | null;
   cert_days_remaining: number | null;
   cert_not_after: string | null;
   uptime_status: "up" | "degraded" | "down" | null;
@@ -65,6 +51,7 @@ function answer(partial: Partial<MonitorAnswer> & Pick<MonitorAnswer, "verdict" 
     dns_ms: null,
     tls_ms: null,
     cert_valid: null,
+    tls_ok: null,
     cert_days_remaining: null,
     cert_not_after: null,
     uptime_status: null,
@@ -73,7 +60,6 @@ function answer(partial: Partial<MonitorAnswer> & Pick<MonitorAnswer, "verdict" 
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
-
   };
   if (out.answer == null && out.reason) out.answer = out.reason;
   return out;
@@ -90,9 +76,6 @@ function timedResolve(host: string): Promise<{ ms: number; addresses: string[] }
   });
 }
 
-/** Dial the validated address for the certificate only; rejectUnauthorized:false
- *  so invalid chains are still SEEN — the authorization error feeds the verdict.
- *  `ip` pins the dial (anti-rebinding); `host` carries SNI + cert matching. */
 function readCert(host: string, ip: string, timeoutMs = 8_000): Promise<{ notAfter: Date | null; authError: string | null; ms: number }> {
   const started = Date.now();
   return new Promise((resolve, reject) => {
@@ -115,7 +98,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["url", "host", "target"]);
-  const host = (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(stated) ? stated.toLowerCase() : null) ?? extractHost(query ?? stated);
+  // Prefer bare host; otherwise extract from query or stated (full URLs in `url=`).
+  // `query || stated` — empty string must not mask a stated URL (?? only skips null/undefined).
+  const host =
+    (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(stated) ? stated.toLowerCase() : null) ??
+    extractHost(query || stated);
 
   if (!host) {
     return NextResponse.json(
@@ -168,9 +155,6 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  // Real request, timed end-to-end — through the shared SSRF guard: the
-  // pinned-IP connect and per-hop redirect revalidation stop a resolved
-  // host from being used to reach internal addresses.
   let httpStatus: number | null = null;
   let latencyMs: number | null = null;
   let requestError: string | null = null;
@@ -179,6 +163,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     const res = await safeHttpGet(target, {
       timeoutMs: 12_000,
       maxRedirects: 5,
+      httpsOnly: true,
       headers: { "User-Agent": "Mozilla/5.0 (compatible; NightshiftNetMonitor/1.0)" },
     });
     httpStatus = res.status;
@@ -188,7 +173,6 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     latencyMs = Date.now() - requestStarted;
   }
 
-  // Certificate, best-effort (HTTP-only hosts still get an uptime verdict).
   let certValid: boolean | null = null;
   let certDays: number | null = null;
   let certNotAfter: string | null = null;
@@ -199,8 +183,6 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     try {
       c = await readCert(host, dialIp as string);
     } catch {
-      // One retry — a slow TLS handshake must not turn a cert incident into
-      // an unexplained outage verdict.
       c = await readCert(host, dialIp as string, 12_000);
     }
     tlsMs = c.ms;
@@ -209,14 +191,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     certValid = !c.authError && !!c.notAfter && c.notAfter.getTime() > Date.now();
     certAuthError = c.authError;
   } catch {
-    certValid = null; // no TLS at all — not, by itself, an uptime incident
+    certValid = null;
   }
 
   if (requestError && httpStatus === null) {
     const timedOut = /timeout|aborted/i.test(requestError);
     if (certValid === false) {
-      // The TLS handshake itself failed the certificate — that is the incident,
-      // and it explains why the request never completed.
       const expired = certDays !== null && certDays < 0;
       return NextResponse.json(
         answer({
@@ -227,6 +207,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           dns_ms: dnsMs,
           tls_ms: tlsMs,
           cert_valid: certValid,
+          tls_ok: certValid,
           cert_days_remaining: certDays,
           cert_not_after: certNotAfter,
           latency_ms: latencyMs,
@@ -251,6 +232,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         dns_ms: dnsMs,
         tls_ms: tlsMs,
         cert_valid: certValid,
+        tls_ok: certValid,
         cert_days_remaining: certDays,
         cert_not_after: certNotAfter,
         http_status: null,
@@ -325,6 +307,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       dns_ms: dnsMs,
       tls_ms: tlsMs,
       cert_valid: certValid,
+      tls_ok: certValid,
       cert_days_remaining: certDays,
       cert_not_after: certNotAfter,
       uptime_status: uptimeStatus,
@@ -337,6 +320,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   );
 }
 
-// Every execution is recorded in the miner activity log; the response the
-// network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-netmonitor", minerId: 6272, intents: ["SERVER_UPTIME_MONITOR_GENERAL"] }, handle);
+const route = minerRoute({ slug: "nightshift-netmonitor", minerId: 6272, intents: ["SERVER_UPTIME_MONITOR_GENERAL"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

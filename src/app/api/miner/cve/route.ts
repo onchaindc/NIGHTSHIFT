@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cvss31BaseScore } from "@/lib/cvss";
+import { resolveCveIdFromSearchParams } from "@/lib/cve-params";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 import { enrichCves, type EnrichmentFact } from "@/lib/threat-enrichment";
 
@@ -721,9 +723,9 @@ function answer(partial: Partial<CveMinerAnswer> & Pick<CveMinerAnswer, "verdict
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
-  const stated = (url.searchParams.get("cve_id") ?? url.searchParams.get("cveId") ?? "").trim().toUpperCase();
-  const id = /^CVE-\d{4}-\d{4,7}$/.test(stated) ? stated : extractCveId(query);
+  // cve / cve_id / cveId / query / q — same resolver the slim route used.
+  // Package questions still win when the text (or package+version params) names one.
+  const { query, id } = resolveCveIdFromSearchParams(url.searchParams, extractCveId);
 
   // Package questions (explicit params or name@version in the text) take the
   // transitive-chain path; CVE-id questions keep the NVD path unchanged.
@@ -861,4 +863,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-cve", minerId: 6227, intents: ["CVE_LOOKUP_CVSS"] }, handle);
+const route = minerRoute({ slug: "nightshift-cve", minerId: 6227, intents: ["CVE_LOOKUP_CVSS"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

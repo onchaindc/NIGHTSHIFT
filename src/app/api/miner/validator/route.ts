@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cached, getAllow404, jsonHeaders, param, roundNum } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -127,7 +128,7 @@ async function fetchValidator(id: string, stateId: string): Promise<BeaconValida
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
-  const stated = param(url, ["index", "validator", "address", "id"]);
+  const stated = param(url, ["index", "validator", "validator_index", "address", "id"]);
   const id = (/^(0x[a-fA-F0-9]{40}|\d{1,10})$/.test(stated) ? stated : null) ?? extractValidatorId(`${stated} ${query}`);
 
   if (!id) {
@@ -241,4 +242,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-validator", minerId: 6270, intents: ["VALIDATOR_PERFORMANCE_VERIFY_GENERAL"] }, handle);
+const route = minerRoute({ slug: "nightshift-validator", minerId: 6270, intents: ["VALIDATOR_PERFORMANCE_VERIFY_GENERAL"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

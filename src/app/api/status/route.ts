@@ -66,9 +66,15 @@ export async function GET(req: Request) {
   const services = {
     telegraph: configured("TELEGRAPH_EVM_PRIVATE_KEY"),
     telegram: configured("TELEGRAM_BOT_TOKEN"),
-    // Tencent Hunyuan (missions #01/#02): server-side inference only; the key
-    // never reaches the browser, so this reports configuration, not a value.
-    hunyuan: configured("HUNYUAN_API_KEY"),
+    // Commercial inference rails, server-side only; these report
+    // configuration, not values — keys never reach the browser. The Hunyuan
+    // client accepts TokenHub-direct (HUNYUAN_API_KEY) or OpenRouter
+    // (OPENROUTER_API_KEY) on the same contract, so a deployment running its
+    // inference on OpenRouter must not read as unconfigured; ByteDance is a
+    // second adapter on the same shape (its own key pair).
+    hunyuan: configured("HUNYUAN_API_KEY") || configured("OPENROUTER_API_KEY"),
+    openrouter: configured("OPENROUTER_API_KEY"),
+    bytedance: configured("BYTEDANCE_API_KEY"),
     chainRpc: true, // the engine falls back to its bundled public Base Sepolia RPC
   };
 

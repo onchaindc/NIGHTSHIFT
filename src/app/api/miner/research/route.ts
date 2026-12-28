@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jsonHeaders, param } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 import { hunyuanStructured } from "@/lib/hunyuan/client";
 import { bytedanceStructured } from "@/lib/bytedance/client";
@@ -485,7 +486,11 @@ function seriesCountLabel(citations: Array<{ url: string; claim: string }>): str
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute(
+const route = minerRoute(
   { slug: "nightshift-research", minerId: 6302, intents: ["RESEARCH_QUERY_GENERAL", "RESEARCH_SYNTHESIS_GENERAL"] },
-  handle,
+  handle
 );
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

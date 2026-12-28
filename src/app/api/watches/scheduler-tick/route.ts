@@ -43,6 +43,17 @@ async function tick(req: NextRequest) {
     } catch (err) {
       console.error("stall reaper failed:", err);
     }
+    // The req 4.6 follow-up loop's backstop: followup children whose parent's
+    // execution window died before the opportunistic run finished are
+    // re-run here with a fresh window (the stall reaper deliberately skips
+    // followup-labeled records so this backstop is never undercut).
+    try {
+      const { recoverStaleFollowUps } = await import("@/lib/mind/followups");
+      const { recovered } = await recoverStaleFollowUps();
+      if (recovered.length) console.log(`followup recovery: re-ran ${recovered.length} orphaned followup task(s)`);
+    } catch (err) {
+      console.error("followup recovery failed:", err);
+    }
     try {
       await runAutoScanOnce();
     } catch (err) {

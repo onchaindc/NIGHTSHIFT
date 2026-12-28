@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cached, getText, jsonHeaders, param, roundNum } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -31,6 +32,8 @@ interface TvlAnswer {
   verdict: "ok" | "protocol_not_identified" | "not_in_catalog" | "upstream_error";
   protocol: string | null;
   slug: string | null;
+  /** The intent contract's schema name for the subject (format_version 3). */
+  protocol_or_chain: string | null;
   tvl_usd: number | null;
   tvl: number | null;
   total_value_locked_usd: number | null;
@@ -39,15 +42,19 @@ interface TvlAnswer {
   chains: string[];
   source: string;
   retrieved_at: string;
+  /** The contract's schema name for the reading timestamp. */
+  as_of: string;
   answer: string | null;
   confidence: number;
   reason: string;
 }
 
 function answer(partial: Partial<TvlAnswer> & Pick<TvlAnswer, "verdict" | "confidence" | "reason">): TvlAnswer {
+  const now = new Date().toISOString();
   const out: TvlAnswer = {
     available: false,
     protocol: null,
+    protocol_or_chain: null,
     slug: null,
     tvl_usd: null,
     tvl: null,
@@ -56,12 +63,13 @@ function answer(partial: Partial<TvlAnswer> & Pick<TvlAnswer, "verdict" | "confi
     category: null,
     chains: [],
     source: "DefiLlama (api.llama.fi/tvl + lite catalog, keyless)",
-    retrieved_at: new Date().toISOString(),
+    retrieved_at: now,
+    as_of: now,
     answer: null,
     ...partial,
-
   };
   if (out.answer == null && out.reason) out.answer = out.reason;
+  if (!out.protocol_or_chain && out.protocol) out.protocol_or_chain = out.protocol;
   return out;
 }
 
@@ -71,6 +79,36 @@ function extractProtocol(text: string): string | null {
   const m2 = /\b(?:of|for)\s+([A-Z][A-Za-z0-9 .&'-]{1,30})(?:\?|$)/.exec(text);
   if (m2 && !/\b(what|tvl|value|locked)\b/i.test(m2[1])) return m2[1].trim();
   return null;
+}
+
+/**
+ * The node's validation asks and spot-checkers also arrive as BARE names —
+ * "?query=eigenlayer", "?query=Orca" (observed verbatim in the miner-activity
+ * log, registration 7296's TVL validation) — which no TVL phrasing regex
+ * matches. A short, question-mark-free query IS a protocol name; longer
+ * free-text that failed extraction stays unextracted (honest abstention),
+ * because guessing a subject out of prose is how wrong-pool answers happen.
+ */
+function bareName(text: string | null): string | null {
+  const t = (text ?? "").trim().replace(/[?.!]+$/, "").trim();
+  if (!t || t.length > 48 || t.split(/\s+/).length > 3) return null;
+  return t;
+}
+
+/**
+ * Resolution candidates: the name, then progressively shorter word prefixes
+ * ("current TVL of Firelight and its category." extracts the whole tail —
+ * observed live as upstream_error/not_in_catalog — so the trim walk reaches
+ * "Firelight" before giving up). Trailing punctuation is dropped each step.
+ */
+function candidateNames(name: string): string[] {
+  const out: string[] = [];
+  let cur = name.trim().replace(/[?.!]+$/, "").trim();
+  for (let i = 0; cur.length >= 3 && i < 4; i++) {
+    if (!out.includes(cur)) out.push(cur);
+    cur = cur.replace(/\s+\S+$/, "").trim();
+  }
+  return out.length ? out : [name];
 }
 
 async function catalog(): Promise<LiteProtocol[]> {
@@ -143,7 +181,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
   const stated = param(url, ["protocol", "project"]);
-  const name = stated || extractProtocol(query);
+  const name = stated || extractProtocol(query) || bareName(query);
 
   if (!name) {
     return NextResponse.json(
@@ -153,18 +191,21 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   let proto: LiteProtocol | null = null;
-  try {
-    proto = resolveProtocol(name, await catalog());
-  } catch (err) {
-    return NextResponse.json(
-      answer({ verdict: "upstream_error", protocol: name, confidence: 0, reason: `DefiLlama catalog read failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed.` }),
-      { status: 200, headers: { "Cache-Control": "no-store" } },
-    );
-  }
-  if (!proto || !proto.name) {
-    // Not in the lite list: try the full catalog, then the direct slug probe,
-    // before declaring the protocol unknown.
-    proto = await resolveFallbacks(name);
+  for (const cand of candidateNames(name)) {
+    try {
+      proto = resolveProtocol(cand, await catalog());
+    } catch (err) {
+      return NextResponse.json(
+        answer({ verdict: "upstream_error", protocol: name, confidence: 0, reason: `DefiLlama catalog read failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed.` }),
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (!proto || !proto.name) {
+      // Not in the lite list: try the full catalog, then the direct slug
+      // probe, before declaring the protocol unknown.
+      proto = await resolveFallbacks(cand);
+    }
+    if (proto?.name) break;
   }
   if (!proto || !proto.name) {
     return NextResponse.json(
@@ -227,4 +268,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-tvl", minerId: 6249, intents: ["TVL_LOOKUP_GENERAL"] }, handle);
+const route = minerRoute({ slug: "nightshift-tvl", minerId: 6249, intents: ["TVL_LOOKUP_GENERAL"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);

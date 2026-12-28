@@ -16,6 +16,7 @@ export const UA =
 import http from "node:http";
 import https from "node:https";
 import zlib from "node:zlib";
+import { NextRequest, NextResponse } from "next/server";
 
 /** Test transport override — installed by hermetic route tests (see
  *  tests/forecast-utc-window.test.ts). A match takes over the request and
@@ -37,7 +38,6 @@ function coreRequest(
         resolve({ status: hit.status, text: hit.text, headers: {} });
         return;
       }
-      // No match under test: fail fast instead of leaking to the network.
       reject(new Error(`no test transport match for ${urlStr}`));
       return;
     }
@@ -48,10 +48,6 @@ function coreRequest(
       reject(new Error(`invalid URL: ${urlStr}`));
       return;
     }
-    // The socket `timeout` option only fires on an idle OPEN connection — a
-    // blackholed connect (SYN with no answer) never triggers it and the
-    // request would hang for minutes. This wall-clock deadline is the real
-    // budget: whatever the socket state, the read is dead at timeoutMs.
     const hardMs = opts.timeoutMs ?? 12_000;
     const deadline = setTimeout(() => {
       req.destroy(new Error(`upstream timed out after ${hardMs}ms`));
@@ -71,14 +67,11 @@ function coreRequest(
         res.on("end", () => {
           clearTimeout(deadline);
           let body = Buffer.concat(chunks);
-          // Some upstreams refuse identity encoding and REQUIRE gzip; when a
-          // caller opted into gzip, transparently decompress so every reader
-          // below keeps seeing plain text.
           if ((res.headers["content-encoding"] ?? "") === "gzip") {
             try {
               body = zlib.gunzipSync(body);
             } catch {
-              // leave the raw bytes; the JSON/text parse will report honestly
+              // leave raw bytes
             }
           }
           resolve({ status: res.statusCode ?? 0, text: body.toString("utf8"), headers: res.headers });
@@ -97,8 +90,6 @@ function coreRequest(
   });
 }
 
-/** GET that hands the caller the status even on 404 (GreyNoise reports
- *  "unobserved IPs" as 404 + JSON body). */
 export async function getAllow404<T = unknown>(url: string, timeoutMs = 12_000): Promise<{ status: number; body: T | null }> {
   const { status, text } = await coreRequest(url, { timeoutMs, headers: { Accept: "application/json" } });
   let parsed: unknown = null;
@@ -110,18 +101,12 @@ export async function getAllow404<T = unknown>(url: string, timeoutMs = 12_000):
   return { status, body: parsed as T | null };
 }
 
-/** Keyless JSON GET with timeout; non-2xx throws with the upstream's status.
- *  Optional extra headers for upstreams that require a declared caller UA
- *  (SEC EDGAR's access policy) or an API key header. */
 export async function getJson<T = unknown>(url: string, timeoutMs = 12_000, headers?: Record<string, string>): Promise<T> {
   const { status, text } = await coreRequest(url, { timeoutMs, headers: { Accept: "application/json", ...(headers ?? {}) } });
   if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
   return JSON.parse(text) as T;
 }
 
-/** GET that follows up to 4 redirects (RDAP's rdap.org bootstrap always 302s
- *  to the authoritative server) and hands the caller the final status even on
- *  404, with the parsed JSON body when one exists. */
 export async function getAllow404Follow<T = unknown>(url: string, timeoutMs = 15_000): Promise<{ status: number; body: T | null }> {
   let current = url;
   for (let hops = 0; hops < 4; hops++) {
@@ -142,11 +127,10 @@ export async function getAllow404Follow<T = unknown>(url: string, timeoutMs = 15
   return { status: 0, body: null };
 }
 
-/** Keyless GET returning raw text (XML, CSV, plain numbers); follows redirects. */
 export async function getText(url: string, timeoutMs = 12_000): Promise<string> {
   let current = url;
   for (let hops = 0; hops < 4; hops++) {
-    const { status, text, headers } = await coreRequest(current, { timeoutMs, headers: { Accept: "*/*" } });
+    const { status, text, headers } = await coreRequest(current, { timeoutMs, headers: { Accept: "*/*", "User-Agent": UA } });
     if (status >= 300 && status < 400) {
       const loc = Array.isArray(headers.location) ? headers.location[0] : headers.location;
       if (!loc) throw new Error(`HTTP ${status} without Location`);
@@ -159,7 +143,6 @@ export async function getText(url: string, timeoutMs = 12_000): Promise<string> 
   throw new Error("too many redirects");
 }
 
-/** Keyless POST with form-encoded body (LanguageTool style). */
 export async function postForm<T = unknown>(
   url: string,
   params: Record<string, string>,
@@ -176,7 +159,6 @@ export async function postForm<T = unknown>(
   return JSON.parse(text) as T;
 }
 
-/** Keyless JSON POST (OSV.dev, JSON APIs that reject form encoding). */
 export async function postJson<T = unknown>(
   url: string,
   payload: unknown,
@@ -192,7 +174,6 @@ export async function postJson<T = unknown>(
   return JSON.parse(text) as T;
 }
 
-/** Keyless JSON-RPC POST (public node RPCs). */
 export async function rpc<T = unknown>(url: string, method: string, params: unknown[], timeoutMs = 10_000): Promise<T> {
   const { status, text } = await coreRequest(url, {
     method: "POST",
@@ -200,14 +181,21 @@ export async function rpc<T = unknown>(url: string, method: string, params: unkn
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     timeoutMs,
   });
-  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
+  if (status < 200 || status >= 300) {
+    let detail = "";
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: string } };
+      detail = parsed.error?.message ?? text.slice(0, 160);
+    } catch {
+      detail = text.slice(0, 160);
+    }
+    throw new Error(`HTTP ${status}${detail ? `: ${detail}` : ""}`);
+  }
   const body = JSON.parse(text) as { result?: T; error?: { message?: string } };
   if (body.error) throw new Error(body.error.message ?? "RPC error");
   return body.result as T;
 }
 
-/** Tiny module-scoped TTL cache — keeps heavy list endpoints (9 MB DefiLlama
- *  catalog) off the hot path and safe for upstream rate limits. */
 const cache = new Map<string, { at: number; value: unknown }>();
 export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
@@ -217,14 +205,10 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   return value;
 }
 
-/** Test hook: clears the TTL cache so a hermetic test can install a fresh
- *  canned upstream without a previous test's cached value leaking. Never set
- *  outside vitest. */
 export function __resetMinerxCacheForTests(): void {
   cache.clear();
 }
 
-/** Read the first present search param among aliases. */
 export function param(url: URL, names: string[]): string {
   for (const n of names) {
     const v = url.searchParams.get(n);
@@ -233,17 +217,114 @@ export function param(url: URL, names: string[]): string {
   return "";
 }
 
+/** Question-shaped keys a JSON body may carry — a POST ask from the network
+ *  can arrive under any of these names, so every one is honoured. */
+const BODY_QUESTION_KEYS = [
+  "query", "q", "question", "text", "message", "prompt", "input", "content",
+  "body", "data", "topic", "symbol", "code", "name", "host", "url", "domain",
+  "page", "cve", "tx", "tx_hash", "hash", "area", "base", "from", "to",
+  "rate", "region", "country", "indicator", "protocol", "chain", "pool",
+  "company", "entity", "organisation", "organization", "ip", "address",
+  "city", "state", "lat", "lon", "zip", "intent", "mode", "amount",
+];
+
+/** Flatten an arbitrary request body into URL search params so a GET-shaped
+ *  miner handler can serve a POST ask unchanged. Accepts JSON objects (any
+ *  shape — known keys are copied verbatim, the first readable string wins as
+ *  `query` when no known key carries one), raw strings (the question itself),
+ *  arrays (first string wins), and form-encoded bodies. Nothing here is ever
+ *  executed; the values only become query parameters. */
+export async function bodyToParams(req: NextRequest): Promise<URLSearchParams> {
+  const out = new URLSearchParams();
+  let payload: unknown = null;
+  try {
+    const raw = await req.text();
+    if (!raw.trim()) return out;
+    const ctype = req.headers.get("content-type") ?? "";
+    if (ctype.includes("application/json") || raw.trimStart().startsWith("{") || raw.trimStart().startsWith("[")) {
+      payload = JSON.parse(raw) as unknown;
+    } else if (ctype.includes("application/x-www-form-urlencoded")) {
+      for (const [k, v] of new URLSearchParams(raw)) out.set(k, v.slice(0, 2000));
+      return out;
+    } else {
+      payload = raw;
+    }
+  } catch {
+    return out;
+  }
+  const add = (k: string, v: unknown) => {
+    if (v === null || v === undefined) return;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+      out.set(k, String(v).slice(0, 2000));
+    }
+  };
+  if (typeof payload === "string") {
+    out.set("query", payload.slice(0, 2000));
+    return out;
+  }
+  if (Array.isArray(payload)) {
+    const s = payload.find((x) => typeof x === "string" && x.trim());
+    if (typeof s === "string") out.set("query", s.slice(0, 2000));
+    return out;
+  }
+  if (payload && typeof payload === "object") {
+    const obj = payload as Record<string, unknown>;
+    let fallbackQuery: string | null = null;
+    for (const [k, v] of Object.entries(obj)) {
+      add(k, v);
+      if (typeof v === "string" && v.trim() && fallbackQuery === null && v.length <= 2000) fallbackQuery = v;
+    }
+    if (![...BODY_QUESTION_KEYS].some((k) => out.get(k)) && fallbackQuery) {
+      out.set("query", fallbackQuery);
+    }
+    // One level of nesting: {meta:{symbol:"BHP"}} still reaches the handler.
+    for (const [k, v] of Object.entries(obj)) {
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) {
+          if (!out.get(sk)) add(sk, sv);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Serve a miner route's GET handler from a POST ask: the body is flattened
+ *  into query params and the GET path is reused byte-for-byte, so the
+ *  envelope, activity recording and honesty semantics are identical. */
+export function postToGet(getHandler: (req: NextRequest) => Promise<NextResponse>): (req: NextRequest) => Promise<NextResponse> {
+  return async (req: NextRequest) => {
+    const params = await bodyToParams(req);
+    const url = new URL(req.url);
+    for (const [k, v] of params) if (!url.searchParams.get(k)) url.searchParams.set(k, v);
+    const getReq = new NextRequest(url, { method: "GET", headers: req.headers });
+    return getHandler(getReq);
+  };
+}
+
 /** A hostname token inside free text (news.ycombinator.com, example.co.uk…). */
 const HOST_RE = /\b((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24})\b/i;
+
+/** Drop trailing sentence punctuation (and a bare trailing dot) that sticks
+ *  to a host when the question ends after the URL — Ace report:
+ *  query "… https://immi.homeaffairs.gov.au." kept host "…gov.au." and
+ *  scored a healthy site as down. Strip before DNS. */
+function normalizeHostToken(host: string): string {
+  return host
+    .replace(/[.,;:!?)]+$/g, "")
+    .replace(/:\d+$/, "")
+    .replace(/\.+$/, "")
+    .toLowerCase();
+}
 
 export function extractHost(text: string): string | null {
   const urlMatch = /https?:\/\/([^\s/"'>]+)/i.exec(text);
   if (urlMatch) {
-    const host = urlMatch[1].replace(/:\d+$/, "").toLowerCase();
+    const host = normalizeHostToken(urlMatch[1]);
     if (HOST_RE.test(host)) return host;
   }
   const bare = HOST_RE.exec(text);
-  return bare ? bare[1].toLowerCase() : null;
+  return bare ? normalizeHostToken(bare[1]) : null;
 }
 
 export function extractIp(text: string): string | null {
@@ -254,8 +335,6 @@ export function extractIp(text: string): string | null {
   return null;
 }
 
-/** Pull a place name out of a weather-style question:
- *  "… temperature in Tokyo?", "weather for New York", "is it raining in Paris?" */
 export function extractPlace(text: string): string | null {
   const lower = text.toLowerCase();
   const patterns = [
@@ -269,7 +348,6 @@ export function extractPlace(text: string): string | null {
       if (place.length >= 2) return place;
     }
   }
-  // Fall back to a capitalized proper-noun run in the original text.
   const caps = text.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,3})\b/g);
   if (caps) {
     const skip = new Set(["What", "Is", "The", "Current", "Temperature", "Weather", "It", "Now", "Today"]);
@@ -279,7 +357,6 @@ export function extractPlace(text: string): string | null {
   return null;
 }
 
-/** Round a numeric answer for the mirrors: keep <=6dp, never lose precision. */
 export function roundNum(n: number): number {
   return Math.abs(n) >= 1 ? Number(n.toFixed(6)) : Number(n.toPrecision(8));
 }

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Check, Copy } from "lucide-react";
+
+import { copyText } from "@/lib/clipboard";
 
 /**
  * The prompt library on /connect: pre-written agent prompts, one click to
@@ -42,33 +45,38 @@ export function PromptLibrary() {
   const [copied, setCopied] = useState<string | null>(null);
 
   const copy = async (title: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyText(text)) {
       setCopied(title);
       setTimeout(() => setCopied((c) => (c === title ? null : c)), 1800);
-    } catch {
-      setCopied(null);
     }
   };
 
   return (
-    <ul className="mt-2 grid gap-3 sm:grid-cols-2">
-      {PROMPTS.map((p) => (
-        <li key={p.title} className="flex flex-col rounded-lg border border-edge bg-panel px-3.5 py-3">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-[13px] font-semibold text-ink">{p.title}</p>
+    <ol className="cn-prompts">
+      {PROMPTS.map((p, i) => (
+        <li key={p.title} className="cn-prompt">
+          <div className="cn-prompt-head">
+            <div className="min-w-0">
+              <span className="cn-prompt-n">{String(i + 1).padStart(2, "0")}</span>
+              <p className="cn-prompt-title">{p.title}</p>
+            </div>
             <button
               type="button"
               onClick={() => copy(p.title, p.text)}
-              className="shrink-0 rounded-md border border-edge px-2 py-1 text-[11px] font-medium text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
+              className="cn-copy-btn"
               aria-label={`Copy prompt: ${p.title}`}
             >
-              {copied === p.title ? "Copied ✓" : "Copy"}
+              {copied === p.title ? (
+                <Check size={12} strokeWidth={2.2} aria-hidden />
+              ) : (
+                <Copy size={12} strokeWidth={1.8} aria-hidden />
+              )}
+              {copied === p.title ? "Copied" : "Copy"}
             </button>
           </div>
-          <p className="mt-1.5 flex-1 text-[12px] leading-relaxed text-ink-soft">{p.text}</p>
+          <p className="cn-prompt-text">{p.text}</p>
         </li>
       ))}
-    </ul>
+    </ol>
   );
 }

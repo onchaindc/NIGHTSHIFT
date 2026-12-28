@@ -519,6 +519,19 @@ export const MIGRATIONS: Array<{ version: number; name: string; statements: stri
       `create index if not exists ns_miner_runs_slug_idx on ns_miner_runs (slug)`,
     ],
   },
+  {
+    version: 3,
+    name: "cascade discovery findings ledger (append-only)",
+    statements: [
+      `create table if not exists ns_cascade_findings (
+         id text primary key,
+         incident_id text not null,
+         first_seen_at bigint not null,
+         data jsonb not null
+       )`,
+      `create index if not exists ns_cascade_findings_incident_idx on ns_cascade_findings (incident_id, first_seen_at desc)`,
+    ],
+  },
 ];
 
 /**

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchChartMeta } from "@/lib/yahoo";
 import { getAllow404, getJson, getText } from "@/lib/minerx";
+import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
 /**
@@ -149,6 +150,10 @@ export function extractSymbol(text: string): string | null {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (new RegExp(`\\b${escaped}\\b`).test(lower)) return sym;
   }
+  // Exchange-suffixed tickers in free text ("WOW.AX price?") — the dot form
+  // is the most specific signal, so it wins before any bare all-caps pass.
+  const suffixedText = /\b([A-Z]{1,5}\.[A-Z]{1,4})\b/.exec(text);
+  if (suffixedText) return suffixedText[1];
   const cash = /\$([A-Za-z]{1,5})\b/.exec(text);
   if (cash) return cash[1].toUpperCase();
   const allCaps = text.match(/\b[A-Z]{1,5}\b/g) ?? [];
@@ -245,7 +250,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = (url.searchParams.get("query") ?? url.searchParams.get("q") ?? "").trim();
   const stated =
     (url.searchParams.get("symbol") ?? url.searchParams.get("ticker") ?? "").trim().toUpperCase();
-  const symbol = /^[A-Z]{1,5}$/.test(stated) ? stated : extractSymbol(query);
+  // Exchange-suffixed symbols (WOW.AX, MPL.AX, …) pass through verbatim —
+  // the dot form is unambiguous and Yahoo serves non-US exchanges directly.
+  // Bare symbols keep the strict 1–5 letter US-ticker form.
+  const symbol = /^[A-Z]{1,5}(\.[A-Z]{1,4})?$/.test(stated) ? stated : extractSymbol(query);
+  const suffixed = symbol?.includes(".") ?? false;
 
   if (!symbol) {
     return NextResponse.json(
@@ -269,15 +278,24 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // (* free-tier reads that need optional env keys; skipped when unset.)
     let stooqErr = "not attempted";
     let stooq: { close: number; when: string | null } | null = null;
-    try {
-      stooq = await fetchStooqClose(symbol);
-    } catch (err2) {
-      stooqErr = err2 instanceof Error ? err2.message : String(err2);
+    if (suffixed) {
+      // Stooq serves US symbols only (verified live 2026-12-27: wow.au,
+      // WOW.AX and bare wow all 404) — for exchange-suffixed asks the honest
+      // note beats a guaranteed-404 attempt.
+      stooqErr = "not attempted (exchange-suffixed non-US listing; Stooq serves US symbols only)";
+    } else {
+      try {
+        stooq = await fetchStooqClose(symbol);
+      } catch (err2) {
+        stooqErr = err2 instanceof Error ? err2.message : String(err2);
+      }
     }
 
     let nasdaqErr = "not attempted";
     let nasdaq: { last: number; when: string | null } | null = null;
-    if (!stooq) {
+    if (suffixed) {
+      nasdaqErr = "not attempted (exchange-suffixed non-US listing)";
+    } else if (!stooq) {
       try {
         nasdaq = await fetchNasdaqQuote(symbol);
       } catch (err3) {
@@ -306,18 +324,21 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     }
 
     if (!stooq && !nasdaq && !finnhub && !twelve) {
+      // A Yahoo 404 is definitive on its own for exchange-suffixed symbols:
+      // the US-only ladder was deliberately skipped, so there is nothing to
+      // agree with — Yahoo IS the quote source for these.
       const definitive404 =
         yahooErr.includes("HTTP 404") &&
-        stooqErr.includes("HTTP 404") &&
-        nasdaqErr.includes("HTTP 404");
+        (suffixed || (stooqErr.includes("HTTP 404") && nasdaqErr.includes("HTTP 404")));
       // A symbol that every source agrees does not exist never gets a stale
       // quote; a real symbol whose reads all failed does — labeled, aged,
       // and at reduced confidence. Yahoo 429s cloud egress chronically, so
       // without this the miner is structurally silent exactly when quoting
-      // matters.
+      // matters. Stale quotes are a USD-context fallback, so suffixed
+      // (non-USD) symbols never receive one.
       const cached = LAST_GOOD.get(symbol);
       const age = cached ? Date.now() - cached.at : Number.POSITIVE_INFINITY;
-      if (!definitive404 && cached && age < STALE_MAX_AGE_MS) {
+      if (!definitive404 && !suffixed && cached && age < STALE_MAX_AGE_MS) {
         const hours = (age / 3_600_000).toFixed(1);
         return NextResponse.json(
           answer({
@@ -433,25 +454,31 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   const previous = typeof meta.chartPreviousClose === "number" ? meta.chartPreviousClose : null;
   const marketTimeSec = typeof meta.regularMarketTime === "number" ? meta.regularMarketTime : null;
+  // Yahoo tells us the listing's own currency (ASX quotes come back AUD) —
+  // the text mirrors it instead of hardcoding USD, and price_usd only stays
+  // a true alias when the currency actually is USD.
+  const currency = typeof meta.currency === "string" && meta.currency ? meta.currency : "USD";
+  const unit = currency === "USD" ? "$" : `${currency} `;
+  const exchangeName = (meta.fullExchangeName as string) ?? null;
   return NextResponse.json(
     answer({
       available: true,
       verdict: "quoted",
       symbol: (meta.symbol as string) ?? symbol,
-      price_usd: price,
+      price_usd: currency === "USD" ? price : null,
       price,
       regular_market_price: price,
       last_price: price,
       current_price: price,
-      currency: (meta.currency as string) ?? "USD",
-      exchange: (meta.fullExchangeName as string) ?? null,
+      currency,
+      exchange: exchangeName,
       previous_close: previous,
       change: previous !== null ? Number((price - previous).toFixed(4)) : null,
       market_time: marketTimeSec !== null ? new Date(marketTimeSec * 1000).toISOString() : null,
       confidence: 0.97,
       source: "Yahoo Finance chart API (query1/query2.finance.yahoo.com)",
-      reason: `${symbol} last price $${price} USD read live from Yahoo Finance (${(meta.fullExchangeName as string) ?? "US listing"}).`,
-      answer: `${symbol} is trading at $${price} USD.`,
+      reason: `${symbol} last price ${unit}${price} read live from Yahoo Finance (${exchangeName ?? "listing"}).`,
+      answer: `${symbol} is trading at ${unit}${price}.`,
     }),
     { headers: { "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60" } },
   );
@@ -459,4 +486,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
 // Every execution is recorded in the miner activity log; the response the
 // network sees is unchanged whether recording succeeds or fails.
-export const GET = minerRoute({ slug: "nightshift-stock", minerId: 6228, intents: ["STOCK_PRICE_US_EQUITY"] }, handle);
+const route = minerRoute({ slug: "nightshift-stock", minerId: 6228, intents: ["STOCK_PRICE_US_EQUITY"] }, handle);
+/** The network may ask with any request body shape: POST is the same
+ *  receipted GET with the body flattened into query params. */
+export const GET = route;
+export const POST = postToGet(route);
