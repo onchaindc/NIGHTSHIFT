@@ -206,7 +206,7 @@ export function parseCircumstances(raw: string): CircumstanceProfile {
   // the ask text and its dedupe key are clean.
   const named = new Set<string>();
   const addService = (raw: string) => {
-    const cleaned = sanitizeEntity(raw.trim().replace(/[.,;:!?]+$/, ""));
+    const cleaned = sanitizeEntity(raw.trim().replace(/[.,;:!?\x22]+$/, ""));
     if (cleaned && servicePlausible(cleaned)) named.add(cleaned);
   };
   for (const m of text.matchAll(SERVICE_TRIGGERS)) addService(m[1]);
