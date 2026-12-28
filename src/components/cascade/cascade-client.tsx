@@ -138,10 +138,10 @@ function statusChip(status: string) {
 /** Clickable example situations. They are example INPUTS: each click runs the
  *  live engine — nothing about the outcome is predefined. */
 const CIRCUMSTANCE_EXAMPLES = [
-  "I sell strawberries at a roadside stand in Western Australia.",
-  "I sell apples and use FedEx for deliveries.",
-  "I'm a truck driver operating between Sydney and Melbourne.",
-  "My online store is hosted on GoDaddy.",
+  { short: "Strawberry stand in WA", full: "I sell strawberries at a roadside stand in Western Australia." },
+  { short: "Apples and FedEx", full: "I sell apples and use FedEx for deliveries." },
+  { short: "Truck driver", full: "I'm a truck driver operating between Sydney and Melbourne." },
+  { short: "Online store on GoDaddy", full: "My online store is hosted on GoDaddy." },
 ];
 
 function cap(s: string): string {
@@ -433,10 +433,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   return (
     <div className="cg w-full">
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-6 sm:gap-6 sm:px-6 lg:py-9">
-        {/* ── masthead ─────────────────────────────────────────────── */}
-        <header className="cg-masthead">
-          <div className="min-w-0">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-4 sm:gap-4 sm:px-6 lg:py-5">
+        {/* ── hero: headline on the left, ask box on the right ─────── */}
+        <header className="cg-hero">
+          <div className="cg-hero-copy">
             <p className="cg-kicker">
               <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--cg-teal)]" />
               Telegraph Cascade
@@ -446,60 +446,62 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               Cascade follows a hack or outage in Australia through suppliers, customers, transport and payments — and shows how it could reach you.
             </p>
           </div>
-        </header>
 
-        {/* ── ask box: always visible, plain words, clickable examples ── */}
-        <section className="cg-ask" aria-label="Ask Cascade">
-          <div className="cg-ask-head">
-            <h2 className="cg-h3">{askLabel}</h2>
-            <p className="cg-prose">No technical knowledge needed. Say what you sell, what you rely on, or where you work.</p>
-          </div>
-          <form
-            className="cg-ask-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              runEngine();
-            }}
-          >
-            <textarea
-              className="cg-input"
-              maxLength={500}
-              value={seedText}
-              onChange={(e) => setSeedText(e.target.value)}
-              aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
-              placeholder={
-                engineMode === "circumstances"
-                  ? "e.g. I sell strawberries at a roadside stand in Western Australia…"
-                  : "e.g. Woolworths online orders stopped after a cyber attack…"
-              }
-            />
-            <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
-              {engineBusy ? "Investigating…" : "Investigate"}
-              {!engineBusy && <ArrowRight size={15} aria-hidden />}
-            </button>
-          </form>
-          {engineError && <p className="cg-error">{engineError}</p>}
-          {engineMode === "circumstances" && (
-            <div className="cg-examples">
-              <span className="cg-examples-label">Try an example</span>
-              <div className="flex flex-wrap gap-2">
-                {CIRCUMSTANCE_EXAMPLES.map((ex) => (
-                  <button
-                    key={ex}
-                    type="button"
-                    className="cg-ex"
-                    onClick={() => {
-                      setSeedText(ex);
-                      runEngine(ex);
-                    }}
-                  >
-                    {ex}
-                  </button>
-                ))}
-              </div>
+          {/* ask box: always visible, plain words, clickable examples */}
+          <section className="cg-ask" aria-label="Ask Cascade">
+            <div className="cg-ask-head">
+              <h2 className="cg-h3">{askLabel}</h2>
+              <p className="cg-prose">No technical knowledge needed.</p>
             </div>
-          )}
-        </section>
+            <form
+              className="cg-ask-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                runEngine();
+              }}
+            >
+              <textarea
+                className="cg-input"
+                maxLength={500}
+                rows={1}
+                value={seedText}
+                onChange={(e) => setSeedText(e.target.value)}
+                aria-label={engineMode === "circumstances" ? "Your situation" : "What happened"}
+                placeholder={
+                  engineMode === "circumstances"
+                    ? "What do you sell or rely on?"
+                    : "Say what happened, in your own words…"
+                }
+              />
+              <button type="submit" className="cg-btn cg-btn-solid cg-ask-submit" disabled={engineBusy}>
+                {engineBusy ? "Investigating…" : "Investigate"}
+                {!engineBusy && <ArrowRight size={15} aria-hidden />}
+              </button>
+            </form>
+            {engineError && <p className="cg-error">{engineError}</p>}
+            {engineMode === "circumstances" && (
+              <div className="cg-examples">
+                <span className="cg-examples-label">Try:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {CIRCUMSTANCE_EXAMPLES.map((ex) => (
+                    <button
+                      key={ex.short}
+                      type="button"
+                      className="cg-ex"
+                      title={ex.full}
+                      onClick={() => {
+                        setSeedText(ex.full);
+                        runEngine(ex.full);
+                      }}
+                    >
+                      {ex.short}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        </header>
 
         {/* ── incident picker ──────────────────────────────────────── */}
         <div className="cg-picker" role="group" aria-label="Choose an incident">
@@ -617,7 +619,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               discoveryEdges={showEngineOverlay && discoveryView ? discoveryView.edges : undefined}
               selectedDiscoveryId={engineSelected}
               onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); }}
-              wrapClassName="h-[clamp(400px,56vh,590px)] lg:h-[clamp(560px,68vh,760px)]"
+              wrapClassName="h-[clamp(340px,46vh,470px)] lg:h-[clamp(420px,60vh,620px)]"
             />
 
             {/* at a glance */}
@@ -649,7 +651,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
           </div>
 
           {/* ── dossier panel ─────────────────────────────────────── */}
-          <aside className="cg-dossier cg-scroll flex w-full flex-col gap-4 p-4 sm:p-5 lg:w-[440px] lg:max-h-[calc(68vh+150px)] lg:overflow-y-auto">
+          <aside className="cg-dossier cg-scroll flex w-full flex-col gap-3.5 p-4 lg:w-[390px] lg:max-h-[calc(60vh+92px)] lg:overflow-y-auto">
             <div className="cg-seg cg-seg-tabs" role="tablist" aria-label="Panel">
               {TABS.map((t) => (
                 <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>

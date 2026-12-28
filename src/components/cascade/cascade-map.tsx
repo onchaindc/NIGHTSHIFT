@@ -492,46 +492,30 @@ export function CascadeMap({
         preserveAspectRatio="xMidYMid meet"
       >
         <defs>
-          <radialGradient id="cg-ocean" cx="58%" cy="28%" r="88%">
-            <stop offset="0%" stopColor="var(--cg-ocean-0)" />
-            <stop offset="100%" stopColor="var(--cg-ocean-1)" />
-          </radialGradient>
-          <linearGradient id="cg-land" x1="0" y1="0" x2="0.35" y2="1">
+          <linearGradient id="cg-land" x1="0.1" y1="0" x2="0.7" y2="1">
             <stop offset="0%" stopColor="var(--cg-land-0)" />
-            <stop offset="100%" stopColor="var(--cg-land-1)" />
+            <stop offset="55%" stopColor="var(--cg-land-1)" />
+            <stop offset="100%" stopColor="var(--cg-land-2)" />
           </linearGradient>
-          <radialGradient id="cg-vignette" cx="50%" cy="44%" r="78%">
-            <stop offset="62%" stopColor="rgba(0,0,0,0)" />
-            <stop offset="100%" stopColor="rgba(0,0,0,0.45)" />
-          </radialGradient>
         </defs>
 
-        <rect x={0} y={0} width={OCEAN_VIEWBOX.width} height={OCEAN_VIEWBOX.height} fill="url(#cg-ocean)" />
-        {/* graticule */}
-        <g opacity={0.4}>
-          {Array.from({ length: 9 }, (_, i) => (
-            <line key={`gx${i}`} x1={(i + 1) * 100} y1={0} x2={(i + 1) * 100} y2={OCEAN_VIEWBOX.height} stroke="var(--cg-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
-          ))}
-          {Array.from({ length: 9 }, (_, i) => (
-            <line key={`gy${i}`} x1={0} y1={(i + 1) * 100} x2={OCEAN_VIEWBOX.width} y2={(i + 1) * 100} stroke="var(--cg-grid)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
-          ))}
-        </g>
+        {/* the sea is the wrapper's own gradient, so the map blends edge to edge */}
 
         {/* coast glow + landmass (real geometry) */}
-        <g fill="none" stroke="var(--cg-coast)" strokeWidth={6} opacity={0.16} filter="blur(8px)">
+        <g fill="none" stroke="var(--cg-coast)" strokeWidth={9} opacity={0.14} filter="blur(11px)">
           {AU_STATES.map((s) => <path key={`glow-${s.code}`} d={s.path} />)}
         </g>
         <g>
           {AU_STATES.map((s) => (
-            <path key={s.code} d={s.path} fill="url(#cg-land)" stroke="var(--cg-coast)" strokeOpacity={0.38} strokeWidth={0.9} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <path key={s.code} d={s.path} fill="url(#cg-land)" stroke="var(--cg-coast)" strokeOpacity={0.5} strokeWidth={0.9} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           ))}
         </g>
         {AU_STATES.map((s) => (
           <text
             key={`lbl-${s.code}`}
             x={s.labelAt.x} y={s.labelAt.y}
-            textAnchor="middle" fontSize={14} letterSpacing={6} fontWeight={600}
-            fill="rgba(226,220,205,0.17)"
+            textAnchor="middle" fontSize={13} letterSpacing={7} fontWeight={650}
+            fill="rgba(226,220,205,0.15)"
             style={{ pointerEvents: "none", fontFamily: "var(--font-sans), system-ui, sans-serif" }}
           >
             {s.code}
@@ -623,23 +607,22 @@ export function CascadeMap({
           </g>
         )}
 
-        <rect x={0} y={0} width={OCEAN_VIEWBOX.width} height={OCEAN_VIEWBOX.height} fill="url(#cg-vignette)" pointerEvents="none" />
       </svg>
+      <div className="cg-vig" aria-hidden />
 
       {/* caption pill */}
       {caption && <div className="cg-mapcap">{caption}</div>}
 
-      {/* legend — the map explains its own marks */}
-      <div className="cg-legend" aria-label="Map key">
+      {/* legend — one slim strip, the map explains its own marks */}
+      <div className="cg-legend" aria-label="Map key" title="Lines show links between places, not travel routes.">
         <div className="cg-legend-title">Key</div>
         <div className="cg-legend-row"><span className="cg-swatch cg-swatch-amp" /> Confirmed</div>
         <div className="cg-legend-row"><span className="cg-swatch cg-swatch-teal" /> Estimated</div>
         <div className="cg-legend-row"><span className="cg-swatch cg-swatch-hollow" /> Unknown</div>
         <div className="cg-legend-row"><span className="cg-swatch cg-swatch-money" /> Money</div>
         {sim && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-sim" /> Simulated</div>}
-        {sim && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-discovered" /> Your questions</div>}
+        {discoveryNodes && discoveryNodes.length > 0 && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-discovered" /> Your questions</div>}
         {hasApprox && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-approx" /> Approximate place</div>}
-        <div className="cg-legend-note">Lines show links, not travel routes.</div>
       </div>
 
       {/* zoom + fit controls */}
