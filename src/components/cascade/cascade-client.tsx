@@ -528,7 +528,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
 
   return (
     <div className="cg w-full">
-      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-2.5 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8 lg:py-3.5">
+      <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-2.5 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8 lg:py-3.5">
         {/* ── hero: headline on the left, ask box on the right ─────── */}
         <header className="cg-hero">
           <div className="cg-hero-copy">
