@@ -28,7 +28,7 @@ export function ExplorerHeader() {
     <header className="sticky top-0 z-40 border-b border-edge bg-night">
       <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-3 px-4 lg:grid-cols-[auto_1fr_auto] lg:gap-4 lg:px-6">
         <div className="justify-self-start">
-          <Wordmark hideTextBelow="lg" />
+          <Wordmark hideTextBelow="sm" />
         </div>
 
         <nav aria-label="Primary" className="hidden min-w-0 items-center gap-0.5 justify-self-center lg:flex">
