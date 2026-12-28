@@ -234,7 +234,8 @@ async function edgarShares(ticker: string): Promise<number | null> {
   }
 }
 
-async function readUsMarketCap(ticker: string, price: number | null): Promise<number | null> {
+async function readUsMarketCap(ticker: string, price: number | null): Promise<{ value: number | null; via: string }> {
+  let pageVia = "page-error";
   try {
     const res = await fetch(`https://stockanalysis.com/stocks/${encodeURIComponent(ticker.toLowerCase())}/`, {
       headers: { "User-Agent": UA, Accept: "text/html" },
@@ -251,15 +252,18 @@ async function readUsMarketCap(ticker: string, price: number | null): Promise<nu
       if (m) {
         const value = Number(m[1]);
         const mult: Record<string, number> = { T: 1e12, B: 1e9, M: 1e6, K: 1e3 };
-        if (Number.isFinite(value)) return value * (mult[m[2].toUpperCase()] ?? 1);
+        if (Number.isFinite(value)) return { value: value * (mult[m[2].toUpperCase()] ?? 1), via: "page" };
       }
+      pageVia = "page-no-match";
+    } else {
+      pageVia = `page-HTTP${res.status}`;
     }
   } catch {
-    // fall through to EDGAR
+    // pageVia stays page-error; the EDGAR leg still runs.
   }
   const shares = await edgarShares(ticker);
-  if (shares !== null && price !== null && price > 0) return shares * price;
-  return null;
+  if (shares !== null && price !== null && price > 0) return { value: shares * price, via: "edgar" };
+  return { value: null, via: `${pageVia}+edgar-${shares !== null ? "shares-no-price" : "no-shares"}` };
 }
 
 async function readToken(id: string): Promise<{ usd: number; mcapUsd: number | null; volUsd: number | null } | null> {
@@ -378,7 +382,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const asOf = typeof data.u === "string" ? (data.u as string) : null;
   const ageDays = tradeDate ? Math.floor((Date.now() - new Date(`${tradeDate}T00:00:00Z`).getTime()) / 86_400_000) : null;
   const stale = ageDays !== null && ageDays > 5;
-  const mc = num(data.mc) ?? (asset.market === "us" ? await readUsMarketCap(asset.symbol, price) : null);
+  const mcFallback = asset.market === "us" ? await readUsMarketCap(asset.symbol, price) : null;
+  const mc = num(data.mc) ?? mcFallback?.value ?? null;
   const vol = num(data.v);
   const cp = num(data.cp);
   // The scored field is USD: AUD quotes convert at the live Coinbase rate,
@@ -413,7 +418,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       trade_date: tradeDate,
       as_of: asOf,
       confidence: stale ? 0.75 : 0.94,
-      reason: `stockanalysis.com quote API returned live statistics for ${asset.display} under ${usedSlug} (exchange ${exchange}, trade date ${tradeDate ?? "unknown"}).${usdNote}`,
+      reason: `stockanalysis.com quote API returned live statistics for ${asset.display} under ${usedSlug} (exchange ${exchange}, trade date ${tradeDate ?? "unknown"}).${usdNote}${mcFallback ? ` Market-cap fallback: ${mcFallback.via}.` : ""}`,
       answer: `${asset.display} has a market cap of ${fmtBig(mcapUsd)} USD (${currency === "AUD" ? `A${cur}${fmtBig(mc)}` : `${cur}${fmtBig(mc)}`}) and a trading volume of ${fmtBig(volUsd)} USD in the last 24 hours${cp !== null ? `, day change ${cp >= 0 ? "+" : ""}${cp.toFixed(2)}%` : ""}. Source: ${SOURCE}${currency === "AUD" ? " + Coinbase FX" : ""}.`,
     }),
     { headers: jsonHeaders(stale ? 900 : 60, stale ? 3600 : 900) },
