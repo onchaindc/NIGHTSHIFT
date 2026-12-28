@@ -908,7 +908,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       <h2 className="cg-h2 mt-3">{selectedNode.label}</h2>
                       {selectedSim && sim && (
                         <p className="cg-prose mt-2">
-                          Simulated estimate: about {Math.round(selectedSim.probability * 100)}% likely over {HORIZONS[sim.horizonHours].label}. This is a model result, not evidence.
+                          Model estimate: about {Math.round(selectedSim.probability * 100)}% likely. Not evidence.
                         </p>
                       )}
                     </div>
@@ -966,7 +966,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                           <span className="cg-count">{sim.nodes.length}</span>
                         </h3>
                         <p className="cg-prose mt-2">
-                          Places that could feel a disruption at {sim.originLabel} over {HORIZONS[sim.horizonHours].label}. These are estimates, not facts.
+                          Places that could be affected. Estimates, not facts.
                         </p>
                         <div className="mt-2.5 flex flex-col gap-1.5">
                           {[...sim.nodes].sort((a, b) => b.probability - a.probability).map((n) => (
@@ -986,7 +986,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     <div>
                       <h3 className="cg-section">Who&apos;s affected</h3>
                       <p className="cg-prose mt-2">
-                        Pick a place on the map or a name below to see what is known and where it came from.
+                        Pick a place to see what is known.
                       </p>
                     </div>
                     <div className="flex flex-col gap-1.5">
@@ -1033,7 +1033,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     {discError && <p className="cg-error">{discError}</p>}
                     {!disc && !discBusy && !discError && mode === "live" && (
                       <p className="cg-prose">
-                        This checks news and official updates against the open questions above and adds dated findings. Nothing is upgraded to confirmed without a source.
+                        Checks news and official updates. Nothing becomes confirmed without a source.
                       </p>
                     )}
                     {disc && (
