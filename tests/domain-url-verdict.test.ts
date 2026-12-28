@@ -15,7 +15,7 @@ function installTransport(state: FeedState = {}) {
   __setTransportForTests((url: string) => {
     if (url.includes("openphish.com/feed.txt")) {
       if (state.openPhish === "down") return { status: 503, text: "temporarily unavailable" };
-      const hosts = state.openPhishHosts ?? [];
+      const hosts = state.openPhishHosts ?? ["known-threat.invalid"];
       return { status: 200, text: hosts.map((host) => `https://${host}/listed-path`).join("\n") };
     }
     if (url.includes("urlhaus-api.abuse.ch")) {
