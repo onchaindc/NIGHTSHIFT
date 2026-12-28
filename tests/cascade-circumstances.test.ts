@@ -24,6 +24,7 @@ import {
 } from "@/lib/cascade/circumstances";
 import {
   __setEngineTransportForTests,
+  extractEntities,
   runFromSeed,
 } from "@/lib/cascade/engine";
 
@@ -186,6 +187,49 @@ describe("ripple bridges — found only where receipted answers name both sides"
 
   it("never bridges on a place name or the service itself", () => {
     expect(computeBridges([{ id: "q1", status: "confirmed", answerExcerpt: "Western Australia freight and FedEx." }], ["FedEx"])).toHaveLength(0);
+  });
+});
+
+
+describe("quality guards — headline fragments and outlets never pollute results", () => {
+  it("possessives and host-shaped tokens never become organisations", () => {
+    // orgs only — smh.com.au is a legitimate HOST entity (DNS lane material)
+    const ents = extractEntities("Fruit piles up at Perth\u2019s biggest market as Woolworths hack bites - ABC News (SMH.com.au)")
+      .filter((e) => e.kind === "org").map((e) => e.value);
+    expect(ents).toContain("Woolworths");
+    for (const v of ents) {
+      expect(v).not.toMatch(/'s|’s$/);
+      expect(v).not.toContain(".com");
+      expect(v).not.toBe("Fruit");
+    }
+  });
+
+  it("headline verbs and commodity nouns never become depth-2 branches", () => {
+    const ents = extractEntities("FedEx Enhances Global Trade; Supply crunch; Headlines everywhere; Farmers count cost; Toll Group also reported.").map((e) => e.value);
+    expect(ents).toContain("Toll Group");
+    expect(ents).not.toContain("FedEx Enhances");
+    expect(ents).not.toContain("Supply");
+    expect(ents).not.toContain("Headlines");
+    expect(ents).not.toContain("Farmers");
+  });
+
+  it("trailing punctuation is stripped and services dedupe (GoDaddy once)", () => {
+    const p = parseCircumstances("My online store is hosted on GoDaddy.");
+    expect(p.services).toEqual(["GoDaddy"]);
+  });
+
+  it("news outlets never become the disruption side of a bridge", () => {
+    const bridges = computeBridges(
+      [{ id: "q1", status: "confirmed", answerExcerpt: "GoDaddy jumps on report of takeover offer from Gen Digital - TradingView" }],
+      ["GoDaddy"],
+    );
+    expect(bridges).toHaveLength(1);
+    expect(bridges[0].from).toBe("Gen Digital");
+    const outletOnly = computeBridges(
+      [{ id: "q2", status: "confirmed", answerExcerpt: "FedEx demand rises - Reuters and Bloomberg both report" }],
+      ["FedEx"],
+    );
+    expect(outletOnly).toHaveLength(0);
   });
 });
 

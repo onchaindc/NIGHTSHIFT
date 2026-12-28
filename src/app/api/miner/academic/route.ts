@@ -34,6 +34,12 @@ interface AcademicAnswer {
   count: number | null;
   result_count: number | null;
   results: Paper[];
+  // ACADEMIC_SEARCH_GENERAL's published contract fields: answer,
+  // paper_titles, dois, total_matches, brief.
+  paper_titles: string[];
+  dois: string[];
+  total_matches: number | null;
+  brief: string | null;
   top_result_title: string | null;
   top_result_year: number | null;
   top_result_doi: string | null;
@@ -51,6 +57,10 @@ function answer(partial: Partial<AcademicAnswer> & Pick<AcademicAnswer, "verdict
     count: null,
     result_count: null,
     results: [],
+    paper_titles: [],
+    dois: [],
+    total_matches: null,
+    brief: null,
     top_result_title: null,
     top_result_year: null,
     top_result_doi: null,
@@ -256,6 +266,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       count: papers.length,
       result_count: papers.length,
       results: papers,
+      // The intent's published field list, derived from the same records.
+      paper_titles: papers.slice(0, 5).map((p) => p.title),
+      dois: papers.slice(0, 5).map((p) => p.doi).filter((d): d is string => Boolean(d)),
+      total_matches: papers.length,
+      brief: `Top match: "${top.title}"${top.year ? ` (${top.year})` : ""}${top.venue ? `, ${top.venue}` : ""}. ${papers.length} indexed records read live from ${usedSource}.`,
       top_result_title: top.title,
       top_result_year: top.year,
       top_result_doi: top.doi,

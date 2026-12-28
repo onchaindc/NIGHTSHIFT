@@ -202,14 +202,15 @@ export function parseCircumstances(raw: string): CircumstanceProfile {
   }
 
   // Named services: verb-triggered captures plus plain capitalised runs.
+  // Trailing punctuation is stripped ("hosted on GoDaddy." → "GoDaddy") so
+  // the ask text and its dedupe key are clean.
   const named = new Set<string>();
-  for (const m of text.matchAll(SERVICE_TRIGGERS)) {
-    const cleaned = sanitizeEntity(m[1].trim());
+  const addService = (raw: string) => {
+    const cleaned = sanitizeEntity(raw.trim().replace(/[.,;:!?"]+$/, ""));
     if (cleaned && servicePlausible(cleaned)) named.add(cleaned);
-  }
-  for (const ent of extractEntities(text).filter((e) => e.kind === "org")) {
-    if (servicePlausible(ent.value)) named.add(ent.value);
-  }
+  };
+  for (const m of text.matchAll(SERVICE_TRIGGERS)) addService(m[1]);
+  for (const ent of extractEntities(text).filter((e) => e.kind === "org")) addService(ent.value);
   profile.services = [...named].slice(0, 3);
 
   // Locations: full names, then abbreviations. Two-letter abbreviations are
@@ -425,6 +426,16 @@ export function computeBridges(
   const services = userServices.map((s) => s.toLowerCase());
   if (services.length === 0) return bridges;
 
+  // News outlets publish the reports — they appear in nearly every answer
+  // and are never the DISRUPTION side of a ripple. Excluding them keeps the
+  // bridge panel free of "TradingView → GoDaddy"-style false positives.
+  const OUTLETS = new Set([
+    "reuters", "bloomberg", "abc", "abc news", "the age", "smh", "sydney morning herald", "guardian", "the guardian",
+    "abc.net.au", "tradingview", "investing.com", "yahoo", "yahoo finance", "news.com.au", "9news", "7news",
+    "afr", "financial review", "itnews", "cyber daily", "daily telegraph", "herald sun", "sky news", "cnbc",
+    "infrastructure magazine", "air cargo news", "ins magazine", "world bank",
+  ]);
+
   const seen = new Set<string>();
   for (const node of nodes) {
     if (node.status !== "confirmed" && node.status !== "estimate") continue;
@@ -441,6 +452,8 @@ export function computeBridges(
         if (fromLower === service.toLowerCase()) continue;
         if (services.includes(fromLower)) continue;
         if (SERVICE_STOP.has(fromLower)) continue;
+        if (OUTLETS.has(fromLower)) continue;
+        if (fromLower.split(/\s+/).some((w) => OUTLETS.has(w))) continue;
         const key = `${fromLower}→${service.toLowerCase()}`;
         if (seen.has(key)) continue;
         seen.add(key);

@@ -27,19 +27,26 @@ interface DnsClient {
   resolveNs(name: string): Promise<string[]>;
   resolveMx(name: string): Promise<Array<{ exchange: string; priority: number }>>;
   resolveTxt(name: string): Promise<string[][]>;
+  resolve4?(name: string): Promise<string[]>;
+  resolve6?(name: string): Promise<string[]>;
 }
 
-let dnsClient: DnsClient = (() => {
+function defaultDnsClient(): DnsClient {
   const r = new dns.promises.Resolver({ timeout: 8000, tries: 3 });
-  return { resolveNs: (n) => r.resolveNs(n), resolveMx: (n) => r.resolveMx(n), resolveTxt: (n) => r.resolveTxt(n) };
-})();
+  return {
+    resolveNs: (n) => r.resolveNs(n),
+    resolveMx: (n) => r.resolveMx(n),
+    resolveTxt: (n) => r.resolveTxt(n),
+    resolve4: (n) => r.resolve4(n),
+    resolve6: (n) => r.resolve6(n),
+  };
+}
+
+let dnsClient: DnsClient = defaultDnsClient();
 
 /** Test hook — hermetic tests install a canned resolver; never set outside vitest. */
 export function __setEmailsecDnsForTests(client: DnsClient | null): void {
-  dnsClient = client ?? (() => {
-    const r = new dns.promises.Resolver({ timeout: 8000, tries: 3 });
-    return { resolveNs: (n) => r.resolveNs(n), resolveMx: (n) => r.resolveMx(n), resolveTxt: (n) => r.resolveTxt(n) };
-  })();
+  dnsClient = client ?? defaultDnsClient();
 }
 
 /** DKIM selectors probed by name: the deployed defaults of the major mail
@@ -77,6 +84,8 @@ interface EmailSecAnswer {
   verified: boolean;
   verdict: "assessed" | "domain_not_identified" | "domain_not_resolving" | "upstream_error";
   domain: string | null;
+  record_type: string | null;
+  lookup_ok: boolean | null;
   registered: boolean | null;
   mx_present: boolean | null;
   mx_hosts: string[] | null;
@@ -103,6 +112,8 @@ function answer(partial: Partial<EmailSecAnswer> & Pick<EmailSecAnswer, "verdict
     available: false,
     verified: false,
     domain: null,
+    record_type: null,
+    lookup_ok: null,
     registered: null,
     mx_present: null,
     mx_hosts: null,
@@ -135,6 +146,29 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const statedEmail = param(url, ["email", "address"]);
   const emailDomain = statedEmail?.includes("@") ? statedEmail.split("@").pop() : null;
   const domain = (emailDomain || statedDomain || domainFromQuestion(query) || "").toLowerCase().trim().replace(/\.+$/, "");
+  // EMAIL_SECURITY_GENERAL's request builder sends the record type it wants
+  // checked (e.g. MX or TXT). The scored field `lookup_ok` is true when that
+  // specific DNS lookup answered with status 0 (NOERROR) and false otherwise —
+  // the DNS status of the requested read, independent of the posture facts.
+  const recordType = (param(url, ["record_type", "type", "rrtype", "record"]) || "").trim().toUpperCase();
+
+  // Resolve the DNS query the intent's request builder names. Returns
+  // { lookup_ok } — true only when the resolver answered NOERROR.
+  const lookupRequested = async (): Promise<boolean> => {
+    const type = recordType || "NS";
+    const one = (name: string, fn: () => Promise<unknown>) =>
+      fn().then(
+        () => true,
+        () => false,
+      );
+    if (type === "MX") return one(domain, () => dnsClient.resolveMx(domain));
+    if (type === "DKIM" || type === "SPF") return one(domain, () => dnsClient.resolveTxt(domain));
+    if (type === "DMARC") return one(`_dmarc.${domain}`, () => dnsClient.resolveTxt(`_dmarc.${domain}`));
+    if (type === "A") return one(domain, () => (dnsClient.resolve4 ? dnsClient.resolve4(domain) : dnsClient.resolveNs(domain)));
+    if (type === "AAAA") return one(domain, () => (dnsClient.resolve6 ? dnsClient.resolve6(domain) : dnsClient.resolveNs(domain)));
+    if (type === "NS") return one(domain, () => dnsClient.resolveNs(domain));
+    return one(domain, () => dnsClient.resolveTxt(domain));
+  };
 
   if (!domain || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) {
     return NextResponse.json(
@@ -166,6 +200,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       dkimR = await Promise.all(DKIM_SELECTORS.map((sel) => settle(dnsClient.resolveTxt(`${sel}._domainkey.${domain}`))));
     }
 
+    // The intent's scored read: did the requested DNS lookup answer NOERROR?
+    const lookupOk = await lookupRequested();
+
     const nsRecords = nsR.ok ? nsR.value : null;
     const mxRecords = mxR.ok ? mxR.value : null;
     const apexTxt = txtR.ok ? joinTxt(txtR.value ?? []) : null;
@@ -180,6 +217,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           verified: true,
           verdict: unresolvable ? "domain_not_resolving" : "assessed",
           domain,
+          record_type: recordType || null,
+          lookup_ok: lookupOk,
           registered: false,
           mx_present: false,
           mx_hosts: [],
@@ -248,6 +287,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         verified: true,
         verdict: "assessed",
         domain,
+        record_type: recordType || null,
+        lookup_ok: lookupOk,
         registered: Boolean(nsRecords?.length),
         mx_present: mxPresent,
         mx_hosts: mxHosts,
