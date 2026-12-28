@@ -93,17 +93,23 @@ export function DeskEntry({ workflows }: { workflows: DeskWorkflowSummary[] }) {
   }, [refresh]);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
-      <header className="flex flex-wrap items-start justify-between gap-5">
-        <div className="max-w-[56ch]">
-          <p className="x-eyebrow">Deal Desk</p>
-          <h1 className="x-display-1 mt-3 text-balance text-ink">Investigate the deal, not just the payment.</h1>
-          <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
-            {workflows.length} specialised investigation workflows on one evidence engine: every verified fact carries
-            its signal, every gap is named, and nothing is presented as data that the network did not answer.
-          </p>
+    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
+      <header className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-8 sm:px-8 sm:py-10">
+        <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 size-64 rounded-full bg-teal/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-16 -left-12 size-56 rounded-full bg-amber/10 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-5">
+          <div className="max-w-[56ch]">
+            <p className="x-eyebrow">Deal Desk</p>
+            <h1 className="mt-2 text-[34px] font-semibold leading-[1.1] tracking-tight text-ink sm:text-[42px]">
+              Know who you are dealing with.
+            </h1>
+            <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
+              Four investigation workflows on one evidence engine. Every verified fact carries its source. Every gap is
+              named. Nothing is presented as data the network did not answer.
+            </p>
+          </div>
+          <WalletSignIn onSession={setSession} compact />
         </div>
-        <WalletSignIn onSession={setSession} compact />
       </header>
 
       <section aria-label="Investigation types" className="mt-8">
