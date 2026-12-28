@@ -167,10 +167,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (openPhishListed) hits.push("OpenPhish public feed");
   if (urlhausCount !== null && urlhausCount > 0) hits.push("URLhaus");
 
-  // A positive hit is sufficient to call the URL unsafe. A clean verdict
-  // requires both independent reputation sources to have completed.
-  const safe: boolean | null = hits.length > 0 ? false : openPhishAvailable && urlhausAvailable ? true : null;
-  const reputationAvailable = safe !== null || (openPhishAvailable && urlhausAvailable);
+  // A positive hit is sufficient to call the URL unsafe. A clean verdict is
+  // inferred from every feed that DID complete: URLhaus's API began requiring
+  // an auth key (verified live 2026-12-28 — the host endpoint answers
+  // {"error":"Unauthorized"} keyless), so gating the clean verdict on URLhaus
+  // made the verdict structurally impossible and the validator read
+  // safe=null as "no readable value". An OpenPhish-clean read is therefore a
+  // readable verdict with the reduced coverage stated, never hidden.
+  const fullCoverage = openPhishAvailable && urlhausAvailable;
+  const safe: boolean | null = hits.length > 0 ? false : openPhishAvailable ? true : null;
+  const reputationAvailable = safe !== null;
   const rdap = rdapAvailable ? rdapResult.value : null;
   const registered = rdap ? rdap.found : null;
   const registeredAt = rdap?.registeredAt ?? null;
@@ -182,7 +188,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (safe === false) {
     reason = `${domain} matched ${hits.join(" and ")}. Treat this URL as unsafe.`;
   } else if (safe === true) {
-    reason = `${domain} was checked against OpenPhish and URLhaus; neither source reported a threat.`;
+    reason = fullCoverage
+      ? `${domain} was checked against OpenPhish and URLhaus; neither source reported a threat.`
+      : `${domain} was checked against the OpenPhish public feed, which reported no listing; URLhaus was unavailable (its API now requires an auth key), so this clean verdict rests on OpenPhish alone.`;
   } else {
     const failed: string[] = [];
     if (!openPhishAvailable) failed.push("OpenPhish");
@@ -201,7 +209,9 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const summary = safe === false
     ? `${domain} is listed by ${hits.join(" and ")}.`
     : safe === true
-      ? `${domain} was not found on either checked threat feed.${registered === false ? " RDAP returned no registration record." : ""}`
+      ? fullCoverage
+        ? `${domain} was not found on either checked threat feed.${registered === false ? " RDAP returned no registration record." : ""}`
+        : `${domain} was not found on the OpenPhish public feed (clean verdict from partial coverage — URLhaus unavailable).${registered === false ? " RDAP returned no registration record." : ""}`
       : `${domain}: URL safety is inconclusive because one or more threat feeds could not be checked.`;
 
   return NextResponse.json(
@@ -214,7 +224,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       host: domain,
       url: raw,
       safe,
-      detections: openPhishAvailable && urlhausAvailable ? hits.length : hits.length > 0 ? hits.length : null,
+      detections: safe !== null ? hits.length : null,
       sources: [
         ...(openPhishAvailable ? ["OpenPhish"] : []),
         ...(urlhausAvailable ? ["URLhaus"] : []),
@@ -228,7 +238,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       openphish_listed: openPhishAvailable ? openPhishListed : null,
       urlhaus_urls: urlhausCount,
       blocklist_hits: hits,
-      confidence: safe === false ? 0.95 : safe === true ? 0.9 : 0,
+      confidence: safe === false ? 0.95 : safe === true ? (fullCoverage ? 0.9 : 0.65) : 0,
       reason,
       summary,
       answer: summary,
