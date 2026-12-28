@@ -1314,6 +1314,8 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 }
 .cg-modal {
   position: relative; width: 100%; max-width: 340px;
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
   display: flex; flex-direction: column; gap: 6px;
   background: rgba(8, 13, 24, 0.96); border: 1px solid var(--cg-edge-strong); border-radius: 16px;
   padding: 14px 16px 16px; color: var(--cg-ink);

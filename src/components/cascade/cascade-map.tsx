@@ -162,6 +162,10 @@ interface PopSeed {
   tone: PopTone;
   meta: { label: string; value: string }[];
   body?: string;
+  /** Longer text shown only in the details modal. */
+  fullBody?: string;
+  source?: string;
+  sourceUrl?: string;
   /** Label of the pinned card's action button. */
   cta?: string;
   onCta?: () => void;
@@ -199,12 +203,24 @@ export function CascadeMap({
   rippleEdges,
   anchorNote,
 }: CascadeMapProps) {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
+    const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
   const [grabbing, setGrabbing] = useState(false);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [modalSeed, setModalSeed] = useState<PopSeed | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!modalSeed) return;
+    const prev = document.activeElement as HTMLElement | null;
+    const modal = modalRef.current;
+    if (modal) {
+      const focusables = modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      (focusables[0] as HTMLElement | null)?.focus();
+    }
+    return () => { prev?.focus?.(); };
+  }, [modalSeed]);
   /* Hover preview card (mouse only) and pinned card (click / tap). The
    * pinned card is the user's choice: it stays open until the map background,
    * its × button or Escape releases it. */
@@ -579,6 +595,11 @@ export function CascadeMap({
       body: isSim
         ? "A model estimate from the stated assumptions. It is not evidence."
         : statement ? trim(statement, 170) : undefined,
+      fullBody: isSim
+        ? "A model estimate from the stated assumptions. It is not evidence."
+        : statement,
+      source: isSim ? undefined : n.evidence?.[0]?.source?.name,
+      sourceUrl: isSim ? undefined : n.evidence?.[0]?.source?.url,
       cta: "Open full details",
       onCta: () => onSelectNode(n.id),
     };
@@ -667,7 +688,7 @@ export function CascadeMap({
     );
   };
 
-  const renderEdge = (e: { from: string; to: string; status?: string; relation?: string; basis?: string }, isSim: boolean) => {
+  const renderEdge = (e: { from: string; to: string; status?: string; relation?: string; basis?: string; source?: { name: string; url?: string; date?: string } }, isSim: boolean) => {
     const a = byId.get(e.from) ?? (simNodeById.has(e.from) ? sim!.nodes.find((n) => n.id === e.from) : undefined);
     const b = byId.get(e.to) ?? (simNodeById.has(e.to) ? sim!.nodes.find((n) => n.id === e.to) : undefined);
     if (!a || !b) return null;
@@ -705,6 +726,9 @@ export function CascadeMap({
         ...(isSim ? [{ label: "Kind", value: "Model result, not evidence" }] : []),
       ],
       body: e.basis ? trim(e.basis, 170) : undefined,
+      fullBody: e.basis,
+      source: e.source?.name,
+      sourceUrl: e.source?.url,
     };
     return (
       <g key={seed.key} opacity={dim ? 0.14 : 1} style={{ transition: "opacity 160ms ease" }}>
@@ -917,6 +941,7 @@ export function CascadeMap({
                   },
                 ],
                 body: n.question ?? n.label,
+                fullBody: n.source ? `${n.question ?? n.label}\nSource: ${n.source}` : (n.question ?? n.label),
                 cta: "Open the receipt",
                 onCta: () => onSelectDiscoveryNode?.(n.id),
               };
@@ -1080,13 +1105,27 @@ export function CascadeMap({
         <div
           className="cg-modal-backdrop"
           onClick={() => setModalSeed(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { setModalSeed(null); return; }
+            if (e.key !== "Tab") return;
+            const modal = modalRef.current;
+            if (!modal) return;
+            const focusables = [...modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !(el as HTMLButtonElement).disabled);
+            if (!focusables.length) { e.preventDefault(); return; }
+            const first = focusables[0] as HTMLElement;
+            const last = focusables[focusables.length - 1] as HTMLElement;
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+          }}
         >
           <div
+            ref={modalRef}
             className="cg-modal"
             role="dialog"
             aria-modal="true"
             aria-label={modalSeed.title}
             onClick={(e) => e.stopPropagation()}
+            tabIndex={-1}
           >
             <button
               type="button"
@@ -1111,7 +1150,14 @@ export function CascadeMap({
                 ))}
               </div>
             )}
-            {modalSeed.body && <p className="cg-popcard-body">{modalSeed.body}</p>}
+            {(modalSeed.fullBody || modalSeed.body) && (
+              <p className="cg-popcard-body">{modalSeed.fullBody || modalSeed.body}</p>
+            )}
+            {modalSeed.source && (
+              <a className="cg-source" href={modalSeed.sourceUrl || undefined} target="_blank" rel="noreferrer">
+                Source: {modalSeed.source}
+              </a>
+            )}
             {modalSeed.onCta && (
               <button
                 type="button"
