@@ -265,10 +265,23 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     const spfStrict = spfQualifier === "-" || spfQualifier === "~";
     const dmarcRecord = (dmarcTxt ?? []).find((t) => t.toLowerCase().startsWith("v=dmarc1")) ?? null;
     const dmarcPolicy = dmarcRecord?.match(/\bp=([a-z]+)/i)?.[1]?.toLowerCase() ?? null;
-    const dkimFound = DKIM_SELECTORS.filter((_, i) => {
-      const r = dkimR[i];
-      return r.ok && (r.value ?? []).some((rec) => rec.join("").toLowerCase().startsWith("v=dkim1"));
-    });
+    // DKIM "found" requires a REAL public key: a DKIM record whose p= tag is
+    // empty means "no key / revoked" (RFC 6376 §3.6.1) — wildcard zones like
+    // example.com answer every selector with "v=DKIM1; p=", and counting
+    // those as published selectors would claim DKIM validity that does not
+    // exist. Empty-key hits are reported honestly instead of counted.
+    const hasDkimKey = (rec: string): boolean => {
+      const p = rec.match(/\bp=\s*([^;]*)/i)?.[1]?.trim() ?? "";
+      return p.length > 0;
+    };
+    const dkimRec = (r: { ok: boolean; value: string[][] | null } | undefined) =>
+      r?.ok ? (r.value ?? []).map((chunks) => chunks.join("").toLowerCase()) : [];
+    const dkimFound = DKIM_SELECTORS.filter((_, i) =>
+      dkimRec(dkimR[i]).some((rec) => rec.startsWith("v=dkim1") && hasDkimKey(rec)),
+    );
+    const dkimEmptyKey = DKIM_SELECTORS.filter((_, i) =>
+      dkimRec(dkimR[i]).some((rec) => rec.startsWith("v=dkim1") && !hasDkimKey(rec)),
+    );
 
     const spoofable = !spfRecord || spfQualifier === "+" || spfQualifier === "?" || !dmarcRecord || dmarcPolicy === "none" || dmarcPolicy === null;
     // "protected" gates on the published policies alone (DMARC reject with a
@@ -288,8 +301,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     facts.push(spfRecord ? `SPF present (all-qualifier ${spfQualifier ?? "absent"})` : "no SPF record");
     facts.push(dmarcRecord ? `DMARC p=${dmarcPolicy ?? "unspecified"}` : "no DMARC record");
     facts.push(dkimFound.length
-      ? `DKIM selectors found: ${dkimFound.join(", ")}`
-      : `no DKIM record publicly discoverable under the ${DKIM_SELECTORS.length} common selector names probed (DKIM may still exist on an unpublished selector — absence here is not proof of absence)`);
+      ? `DKIM selectors with published keys found: ${dkimFound.join(", ")}${dkimEmptyKey.length ? ` (plus ${dkimEmptyKey.length} selector name(s) answering with empty-key DKIM records — p= empty, no valid key)` : ""}`
+      : dkimEmptyKey.length
+        ? `no selector with a published DKIM key among the ${DKIM_SELECTORS.length} common names probed — the ${dkimEmptyKey.length} name(s) that answered carry empty-key DKIM records (p= empty, i.e. revoked/no key), so no valid DKIM is discoverable`
+        : `no DKIM record publicly discoverable under the ${DKIM_SELECTORS.length} common selector names probed (DKIM may still exist on an unpublished selector — absence here is not proof of absence)`);
     const posture = label === "protected"
       ? "spoof-resistant posture"
       : label === "partial"
