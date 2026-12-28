@@ -11,7 +11,7 @@
  * collapsible sections so the first read stays simple. Confirmed / reported /
  * modelled / unknown / simulated stay visually distinct everywhere.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Download, LocateFixed, MapPin, Pause, Play } from "lucide-react";
 
 import { CascadeMap } from "@/components/cascade/cascade-map";
@@ -511,9 +511,20 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const selectNode = (id: string) => {
     setSelectedNodeId(id);
     setTab("affected");
+    window.setTimeout(scrollDossierTop, 60);
   };
 
   const askLabel = engineMode === "circumstances" ? "Start with your own situation" : "Start with an incident";
+
+  const dossierBodyRef = useRef<HTMLDivElement | null>(null);
+  const scrollDossierTop = useCallback(() => {
+    const el = dossierBodyRef.current;
+    if (el) el.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    scrollDossierTop();
+  }, [tab, scrollDossierTop]);
 
   return (
     <div className="cg w-full">
@@ -740,7 +751,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               discoveryNodes={showEngineOverlay && discoveryView ? discoveryView.nodes : undefined}
               discoveryEdges={showEngineOverlay && discoveryView ? discoveryView.edges : undefined}
               selectedDiscoveryId={engineSelected}
-              onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); }}
+              onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); window.setTimeout(scrollDossierTop, 60); }}
               rippleEdges={showEngineOverlay ? rippleEdges : undefined}
               anchorNote={showEngineOverlay ? anchorNote : null}
             />
@@ -774,7 +785,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
           </div>
 
           {/* ── dossier panel ─────────────────────────────────────── */}
-          <aside className="cg-dossier cg-scroll flex w-full flex-col gap-3.5 p-4 lg:overflow-y-auto">
+          <aside className="cg-dossier flex w-full flex-col overflow-hidden">
             <div className="cg-seg cg-seg-tabs" role="tablist" aria-label="Panel">
               {TABS.map((t) => (
                 <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
@@ -782,6 +793,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 </button>
               ))}
             </div>
+            <div ref={dossierBodyRef} className="cg-dossier-body cg-scroll flex-1 overflow-y-auto p-4">
 
             {/* ── Happening ───────────────────────────────────────── */}
             {tab === "happening" && incident && (
@@ -1474,8 +1486,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               </>
             )}
 
+            </div>
+
             {/* panel footer */}
-            <div className="mt-auto flex flex-col gap-2 border-t border-edge pt-4">
+            <div className="flex flex-col gap-2 border-t border-edge pt-4 px-4 pb-4">
               <button type="button" className="cg-btn cg-btn-solid w-full" onClick={exportNow} title="Download the dated evidence brief for this incident">
                 <Download size={15} aria-hidden /> Download evidence brief
               </button>
