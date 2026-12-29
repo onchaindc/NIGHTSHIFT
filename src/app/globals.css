@@ -1313,6 +1313,9 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   will-change: transform;
 }
 @keyframes cg-cardin { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (max-width: 640px) {
+  .cg-popcard { left: 8px !important; right: 8px !important; top: auto !important; bottom: 8px !important; width: auto !important; max-height: 45vh; }
+}
 .cg-popcard-pinned { pointer-events: auto; border-color: color-mix(in srgb, var(--cg-teal) 46%, rgba(245, 242, 235, 0.2)); }
 .cg-popcard-head { display: flex; align-items: flex-start; gap: 7px; }
 .cg-popcard-dot { width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; flex: none; background: var(--cg-ink-faint); }
