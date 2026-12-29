@@ -747,12 +747,19 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     return { nodes: incident.nodes, edges: incident.edges };
   }, [incident, mode, replayStepIso]);
 
-  /** Map-coordinate bbox of the incident graph, plus any discovery overlay
-   *  nodes when the investigation is on the map, for the fly-to focus. */
+  /** Map-coordinate bbox for the fly-to focus, aware of the active mode:
+   *  Now uses the incident (plus discovery overlay), What if uses the
+   *  simulated nodes, Replay uses the replayed nodes. */
   const focusBBox = useMemo(() => {
     if (!incident) return null;
-    const pts: { x: number; y: number }[] = incident.nodes.map((n) => project(n.lng, n.lat));
-    if (showEngineOverlay && discoveryView) {
+    let sourceNodes: { lng: number; lat: number }[] = incident.nodes;
+    if (mode === "detonate" && sim && sim.nodes.length) {
+      sourceNodes = sim.nodes;
+    } else if (mode === "replay" && graph.nodes.length) {
+      sourceNodes = graph.nodes;
+    }
+    const pts: { x: number; y: number }[] = sourceNodes.map((n) => project(n.lng, n.lat));
+    if (mode !== "detonate" && mode !== "replay" && showEngineOverlay && discoveryView) {
       for (const n of discoveryView.nodes) pts.push({ x: n.x, y: n.y });
     }
     if (!pts.length) return null;
@@ -762,7 +769,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       minY: Math.min(...pts.map((p) => p.y)),
       maxY: Math.max(...pts.map((p) => p.y)),
     };
-  }, [incident, showEngineOverlay, discoveryView]);
+  }, [incident, mode, sim, graph, showEngineOverlay, discoveryView]);
 
   /* When a run lands its discovery overlay on the map, fly once so the
      result is in view instead of stranded off-screen (mobile especially). */
@@ -777,6 +784,25 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     lastFlownDiscoveryRef.current = key;
     setFocusNonce((n) => n + 1);
   }, [showEngineOverlay, discoveryView]);
+
+  /* Fly once when a What-if simulation lands, and once when Replay starts,
+     so the map shows the affected view instead of the idle incident. */
+  const lastFlownSimRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (mode !== "detonate" || !sim) { lastFlownSimRef.current = null; return; }
+    const key = `${sim.originId}-${sim.horizonHours}-${sim.scenario}`;
+    if (lastFlownSimRef.current === key) return;
+    lastFlownSimRef.current = key;
+    setFocusNonce((n) => n + 1);
+  }, [mode, sim]);
+
+  const replayFlownRef = useRef(false);
+  useEffect(() => {
+    if (mode !== "replay") { replayFlownRef.current = false; return; }
+    if (replayFlownRef.current || !replayStepIso) return;
+    replayFlownRef.current = true;
+    setFocusNonce((n) => n + 1);
+  }, [mode, replayStepIso]);
 
   /* Live miner receipts for the selected incident. */
   useEffect(() => {
