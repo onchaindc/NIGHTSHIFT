@@ -331,6 +331,48 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
       const h = Math.max(1, Math.round(rect.height));
       clone.setAttribute("width", String(w));
       clone.setAttribute("height", String(h));
+      clone.removeAttribute("class");
+      const ns = "http://www.w3.org/2000/svg";
+      const wrap = wrapRef.current;
+      const cs = wrap ? getComputedStyle(wrap) : null;
+      const vars = [
+        "--cg-ocean-0", "--cg-ocean-1", "--cg-ocean-2", "--cg-land-0", "--cg-land-1", "--cg-land-2",
+        "--cg-coast", "--cg-grid", "--cg-amber", "--cg-teal", "--cg-risk", "--cg-violet",
+        "--cg-ink", "--cg-ink-soft", "--cg-ink-faint", "--cg-edge", "--cg-edge-strong", "--cg-panel", "--cg-panel-2",
+      ];
+      const varCss = vars.map((name) => `${name}: ${cs?.getPropertyValue(name).trim() || ""};`).join(" ");
+      const css = document.createElementNS(ns, "style");
+      css.textContent = `svg{${varCss}}`;
+      clone.insertBefore(css, clone.firstChild);
+      // Recreate the wrapper's sea gradient, since it lives in CSS outside the SVG.
+      const vb = (clone.getAttribute("viewBox") ?? "").split(/\s+/).map(Number);
+      if (vb.length === 4 && vb.every((n) => Number.isFinite(n))) {
+        const defs = clone.querySelector("defs") ?? clone.insertBefore(document.createElementNS(ns, "defs"), clone.firstChild);
+        const sea = document.createElementNS(ns, "radialGradient");
+        sea.setAttribute("id", "cg-sea");
+        sea.setAttribute("cx", "58%");
+        sea.setAttribute("cy", "22%");
+        sea.setAttribute("r", "120%");
+        const stops: Array<[string, string]> = [
+          ["0%", cs?.getPropertyValue("--cg-ocean-1").trim() || "#15305a"],
+          ["48%", cs?.getPropertyValue("--cg-ocean-0").trim() || "#0b1a33"],
+          ["100%", cs?.getPropertyValue("--cg-ocean-2").trim() || "#04070e"],
+        ];
+        for (const [off, color] of stops) {
+          const s = document.createElementNS(ns, "stop");
+          s.setAttribute("offset", off);
+          s.setAttribute("stop-color", color);
+          sea.appendChild(s);
+        }
+        defs.appendChild(sea);
+        const bg = document.createElementNS(ns, "rect");
+        bg.setAttribute("x", String(vb[0]));
+        bg.setAttribute("y", String(vb[1]));
+        bg.setAttribute("width", String(vb[2]));
+        bg.setAttribute("height", String(vb[3]));
+        bg.setAttribute("fill", "url(#cg-sea)");
+        clone.insertBefore(bg, clone.firstChild);
+      }
       const serializer = new XMLSerializer();
       const svgStr = serializer.serializeToString(clone);
       const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
@@ -343,6 +385,9 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
         const ctx = canvas.getContext("2d");
         if (ctx) {
           ctx.scale(2, 2);
+          // Fill the letterbox area too, so the saved image has no white bands.
+          ctx.fillStyle = getComputedStyle(wrapRef.current ?? document.documentElement).getPropertyValue("--cg-ocean-2").trim() || "#04070e";
+          ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
         }
         URL.revokeObjectURL(url);
