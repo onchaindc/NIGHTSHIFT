@@ -747,10 +747,14 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     return { nodes: incident.nodes, edges: incident.edges };
   }, [incident, mode, replayStepIso]);
 
-  /** Map-coordinate bbox of the incident graph, for the fly-to focus. */
+  /** Map-coordinate bbox of the incident graph, plus any discovery overlay
+   *  nodes when the investigation is on the map, for the fly-to focus. */
   const focusBBox = useMemo(() => {
     if (!incident) return null;
-    const pts = incident.nodes.map((n) => project(n.lng, n.lat));
+    const pts: { x: number; y: number }[] = incident.nodes.map((n) => project(n.lng, n.lat));
+    if (showEngineOverlay && discoveryView) {
+      for (const n of discoveryView.nodes) pts.push({ x: n.x, y: n.y });
+    }
     if (!pts.length) return null;
     return {
       minX: Math.min(...pts.map((p) => p.x)),
@@ -758,7 +762,21 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       minY: Math.min(...pts.map((p) => p.y)),
       maxY: Math.max(...pts.map((p) => p.y)),
     };
-  }, [incident]);
+  }, [incident, showEngineOverlay, discoveryView]);
+
+  /* When a run lands its discovery overlay on the map, fly once so the
+     result is in view instead of stranded off-screen (mobile especially). */
+  const lastFlownDiscoveryRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showEngineOverlay || !discoveryView) {
+      lastFlownDiscoveryRef.current = null;
+      return;
+    }
+    const key = discoveryView.nodes.map((n) => n.id).join(",");
+    if (lastFlownDiscoveryRef.current === key) return;
+    lastFlownDiscoveryRef.current = key;
+    setFocusNonce((n) => n + 1);
+  }, [showEngineOverlay, discoveryView]);
 
   /* Live miner receipts for the selected incident. */
   useEffect(() => {

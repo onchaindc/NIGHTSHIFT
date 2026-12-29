@@ -522,7 +522,7 @@ export function CascadeMap({
   const maxLabelLen = zoomPctCalc >= 150 ? 30 : 22;
 
   const labelPill = (text: string, x: number, y: number, strong: boolean, approx?: boolean) => {
-    const t = `${trim(text, 34)}${approx ? " (approx.)" : ""}`;
+    const t = `${trim(text, 26)}${approx ? " (approx.)" : ""}`;
     const w = Math.min(280, 16 + t.length * 6.3);
     return (
       <g transform={`translate(${x}, ${y - 11})`} style={{ pointerEvents: "none" }}>
@@ -959,7 +959,7 @@ export function CascadeMap({
                   ? "Location not stated — layout only"
                   : n.label
                 : n.question ?? n.label;
-              const short = trim(label, 40);
+              const short = trim(label, 24);
               const tone: PopTone =
                 n.status === "confirmed" ? "amber" : n.status === "exposed" ? "risk" : n.status === "unknown" ? "faint" : "teal";
               const seed: PopSeed = {
@@ -1011,18 +1011,20 @@ export function CascadeMap({
                       vectorEffect="non-scaling-stroke"
                     />
                   )}
-                  <text
-                    x={isSeed ? n.x - r - 5 : n.x + r + 5}
-                    y={n.y + 3.5}
-                    fontSize={9.5}
-                    fontWeight={isSeed ? 700 : 550}
-                    textAnchor={isSeed ? "end" : "start"}
-                    fill={isSeed ? "var(--cg-ink)" : "var(--cg-ink-soft)"}
-                    stroke="rgba(5,9,17,0.9)" strokeWidth={3.2} paintOrder="stroke"
-                    style={{ pointerEvents: "none" }}
-                  >
-                    {short}
-                  </text>
+                  {zoomPctCalc >= 180 || selected || isSeed ? (
+                    <text
+                      x={isSeed ? n.x - r - 5 : n.x + r + 5}
+                      y={n.y + 3.5}
+                      fontSize={9.5}
+                      fontWeight={isSeed ? 700 : 550}
+                      textAnchor={isSeed ? "end" : "start"}
+                      fill={isSeed ? "var(--cg-ink)" : "var(--cg-ink-soft)"}
+                      stroke="rgba(5,9,17,0.9)" strokeWidth={3.2} paintOrder="stroke"
+                      style={{ pointerEvents: "none" }}
+                    >
+                      {short}
+                    </text>
+                  ) : null}
                 </g>
               );
             })}
