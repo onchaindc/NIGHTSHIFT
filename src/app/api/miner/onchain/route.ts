@@ -27,9 +27,10 @@ import { minerRoute } from "@/lib/miner-activity";
  *   registry + resolver (ENS lives on ethereum); a bare 0x address without a
  *   chain is chain_not_identified, never a guessed default.
  *
- * House rules: keyless public RPCs only; failed reads are upstream_error
- * with the scored field null; unknown identifiers are honest negatives; the
- * symbol a token contract reports wins over any map label.
+ * House rules (deployment marker onchain-archive-r3): keyless public RPCs
+ * only; failed reads are upstream_error with the scored field null; unknown
+ * identifiers are honest negatives; the symbol a token contract reports wins
+ * over any map label.
  */
 
 export const runtime = "nodejs";
