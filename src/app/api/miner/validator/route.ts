@@ -12,12 +12,14 @@ import { minerRoute } from "@/lib/miner-activity";
  * state — at HEAD, or at the question's named epoch ("as of epoch N" →
  * state slot N*32) with an explicit pruned-state note and a head fallback,
  * never an interpolated figure. Effective balance is mirrored in GWEI
- * (effective_balance_gwei) because payout models ask in gwei, not ETH. The
- * scored fields are the chain-derived numbers themselves. An
- * identifier with no validator is validator_not_found — the honest negative.
- * Per-epoch attestation effectiveness needs a specialised indexer; where we
- * cannot measure it we report null, never a guess. Cached 5 min for the
- * public node's rate limits.
+ * (effective_balance_gwei) because payout models ask in gwei, not ETH, and
+ * the canonical scored field name `effective_balance` carries the same gwei
+ * number (node schema: unit gwei, range 0..2.1e12). The scored fields are
+ * the chain-derived numbers themselves. An identifier with no validator is
+ * validator_not_found — the honest negative. Per-epoch attestation
+ * effectiveness needs a specialised indexer; where we cannot measure it we
+ * report null, never a guess. Cached 5 min for the public node's rate
+ * limits.
  */
 
 export const runtime = "nodejs";
@@ -39,6 +41,7 @@ interface ValidatorAnswer {
   balance_gwei: number | null;
   effective_balance_eth: number | null;
   effective_balance_gwei: number | null;
+  effective_balance: number | null;
   requested_epoch: number | null;
   read_state: string | null;
   activation_epoch: number | null;
@@ -62,6 +65,7 @@ function answer(partial: Partial<ValidatorAnswer> & Pick<ValidatorAnswer, "verdi
     balance_gwei: null,
     effective_balance_eth: null,
     effective_balance_gwei: null,
+    effective_balance: null,
     requested_epoch: null,
     read_state: null,
     activation_epoch: null,
@@ -226,6 +230,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       balance_gwei: Number.isFinite(balanceGwei) ? balanceGwei : null,
       effective_balance_eth: effectiveBalanceEth,
       effective_balance_gwei: effectiveBalanceGwei,
+      effective_balance: effectiveBalanceGwei,
       requested_epoch: requestedEpoch,
       read_state: readState,
       activation_epoch: Number.isFinite(activationEpoch) ? activationEpoch : null,
