@@ -4,7 +4,7 @@ import { recordTerminalOutcome } from "@/lib/terminal/store";
 import { payerFromSettlement } from "@/lib/terminal/activity";
 import { normalizeAskPath } from "@/lib/terminal/paths";
 import { userAddressFromRequest } from "@/lib/api/auth";
-import type { AskRequestSpec, ExecuteOutcome } from "@/lib/terminal/ask";
+import { assembleAskBody, type AskRequestSpec, type ExecuteOutcome } from "@/lib/terminal/ask";
 import type { TelegraphReceipt } from "@/lib/engine/types";
 
 /** POST /api/terminal/complete — send a signed payment, record activity, return the answer. */
@@ -89,6 +89,10 @@ export async function POST(req: Request) {
 
   const payload = (input.body ?? {}) as Record<string, unknown>;
   const spec = specFromPayload(payload);
+  const checked = assembleAskBody(spec);
+  if ("error" in checked) {
+    return NextResponse.json({ error: checked.error }, { status: 400 });
+  }
   const claimedPayer = normalizePayer(input.payer);
   // Trust boundary: the claimed payer is only usable for attribution when the
   // caller's own signed-in session matches it.

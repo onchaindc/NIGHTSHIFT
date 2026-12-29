@@ -62,12 +62,11 @@ export async function POST(req: Request) {
   const spec = specFromBody(parsedBody);
 
   const assembled = assembleAskBody(spec);
-  let requestPreview: { path: string; body: unknown } | { error: string };
   if ("error" in assembled) {
-    requestPreview = { error: assembled.error };
-  } else {
-    requestPreview = { path: assembled.urlPath, body: assembled.body };
+    // Local input validation failed: nothing is sent to the node.
+    return NextResponse.json({ status: "invalid", detail: assembled.error, request: { error: assembled.error } }, { status: 400 });
   }
+  const requestPreview = { path: assembled.urlPath, body: assembled.body };
 
   // The Terminal pays from the user's wallet. Prefer the escrow rail when the
   // node offers it so Ethereum Sepolia test USDC can pay without requiring a

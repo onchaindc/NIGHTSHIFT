@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { telegraphNodeUrl, telegraphFetch, decodeChallenge, escrowEvmOffer, exactEvmOffer } from "@/lib/telegraph/client";
 import { normalizeAskPath } from "@/lib/terminal/paths";
+import { assembleAskBody } from "@/lib/terminal/ask";
 
 /** POST /api/terminal/challenge — return the live x402 challenge for client signing. */
 export async function POST(req: Request) {
@@ -15,6 +16,13 @@ export async function POST(req: Request) {
   const urlPath = normalizeAskPath(body.urlPath ?? "/engine/v1/ask");
   if (!urlPath) {
     return NextResponse.json({ error: "only /engine/v1/ask paths are allowed" }, { status: 400 });
+  }
+  const rawBody = body.body && typeof body.body === "object" && !Array.isArray(body.body) && "rawBody" in body.body
+    ? (body.body as { rawBody?: unknown }).rawBody
+    : body.body ?? {};
+  const checked = assembleAskBody({ rawBody });
+  if ("error" in checked) {
+    return NextResponse.json({ error: checked.error, status: 0 }, { status: 400 });
   }
 
   const node = telegraphNodeUrl();

@@ -10,6 +10,7 @@
  */
 
 import { DESK_WORKFLOWS } from "@/lib/desk/workflows";
+import { buyerFieldProblem } from "@/lib/input-guard";
 import type { AcpServiceInput, AcpServiceOffering } from "./types";
 
 /**
@@ -97,6 +98,8 @@ export interface RequirementValidation {
   /** The subject fields, exactly as a desk form submission. */
   subject: Record<string, string>;
   missing: string[];
+  /** Fields whose value is present but invalid (bad jurisdiction, no letters, too long). */
+  invalid: string[];
   unknown: string[];
   error: string | null;
 }
@@ -109,6 +112,7 @@ export interface RequirementValidation {
  */
 export function validateRequirement(offering: AcpServiceOffering, requirement: Record<string, unknown>): RequirementValidation {
   const missing: string[] = [];
+  const invalid: string[] = [];
   const subject: Record<string, string> = {};
   const unknown: string[] = [];
   const known = new Set(offering.inputs.map((i) => i.name));
@@ -122,16 +126,27 @@ export function validateRequirement(offering: AcpServiceOffering, requirement: R
       missing.push(field.name);
       continue;
     }
+    const problem = buyerFieldProblem(field, value);
+    if (problem) {
+      invalid.push(`${field.label}: ${problem}`);
+      continue;
+    }
     subject[field.name] = String(value).trim();
   }
   for (const key of Object.keys(requirement)) {
     if (!known.has(key)) unknown.push(key);
   }
   return {
-    ok: missing.length === 0,
+    ok: missing.length === 0 && invalid.length === 0,
     subject,
     missing,
+    invalid,
     unknown,
-    error: missing.length > 0 ? `missing required input(s): ${missing.join(", ")}` : null,
+    error:
+      missing.length > 0
+        ? `missing required input(s): ${missing.join(", ")}`
+        : invalid.length > 0
+          ? invalid.join("; ")
+          : null,
   };
 }

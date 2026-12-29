@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { engineBudgetCapUsd, engineKillSwitch, runFromSeed } from "@/lib/cascade/engine";
+import { hasWords } from "@/lib/input-guard";
 
 /**
  * POST /api/cascade/engine — the Cascade dynamic discovery engine.
@@ -44,6 +45,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (seedFinding.length < 10 || seedFinding.length > 500) {
     return NextResponse.json(
       { error: "seedFinding must be 10..500 characters — the finding text the questions grow from" },
+      { status: 400 },
+    );
+  }
+  if (!hasWords(seedFinding)) {
+    return NextResponse.json(
+      { error: "seedFinding needs real words — at least 2 letters. Describe what happened and try again." },
       { status: 400 },
     );
   }

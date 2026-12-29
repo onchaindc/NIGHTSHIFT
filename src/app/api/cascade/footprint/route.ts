@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { jsonHeaders } from "@/lib/minerx";
 import { FOOTPRINT_PRESETS, footprintExposure, calibrationSet, type FootprintProfile } from "@/lib/cascade/cascade-ui";
+import { hasWords, MAX_PROFILE_NAME_CHARS } from "@/lib/input-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -40,8 +41,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!body || typeof body.name !== "string" || !body.name.trim()) {
     return NextResponse.json({ error: "profile_name_required", presets: FOOTPRINT_PRESETS }, { status: 400, headers: jsonHeaders(0) });
   }
+  const profileName = body.name.trim();
+  if (profileName.length > MAX_PROFILE_NAME_CHARS || !hasWords(profileName)) {
+    return NextResponse.json(
+      {
+        error: `Profile name needs real words (at least 2 letters) and must be ${MAX_PROFILE_NAME_CHARS} characters or fewer.`,
+        presets: FOOTPRINT_PRESETS,
+      },
+      { status: 400, headers: jsonHeaders(0) },
+    );
+  }
   const result = footprintExposure({
-    name: body.name,
+    name: profileName,
     sectors: Array.isArray(body.sectors) ? body.sectors.map(String) : [],
     dependencies: Array.isArray(body.dependencies) ? body.dependencies.map(String) : [],
     regions: Array.isArray(body.regions) ? body.regions.map(String) : [],

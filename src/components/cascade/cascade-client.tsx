@@ -44,6 +44,7 @@ import {
 } from "@/lib/cascade/discovery-view";
 import { circumstanceAnchor } from "@/lib/cascade/circumstances";
 import type { Incident } from "@/lib/cascade/incidents";
+import { hasWords } from "@/lib/input-guard";
 
 export interface CascadeSeed {
   incidents: Incident[];
@@ -139,8 +140,8 @@ function statusChip(status: string) {
   return <Chip tone={statusTone(status)}>{statusLabel(status)}</Chip>;
 }
 
-/** Clickable example situations. They are example INPUTS: each click runs the
- *  live engine — nothing about the outcome is predefined. */
+/** Clickable example situations. They are example INPUTS: each click only
+ *  fills the text box. The user presses Investigate to run the engine. */
 const CIRCUMSTANCE_EXAMPLES = [
   { short: "Strawberry stand in WA", full: "I sell strawberries at a roadside stand in Western Australia." },
   { short: "Apples and FedEx", full: "I sell apples and use FedEx for deliveries." },
@@ -150,6 +151,27 @@ const CIRCUMSTANCE_EXAMPLES = [
 
 function cap(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** A failure shown to the user: the server's plain reason when it gave one. */
+interface CascadeError {
+  message: string;
+  retry: boolean;
+}
+
+const NETWORK_ERROR = "Could not reach the server. Check your connection and try again.";
+
+/** Keep a 4xx server reason (`error` in the JSON body) and never offer a retry for it. */
+function cascadeFailure(status: number, body: unknown, retryFallback: string): CascadeError {
+  const reason =
+    body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
+      ? (body as { error: string }).error.trim()
+      : "";
+  if (status === 408 || status === 429 || status >= 500) {
+    const fallback = status === 429 ? "Too many requests right now. Wait a moment and try again." : retryFallback;
+    return { message: reason || fallback, retry: true };
+  }
+  return { message: reason || "The request was refused. Check the text and try again.", retry: false };
 }
 
 export function CascadeClient({ seed }: { seed: CascadeSeed }) {
@@ -167,7 +189,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [horizon, setHorizon] = useState<HorizonHours>(24);
   const [scenario, setScenario] = useState<Scenario>("baseline");
   const [simBusy, setSimBusy] = useState(false);
-  const [simError, setSimError] = useState<string | null>(null);
+  const [simError, setSimError] = useState<CascadeError | null>(null);
 
   const [stepIndex, setStepIndex] = useState<number>(Number.MAX_SAFE_INTEGER);
   const [playing, setPlaying] = useState(false);
@@ -207,7 +229,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
    * from its own entities → real miner asks → receipted edge list. */
   const [engineRun, setEngineRun] = useState<EngineRun | null>(null);
   const [engineBusy, setEngineBusy] = useState(false);
-  const [engineError, setEngineError] = useState<string | null>(null);
+  const [engineError, setEngineError] = useState<CascadeError | null>(null);
   const [seedText, setSeedText] = useState("");
   const [engineMaxQ, setEngineMaxQ] = useState(6);
   /* Two directions of investigation: start from the user's OWN circumstances,
@@ -226,6 +248,132 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   /* Follow-up answers: the user types an ANSWER per question — appended to
    * their description as a labelled line, not the question text itself. */
   const [followUpAnswer, setFollowUpAnswer] = useState<Record<number, string>>({});
+  const [restored, setRestored] = useState(false);
+  const skipNextSeedResetRef = useRef(false);
+  const engineInFlightRef = useRef(false);
+  const simInFlightRef = useRef(false);
+  const discInFlightRef = useRef(false);
+  const fpInFlightRef = useRef(false);
+
+  /* Browser Back or Forward remounts this page. Keep the view in
+     sessionStorage so typed text and the last receipted run come back. */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let hadSnapshot = false;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const explicit = ["share", "run", "incident", "mode", "tab", "seed"].some((key) => params.has(key));
+      const raw = explicit ? null : window.sessionStorage.getItem("nightshift.cascade.view.v1");
+      if (raw) {
+        const snap = JSON.parse(raw) as Record<string, unknown>;
+        if (snap && typeof snap === "object") {
+          if (typeof snap.incidentId === "string" && seed.incidents.some((i) => i.id === snap.incidentId)) {
+            setIncidentId(snap.incidentId);
+          }
+          if (snap.mode === "live" || snap.mode === "detonate" || snap.mode === "replay") setMode(snap.mode);
+          if (snap.tab === "happening" || snap.tab === "affected" || snap.tab === "ask" || snap.tab === "footprint") {
+            setTab(snap.tab);
+          }
+          if (snap.selectedNodeId === null || typeof snap.selectedNodeId === "string") {
+            setSelectedNodeId(snap.selectedNodeId);
+          }
+          if (typeof snap.simTarget === "string") setSimTarget(snap.simTarget);
+          if (snap.horizon === 24 || snap.horizon === 168 || snap.horizon === 720) setHorizon(snap.horizon);
+          if (snap.scenario === "best" || snap.scenario === "baseline" || snap.scenario === "worst") {
+            setScenario(snap.scenario);
+          }
+          if (snap.engineMode === "incident" || snap.engineMode === "circumstances") setEngineMode(snap.engineMode);
+          if (typeof snap.engineMaxQ === "number") setEngineMaxQ(Math.min(6, Math.max(1, Math.round(snap.engineMaxQ))));
+          if (typeof snap.seedText === "string") setSeedText(snap.seedText);
+          if (snap.discScenario === "best" || snap.discScenario === "baseline" || snap.discScenario === "worst") {
+            setDiscScenario(snap.discScenario);
+          }
+          if (snap.bridgeOverrides && typeof snap.bridgeOverrides === "object" && !Array.isArray(snap.bridgeOverrides)) {
+            setBridgeOverrides(snap.bridgeOverrides as Record<string, boolean>);
+          }
+          if (snap.followUpAnswer && typeof snap.followUpAnswer === "object" && !Array.isArray(snap.followUpAnswer)) {
+            setFollowUpAnswer(snap.followUpAnswer as Record<number, string>);
+          }
+          if (snap.profile && typeof snap.profile === "object" && typeof (snap.profile as { name?: unknown }).name === "string") {
+            setProfile(snap.profile as FootprintProfile);
+          }
+          if (snap.engineRun && typeof snap.engineRun === "object" && Array.isArray((snap.engineRun as { nodes?: unknown }).nodes)) {
+            setEngineRun(snap.engineRun as EngineRun);
+          }
+          if (snap.engineSelected === null || typeof snap.engineSelected === "string") {
+            setEngineSelected(snap.engineSelected);
+          }
+          if (
+            snap.whatIf &&
+            typeof snap.whatIf === "object" &&
+            Array.isArray((snap.whatIf as { run?: { nodes?: unknown } }).run?.nodes)
+          ) {
+            setWhatIf(snap.whatIf as { target: string; scenario: Scenario; run: EngineRun; assumptions: string[] });
+          }
+          if (snap.disc && typeof snap.disc === "object") setDisc(snap.disc as DiscoveryPassView);
+          if (snap.fp && typeof snap.fp === "object") setFp(snap.fp as FootprintResult);
+          hadSnapshot = true;
+        }
+      }
+    } catch {
+      /* a damaged snapshot is ignored; the page starts clean */
+    }
+    if (hadSnapshot) skipNextSeedResetRef.current = true;
+    setRestored(true);
+  }, [seed.incidents]);
+
+  useEffect(() => {
+    if (!restored) return;
+    try {
+      window.sessionStorage.setItem(
+        "nightshift.cascade.view.v1",
+        JSON.stringify({
+          mode,
+          tab,
+          incidentId,
+          selectedNodeId,
+          simTarget,
+          horizon,
+          scenario,
+          engineMode,
+          engineMaxQ,
+          seedText,
+          engineRun,
+          engineSelected,
+          discScenario,
+          bridgeOverrides,
+          followUpAnswer,
+          profile,
+          whatIf,
+          disc,
+          fp,
+        }),
+      );
+    } catch {
+      /* storage unavailable: the page still works; back restores nothing */
+    }
+  }, [
+    restored,
+    mode,
+    tab,
+    incidentId,
+    selectedNodeId,
+    simTarget,
+    horizon,
+    scenario,
+    engineMode,
+    engineMaxQ,
+    seedText,
+    engineRun,
+    engineSelected,
+    discScenario,
+    bridgeOverrides,
+    followUpAnswer,
+    profile,
+    whatIf,
+    disc,
+    fp,
+  ]);
 
   const incident = useMemo(() => seed.incidents.find((i) => i.id === incidentId) ?? seed.incidents[0], [seed.incidents, incidentId]);
   const steps = useMemo(() => (incident ? replaySteps(incident) : []), [incident]);
@@ -244,33 +392,65 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     return () => window.clearTimeout(t);
   }, [playing, mode, shownStep, lastStep]);
 
-  const runDiscovery = useCallback(() => {
-    if (discBusy || !incident) return;
+  const runDiscovery = useCallback(async () => {
+    if (discInFlightRef.current || !incident) return;
+    discInFlightRef.current = true;
     setDiscBusy(true);
     setDiscError(null);
-    fetch(`/api/cascade/discover?incidentId=${incident.id}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((body: DiscoveryPassView) => setDisc(body))
-      .catch(() => setDiscError("Could not check for new developments. Nothing is filled in its place."))
-      .finally(() => setDiscBusy(false));
-  }, [discBusy, incident]);
+    try {
+      const res = await fetch(`/api/cascade/discover?incidentId=${incident.id}`);
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        /* non-JSON error body */
+      }
+      if (!res.ok) {
+        setDiscError(cascadeFailure(res.status, body, "Could not check for new developments right now. Try again.").message);
+        return;
+      }
+      setDisc(body as DiscoveryPassView);
+    } catch {
+      setDiscError(NETWORK_ERROR);
+    } finally {
+      discInFlightRef.current = false;
+      setDiscBusy(false);
+    }
+  }, [incident]);
 
   /* The seed box follows the chosen direction: incident mode prefills from
    * the incident's verified substrate; circumstances mode starts empty so
    * the user describes THEMSELVES in their own words. */
   useEffect(() => {
+    if (!restored) return;
+    if (skipNextSeedResetRef.current) {
+      skipNextSeedResetRef.current = false;
+      return;
+    }
     setSeedText(engineMode === "incident" && incident ? seedFromIncident(incident) : "");
-  }, [engineMode, incident]);
+  }, [engineMode, incident, restored]);
 
   /** Run the discovery engine. `override` lets an example fill the box and
    *  run in one click. */
-  const runEngine = useCallback((override?: string) => {
-    if (engineBusy) return;
+  const runEngine = useCallback(async (override?: string) => {
+    if (engineInFlightRef.current) return;
     const text = (override ?? seedText).trim();
-    if (text.length < 10 || text.length > 500) {
-      setEngineError("Write a little more — at least 10 characters. Use your own words.");
+    if (text.length < 10) {
+      setEngineError({ message: "Write a little more — at least 10 characters. Use your own words.", retry: false });
       return;
     }
+    if (text.length > 500) {
+      setEngineError({ message: `Keep it to 500 characters or fewer (currently ${text.length}).`, retry: false });
+      return;
+    }
+    if (!hasWords(text)) {
+      setEngineError({
+        message: "Write your situation in real words (at least 2 letters). Check the text and try again.",
+        retry: false,
+      });
+      return;
+    }
+    engineInFlightRef.current = true;
     setEngineBusy(true);
     setEngineError(null);
     setEngineSelected(null);
@@ -278,16 +458,30 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     setFollowUpAnswer({});
     setDiscScenario("baseline");
     setTab("ask");
-    fetch("/api/cascade/engine", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ seedFinding: text, incidentId: incident?.id ?? null, maxQuestions: engineMaxQ, mode: engineMode }),
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((body: EngineRun) => setEngineRun(body))
-      .catch(() => setEngineError("The investigation could not run. Nothing is filled in its place. Try again."))
-      .finally(() => setEngineBusy(false));
-  }, [engineBusy, seedText, incident, engineMaxQ, engineMode]);
+    try {
+      const res = await fetch("/api/cascade/engine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seedFinding: text, incidentId: incident?.id ?? null, maxQuestions: engineMaxQ, mode: engineMode }),
+      });
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        /* non-JSON error body */
+      }
+      if (!res.ok) {
+        setEngineError(cascadeFailure(res.status, body, "The investigation service could not complete the request. Try again."));
+        return;
+      }
+      setEngineRun(body as EngineRun);
+    } catch {
+      setEngineError({ message: NETWORK_ERROR, retry: true });
+    } finally {
+      engineInFlightRef.current = false;
+      setEngineBusy(false);
+    }
+  }, [seedText, incident, engineMaxQ, engineMode]);
 
   /** The run anchored where the user's own words put them (city before state
    *  centroid), the incident origin otherwise — never the wrong place. */
@@ -612,33 +806,64 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   }, [seed.incidents]);
 
   const runSimulation = useCallback(async () => {
+    if (simInFlightRef.current) return;
+    const target = simTarget.trim();
+    if (target.length < 2 || target.length > 160) {
+      setSimError({ message: "Enter an organisation or thing to disrupt: 2 to 160 characters.", retry: false });
+      return;
+    }
+    if (!hasWords(target)) {
+      setSimError({ message: "Enter a real organisation or thing name with at least 2 letters.", retry: false });
+      return;
+    }
+    simInFlightRef.current = true;
     setSimBusy(true);
     setSimError(null);
     try {
       const res = await fetch("/api/cascade/detonate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ target: simTarget, scenario }),
+        body: JSON.stringify({ target, scenario }),
       });
-      const body = (await res.json()) as
-        | { engine: true; target: string; scenario: Scenario; run: EngineRun; assumptions: string[]; error?: string; note?: string }
-        | { error?: string };
-      if (!res.ok || "error" in body && body.error) {
-        setSimError(("error" in body && body.error === "engine_disabled" ? "The what-if engine is disabled by its kill switch — nothing is faked in its place." : "The investigation could not run. Nothing is filled in its place. Try again."));
+      let body: unknown = null;
+      try {
+        body = await res.json();
+      } catch {
+        /* non-JSON error body */
+      }
+      const code = body && typeof body === "object" ? String((body as { code?: unknown }).code ?? "") : "";
+      if (!res.ok) {
+        if (code === "invalid_target") {
+          setSimError({
+            message: "Enter a real organisation or thing to disrupt: 2 to 160 characters, with at least 2 letters.",
+            retry: false,
+          });
+          return;
+        }
+        const rawError = body && typeof body === "object" ? (body as { error?: unknown }).error : undefined;
+        if (rawError === "engine_disabled") {
+          setSimError({ message: "The what-if engine is disabled by its kill switch — nothing is faked in its place.", retry: false });
+          return;
+        }
+        setSimError(cascadeFailure(res.status, body, "The what-if investigation could not run. Try again."));
         return;
       }
-      if ("run" in body) {
-        setWhatIf({ target: body.target, scenario: body.scenario, run: body.run, assumptions: body.assumptions });
+      const okBody = body as { engine: true; target: string; scenario: Scenario; run: EngineRun; assumptions: string[] };
+      if (okBody && okBody.run) {
+        setWhatIf({ target: okBody.target, scenario: okBody.scenario, run: okBody.run, assumptions: okBody.assumptions });
         setTab("affected");
       }
     } catch {
-      setSimError("The investigation could not run. No simulated result is shown.");
+      setSimError({ message: NETWORK_ERROR, retry: true });
     } finally {
+      simInFlightRef.current = false;
       setSimBusy(false);
     }
   }, [simTarget, scenario]);
 
   const runFootprint = useCallback(async () => {
+    if (fpInFlightRef.current) return;
+    fpInFlightRef.current = true;
     setFpBusy(true);
     try {
       const res = await fetch("/api/cascade/footprint", {
@@ -651,6 +876,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     } catch {
       setFp(footprintExposure(profile, seed.incidents));
     } finally {
+      fpInFlightRef.current = false;
       setFpBusy(false);
     }
   }, [profile, seed.incidents]);
@@ -844,7 +1070,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 <button type="button" className="cg-btn cg-btn-solid" onClick={runSimulation} disabled={simBusy || simTarget.trim().length < 2}>
                   {simBusy ? "Investigating…" : "Run simulation"}
                 </button>
-                {simError && <span className="cg-error">{simError}</span>}
+                {simError && <span className="cg-error" role="alert">{simError.message}</span>}
               </div>
             )}
 
@@ -1301,7 +1527,6 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     >
                       <textarea
                         className="cg-input"
-                        maxLength={500}
                         rows={1}
                         value={seedText}
                         onChange={(e) => setSeedText(e.target.value)}
@@ -1317,7 +1542,6 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                         {!engineBusy && <ArrowRight size={15} aria-hidden />}
                       </button>
                     </form>
-                    {engineError && <p className="cg-error">{engineError}</p>}
                     {engineMode === "circumstances" && (
                       <div className="cg-examples">
                         <span className="cg-examples-label">Try:</span>
@@ -1330,7 +1554,6 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                               title={ex.full}
                               onClick={() => {
                                 setSeedText(ex.full);
-                                runEngine(ex.full);
                               }}
                             >
                               {ex.short}
@@ -1369,7 +1592,6 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     <textarea
                       id="cg-seed"
                       className="cg-input mt-1.5 w-full"
-                      maxLength={500}
                       value={seedText}
                       onChange={(e) => setSeedText(e.target.value)}
                       placeholder={
@@ -1405,7 +1627,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       {engineBusy ? "Asking…" : engineMode === "circumstances" ? "Investigate my situation" : "Investigate this incident"}
                     </button>
                   </div>
-                  {engineError && <p className="cg-error">{engineError}</p>}
+                  {engineError && <p className="cg-error" role="alert">{engineError.message}</p>}
 
                   {!engineRun && !engineBusy && !engineError && (
                     <p className="cg-prose cg-muted">
