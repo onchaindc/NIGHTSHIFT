@@ -991,7 +991,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const selectNode = (id: string) => {
     setSelectedNodeId(id);
     setTab("affected");
-    window.setTimeout(scrollDossierTop, 60);
+    scrollDossierTo("cg-selected-node");
   };
 
   const askLabel = engineMode === "circumstances" ? "Start with your own situation" : "Start with an incident";
@@ -1000,6 +1000,19 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const scrollDossierTop = useCallback(() => {
     const el = dossierBodyRef.current;
     if (el) el.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  /* Scroll the dossier body to a specific element (by id) instead of the
+     top, so "open in side panel" lands on the evidence it points at. */
+  const scrollDossierTo = useCallback((id: string) => {
+    window.setTimeout(() => {
+      const container = dossierBodyRef.current;
+      const target = document.getElementById(id);
+      if (!container) return;
+      if (!target) { container.scrollTo({ top: 0, behavior: "smooth" }); return; }
+      const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+      container.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
+    }, 90);
   }, []);
 
   useEffect(() => {
@@ -1190,7 +1203,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               discoveryNodes={(mode === "detonate" && whatIfView ? whatIfView : showEngineOverlay && discoveryView) ? (mode === "detonate" && whatIfView ? whatIfView.nodes : showEngineOverlay ? discoveryView!.nodes : undefined) : undefined}
               discoveryEdges={(mode === "detonate" && whatIfView ? whatIfView : showEngineOverlay && discoveryView) ? (mode === "detonate" && whatIfView ? whatIfView.edges : showEngineOverlay ? discoveryView!.edges : undefined) : undefined}
               selectedDiscoveryId={engineSelected}
-              onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); window.setTimeout(scrollDossierTop, 60); }}
+              onSelectDiscoveryNode={(id) => { setEngineSelected(id); setTab("ask"); scrollDossierTo("cg-engine-detail"); }}
               rippleEdges={showEngineOverlay ? rippleEdges : undefined}
               anchorNote={showEngineOverlay ? anchorNote : null}
               discoveryUnknownSeed={mode !== "detonate" && engineRun?.mode === "circumstances" && (discoveryAnchor?.declaredUnknown ?? false)}
@@ -1364,7 +1377,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     <button type="button" className="cg-textbtn cg-back" onClick={() => setSelectedNodeId(null)}>
                       <ArrowLeft size={14} aria-hidden /> All places and people
                     </button>
-                    <div>
+                    <div id="cg-selected-node">
                       <div className="flex flex-wrap gap-1.5">
                         {statusChip(selectedNode.status)}
                         <Chip>{KIND_LABEL[selectedNode.kind] ?? selectedNode.kind}</Chip>
@@ -1948,7 +1961,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       )}
 
                       {engineNode && (
-                        <div className="cg-card">
+                        <div id="cg-engine-detail" className="cg-card">
                           <h3 className="cg-section">Where this answer came from</h3>
                           <p className="cg-prose mt-2 text-ink">{engineNode.question ?? engineNode.label}</p>
                           <dl className="cg-kv mt-2.5">
