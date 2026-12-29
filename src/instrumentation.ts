@@ -10,7 +10,7 @@
  * executed as the server, so no check can run while merely building.
  */
 import { dbMigrate, dbSql, isDatabaseConfigured, resolveDatabase } from "@/lib/db/client";
-import { isVercelRuntime } from "@/lib/storage";
+import { isVercelRuntime } from "@/lib/runtime";
 
 /**
  * Whether the boot-time database warmup should run in this runtime. Explicit

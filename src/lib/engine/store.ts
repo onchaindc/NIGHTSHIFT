@@ -11,7 +11,8 @@ import { persistence } from "@/lib/storage";
  * task, whole-record atomic upsert, sorted reads by creation time.
  */
 
-export { dataDir, isVercelRuntime, persistenceMode } from "@/lib/storage";
+export { dataDir, persistenceMode } from "@/lib/storage";
+export { isVercelRuntime } from "@/lib/runtime";
 
 /** Old records may still carry an em dash in user-facing text. Normalize
  * them on read so nothing the user sees reintroduces the character. New

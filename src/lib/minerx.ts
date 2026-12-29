@@ -209,8 +209,9 @@ export function __resetMinerxCacheForTests(): void {
   cache.clear();
 }
 
-export function param(url: URL, names: string[]): string {
-  for (const n of names) {
+export function param(url: URL, names: string | string[]): string {
+  const list = Array.isArray(names) ? names : [names];
+  for (const n of list) {
     const v = url.searchParams.get(n);
     if (v && v.trim()) return v.trim();
   }
