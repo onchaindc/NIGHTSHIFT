@@ -44,15 +44,17 @@ const CHAINS: Record<string, ChainDef> = {
   // of 0xd8dA…6045 at block 23000000" — a HISTORICAL read. publicnode began
   // paywalling archive state (error -32602 "Archive requests require a
   // personal token", verified live 2026-12-28), and arbitrum deep history is
-  // refused by every prior keyless endpoint (arb1.arbitrum.io and every other
-  // free endpoint prune state: "missing trie node … is not available",
-  // verified live 2026-12-29). thirdweb's keyless multichain RPC
-  // (https://{chainId}.rpc.thirdweb.com) served deep archive eth_getBalance
-  // at block 23000000 on all three metric chains that day and leads each
-  // list; the earlier verified reads follow as fallbacks.
+  // refused by arb1.arbitrum.io and most free endpoints ("missing trie node
+  // … is not available", verified live 2026-12-29). Arbitrum leads with FOUR
+  // independently verified keyless archive endpoints (sentio, nodies,
+  // blastapi, thirdweb) — thirdweb alone was throttled from serverless
+  // egress, so no single provider carries the read; eth/polygon verified
+  // archive reads (flashbots, cloudflare-eth, eth.drpc.org; polygon drpc +
+  // thirdweb) lead their lists and publicnode serves as the last-resort
+  // fallback.
   ethereum: { rpcs: ["https://rpc.flashbots.net", "https://cloudflare-eth.com", "https://1.rpc.thirdweb.com", "https://eth.drpc.org", "https://ethereum-rpc.publicnode.com"], label: "Ethereum", keywords: ["ethereum", "eth", "mainnet"] },
   polygon: { rpcs: ["https://137.rpc.thirdweb.com", "https://polygon.drpc.org", "https://polygon-bor-rpc.publicnode.com"], label: "Polygon PoS", keywords: ["polygon", "matic", "polygon pos"] },
-  arbitrum: { rpcs: ["https://42161.rpc.thirdweb.com", "https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"], label: "Arbitrum One", keywords: ["arbitrum", "arb"] },
+  arbitrum: { rpcs: ["https://arbitrum-one.rpc.sentio.xyz", "https://arbitrum-one-public.nodies.app", "https://arbitrum-one.public.blastapi.io", "https://42161.rpc.thirdweb.com"], label: "Arbitrum One", keywords: ["arbitrum", "arb"] },
   base: { rpcs: ["https://base.drpc.org", "https://base-rpc.publicnode.com"], label: "Base", keywords: ["base"] },
   bsc: { rpcs: ["https://bsc-rpc.publicnode.com", "https://bsc.drpc.org"], label: "BNB Smart Chain", keywords: ["bsc", "bnb chain", "bnb smart chain", "binance chain"] },
   optimism: { rpcs: ["https://optimism.drpc.org", "https://optimism-rpc.publicnode.com"], label: "OP Mainnet", keywords: ["optimism", "op mainnet"] },
@@ -141,7 +143,7 @@ function blank(): OnchainAnswer {
     block_number: null,
     value_eth: null,
     metric: null,
-    source: "chain JSON-RPC via keyless public endpoints (thirdweb multichain archive, flashbots, cloudflare-eth, drpc, publicnode)",
+    source: "chain JSON-RPC via keyless public endpoints (sentio, nodies, blastapi, thirdweb multichain archive, flashbots, cloudflare-eth, drpc, publicnode)",
     retrieved_at: new Date().toISOString(),
     answer: null,
     confidence: 0,
