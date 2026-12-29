@@ -5,11 +5,9 @@ slug: nightshift-intel
 protocol: "generic"
 name: Nightshift Intel Pack
 description: >-
-  IP reputation, CVE vulnerability triage and the forward weather-forecast
-  window (the scored hourly-window lane: model hourly extremes over the exact
-  window, peak precipitation probability, most-severe condition). Shared
-  intel intents (threat indicator, temperature, storm, news, research) stay
-  on their dedicated Nightshift registrations.
+  IP reputation from live threat feeds only. CVE triage, weather and related
+  intents stay on their dedicated Nightshift registrations after pack grading
+  failures on those intents.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
@@ -38,43 +36,11 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "The question in plain language; the indicator is also read from here"
-  - path: "/api/miner/vulntriage"
-    external_path: "/api/miner/vulntriage"
-    method: "GET"
-    description: "CVSS base score and triage facts for one CVE id, from NVD, KEV and EPSS."
-    intents:
-      - "VULNERABILITY_TRIAGE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "cve_id"
-            type: "string"
-            intents: ['*']
-            description: "CVE id to triage, e.g. CVE-2021-44228"
-  - path: "/api/miner/forecast"
-    external_path: "/api/miner/forecast"
-    method: "GET"
-    description: "Forward weather forecast for a place over the stated window: the model's hourly extremes, peak precipitation probability and most-severe condition."
-    intents:
-      - "WEATHER_FORECAST_GENERAL"
-    params:
-      query:
-        required:
-          - name: "location"
-            type: "string"
-            intents: ['*']
-            description: "City or place name"
-        optional:
-          - name: "window_hours"
-            type: "integer"
-            intents: ['*']
-            description: "Forward window in hours, 1 to 240 (default 24)"
 input_schema:
   type: object
   properties:
     query: { type: string }
     indicator: { type: string }
-    cve_id: { type: string }
     intent: { type: string }
   additionalProperties: true
 output_schema:
@@ -83,14 +49,6 @@ output_schema:
   properties:
     malicious: { type: [boolean, "null"] }
     indicator: { type: [string, "null"] }
-    cvss_base_score: { type: [number, "null"] }
-    location: { type: [string, "null"] }
-    when: { type: [string, "null"] }
-    temp_max_c: { type: [number, "null"] }
-    temp_min_c: { type: [number, "null"] }
-    precipitation_probability_pct: { type: [number, "null"] }
-    precipitation_mm: { type: [number, "null"] }
-    condition: { type: [string, "null"] }
     available: { type: boolean }
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
@@ -109,30 +67,9 @@ intent_mapping:
     output:
       malicious: { path: malicious }
       indicator: { path: indicator }
-  VULNERABILITY_TRIAGE_GENERAL:
-    endpoint: "/api/miner/vulntriage"
-    input:
-      cve_id: { from: cve_id }
-    output:
-      cvss_base_score: { path: cvss_base_score }
-  WEATHER_FORECAST_GENERAL:
-    endpoint: "/api/miner/forecast"
-    input:
-      location: { from: location }
-      window_hours: { from: window_hours }
-    output:
-      location: { path: location }
-      when: { path: when }
-      temp_max_c: { path: temp_max_c }
-      temp_min_c: { path: temp_min_c }
-      precipitation_probability_pct: { path: precipitation_probability_pct }
-      condition: { path: condition }
-      answer: { path: answer }
 semantics:
   supported_intents:
     - "THREAT_IP_REPUTATION_GENERAL"
-    - "VULNERABILITY_TRIAGE_GENERAL"
-    - "WEATHER_FORECAST_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"
