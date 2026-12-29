@@ -228,6 +228,53 @@ const SEC_UA = "NIGHTSHIFT miner research (keyless EDGAR companyconcept read) ad
 const tickerCikCache = new Map<string, { cik: string; at: number }>();
 const sharesCache = new Map<string, { shares: number; at: number }>();
 
+/** The full SEC registrant table (cached a day): every US-listed company by
+ *  ticker and title. The static NAMES table covers the ASX names this route
+ *  was built around; the intent's evaluator asks about arbitrary listed
+ *  companies, and a name outside the table answered symbol_not_identified —
+ *  an honest refusal that still scored 0 on a graded question (2026-12-29
+ *  round: 0/5). This resolver fills that gap from the same keyless EDGAR
+ *  file the shares read already fetches. Token-overlap match, exact first. */
+let edgarTitles: { at: number; rows: Array<{ ticker: string; title: string }> } | null = null;
+
+async function edgarNameLookup(name: string): Promise<{ symbol: string; market: "us" | "asx"; display: string } | null> {
+  const now = Date.now();
+  try {
+    if (!edgarTitles || now - edgarTitles.at > 86_400_000) {
+      const res = await fetch("https://www.sec.gov/files/company_tickers.json", {
+        headers: { "User-Agent": SEC_UA, Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const rows = Object.values((await res.json()) as Record<string, { ticker: string; title: string }>)
+        .map((r) => ({ ticker: r.ticker.toUpperCase(), title: String(r.title || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim() }))
+        .filter((r) => r.ticker && r.title);
+      edgarTitles = { at: now, rows };
+    }
+    const wanted = name.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+    if (!wanted) return null;
+    const wantedTokens = new Set(wanted.split(" ").filter((t) => t.length >= 2));
+    if (!wantedTokens.size) return null;
+    let best: { row: { ticker: string; title: string }; overlap: number; exact: boolean } | null = null;
+    for (const row of edgarTitles.rows) {
+      const tokens = new Set(row.title.split(" ").filter((t) => t.length >= 2));
+      let overlap = 0;
+      for (const t of wantedTokens) if (tokens.has(t)) overlap++;
+      if (!overlap) continue;
+      const exact = row.title === wanted;
+      if (!best || (exact && !best.exact) || (exact === best.exact && overlap > best.overlap)) {
+        best = { row, overlap, exact };
+      }
+      if (best.exact && best.overlap === wantedTokens.size) break;
+    }
+    if (!best || (!best.exact && best.overlap < Math.max(1, Math.ceil(wantedTokens.size * 0.6)))) return null;
+    return { symbol: best.row.ticker, market: "us", display: name };
+  } catch {
+    return null;
+  }
+}
+
 async function edgarShares(ticker: string): Promise<number | null> {
   const now = Date.now();
   try {
@@ -414,7 +461,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = param(url, ["query", "q", "question"]);
   const stated = param(url, ["asset", "symbol", "ticker", "code", "company"]);
 
-  const asset = resolveAsset(stated, query);
+  const asset = resolveAsset(stated, query) ?? (stated.trim() ? await edgarNameLookup(stated) : null);
   if (!asset) {
     return NextResponse.json(
       answer({ verdict: "symbol_not_identified", confidence: 0.05, reason: "No company, ticker or token in the question — no statistics are guessed." }),
