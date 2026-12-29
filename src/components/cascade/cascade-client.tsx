@@ -179,7 +179,27 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const [tab, setTab] = useState<Tab>("happening");
   const [incidentId, setIncidentId] = useState<string>(seed.incidents[0]?.id ?? "woolworths-2026");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [dossierHoverId, setDossierHoverId] = useState<string | null>(null);
   const [showAllQuestions, setShowAllQuestions] = useState(false);
+  const [dossierQuery, setDossierQuery] = useState("");
+  const [compareId, setCompareId] = useState<string | null>(null);
+  const [watched, setWatched] = useState<Set<string>>(() => {
+    if (typeof window === "undefined") return new Set();
+    try {
+      const raw = window.localStorage.getItem("cascade-watched");
+      return raw ? new Set(JSON.parse(raw) as string[]) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+  const toggleWatch = useCallback((id: string) => {
+    setWatched((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      try { window.localStorage.setItem("cascade-watched", JSON.stringify([...next])); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
 
   const [sim, setSim] = useState<Detonation | null>(null);
   /** Engine-backed what-if: a REAL investigation of a hypothetical disruption
@@ -245,10 +265,36 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
    * as they change. Named discScenario — the curated sim owns `scenario`. */
   const [discScenario, setDiscScenario] = useState<DiscoveryScenario>("baseline");
   const [bridgeOverrides, setBridgeOverrides] = useState<Record<string, boolean>>({});
+  /* Undo/redo for scenario + bridge-toggle changes. */
+  const [scenarioHistory, setScenarioHistory] = useState<Array<{ s: DiscoveryScenario; b: Record<string, boolean> }>>([{ s: "baseline", b: {} }]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+  const pushScenarioHistory = useCallback((s: DiscoveryScenario, b: Record<string, boolean>) => {
+    setScenarioHistory((prev) => {
+      const next = prev.slice(0, historyIndex + 1);
+      next.push({ s, b });
+      return next;
+    });
+    setHistoryIndex((i) => i + 1);
+  }, [historyIndex]);
+  const undoScenario = useCallback(() => {
+    if (historyIndex <= 0) return;
+    const snap = scenarioHistory[historyIndex - 1];
+    setDiscScenario(snap.s);
+    setBridgeOverrides(snap.b);
+    setHistoryIndex((i) => i - 1);
+  }, [historyIndex, scenarioHistory]);
+  const redoScenario = useCallback(() => {
+    if (historyIndex >= scenarioHistory.length - 1) return;
+    const snap = scenarioHistory[historyIndex + 1];
+    setDiscScenario(snap.s);
+    setBridgeOverrides(snap.b);
+    setHistoryIndex((i) => i + 1);
+  }, [historyIndex, scenarioHistory]);
   /* Follow-up answers: the user types an ANSWER per question — appended to
    * their description as a labelled line, not the question text itself. */
   const [followUpAnswer, setFollowUpAnswer] = useState<Record<number, string>>({});
   const [restored, setRestored] = useState(false);
+  const [initialMapVb, setInitialMapVb] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const skipNextSeedResetRef = useRef(false);
   const engineInFlightRef = useRef(false);
   const simInFlightRef = useRef(false);
@@ -578,6 +624,16 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
       } catch {
         /* profile is not serialisable — skip it */
       }
+      try {
+        const vb = mapRef.current?.getVb();
+        if (vb) {
+          params.set("mx", vb.x.toFixed(1));
+          params.set("my", vb.y.toFixed(1));
+          params.set("mw", vb.width.toFixed(1));
+        }
+      } catch {
+        /* map unavailable */
+      }
 
       if (engineRun) {
         const res = await fetch("/api/cascade/share", {
@@ -731,6 +787,15 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
           /* ignore malformed profile */
         }
       }
+      const mx = params.get("mx");
+      const my = params.get("my");
+      const mw = params.get("mw");
+      if (mx && my && mw) {
+        const x = Number(mx); const y = Number(my); const w = Number(mw);
+        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w)) {
+          setInitialMapVb({ x, y, width: w, height: w * 0.95 });
+        }
+      }
     }
 
     return () => {
@@ -746,6 +811,22 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     }
     return { nodes: incident.nodes, edges: incident.edges };
   }, [incident, mode, replayStepIso]);
+
+  /* What changed between this replay step and the previous one. */
+  const replayDiff = useMemo(() => {
+    if (mode !== "replay" || !incident || shownStep === 0 || !steps[shownStep - 1]) return null;
+    const prev = replayAt(incident, steps[shownStep - 1].iso);
+    const prevNodeIds = new Set(prev.nodes.map((n) => n.id));
+    const curNodeIds = new Set(graph.nodes.map((n) => n.id));
+    const addedNodes = graph.nodes.filter((n) => !prevNodeIds.has(n.id)).map((n) => n.label);
+    const removedNodes = prev.nodes.filter((n) => !curNodeIds.has(n.id)).map((n) => n.label);
+    const prevEdgeIds = new Set(prev.edges.map((e) => `${e.from}->${e.to}`));
+    const curEdgeIds = new Set(graph.edges.map((e) => `${e.from}->${e.to}`));
+    const edgesAdded = graph.edges.filter((e) => !prevEdgeIds.has(`${e.from}->${e.to}`)).length;
+    const edgesRemoved = prev.edges.filter((e) => !curEdgeIds.has(`${e.from}->${e.to}`)).length;
+    if (!addedNodes.length && !removedNodes.length && !edgesAdded && !edgesRemoved) return null;
+    return { addedNodes, removedNodes, edgesAdded, edgesRemoved };
+  }, [mode, incident, shownStep, steps, graph]);
 
   /** Map-coordinate bbox for the fly-to focus, aware of the active mode:
    *  Now uses the incident (plus discovery overlay), What if uses the
@@ -997,6 +1078,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const askLabel = engineMode === "circumstances" ? "Start with your own situation" : "Start with an incident";
 
   const dossierBodyRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<{ getVb: () => { x: number; y: number; width: number; height: number } } | null>(null);
   const scrollDossierTop = useCallback(() => {
     const el = dossierBodyRef.current;
     if (el) el.scrollTo({ top: 0, behavior: "smooth" });
@@ -1181,6 +1263,13 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                   />
                 </div>
                 <span className="cg-date-chip">{replayStepIso ?? "—"}</span>
+                {replayDiff && (
+                  <span className="cg-meta">
+                    {replayDiff.addedNodes.length ? `+${replayDiff.addedNodes.length} place${replayDiff.addedNodes.length === 1 ? "" : "s"}` : ""}
+                    {replayDiff.edgesAdded ? ` +${replayDiff.edgesAdded} link${replayDiff.edgesAdded === 1 ? "" : "s"}` : ""}
+                    {replayDiff.removedNodes.length ? ` · −${replayDiff.removedNodes.length} place${replayDiff.removedNodes.length === 1 ? "" : "s"}` : ""}
+                  </span>
+                )}
                 <span className="cg-meta">{shownStep + 1} of {lastStep + 1}</span>
                 <span className="text-[13px] text-ink-soft">
                   {steps[shownStep]?.headline}
@@ -1189,10 +1278,12 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
             )}
 
             <CascadeMap
+              ref={mapRef}
               nodes={graph.nodes}
               edges={graph.edges}
               sim={mode === "detonate" ? sim : null}
               selectedNodeId={selectedNodeId}
+              externalHoverId={dossierHoverId}
               onSelectNode={selectNode}
               highlightNodeIds={fp?.matchedNodeIds ?? []}
               originId={incident?.nodes.find((n) => n.order === 0)?.id}
@@ -1207,6 +1298,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               rippleEdges={showEngineOverlay ? rippleEdges : undefined}
               anchorNote={showEngineOverlay ? anchorNote : null}
               discoveryUnknownSeed={mode !== "detonate" && engineRun?.mode === "circumstances" && (discoveryAnchor?.declaredUnknown ?? false)}
+              initialVb={initialMapVb}
               discoveryAnchorPlace={discoveryAnchor?.place ?? null}
             />
 
@@ -1275,6 +1367,16 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               ))}
             </div>
             <div ref={dossierBodyRef} className="cg-dossier-body cg-scroll flex-1 overflow-y-auto p-5">
+              <div className="cg-dossier-search mb-3">
+                <input
+                  type="search"
+                  className="cg-input"
+                  placeholder="Filter places, links, sources…"
+                  value={dossierQuery}
+                  onChange={(e) => setDossierQuery(e.target.value)}
+                  aria-label="Filter dossier"
+                />
+              </div>
 
             {/* ── Happening ───────────────────────────────────────── */}
             {tab === "happening" && incident && (
@@ -1290,13 +1392,53 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     </Chip>
                   </div>
                   <h2 className="cg-h2 mt-3">{incident.name}</h2>
+                  <div className="mt-2">
+                    <button type="button" className="cg-textbtn" onClick={() => toggleWatch(incident.id)}>
+                      {watched.has(incident.id) ? "★ Watching for new developments" : "☆ Watch for new developments"}
+                    </button>
+                  </div>
                   <p className="cg-prose mt-2.5">{incident.summary}</p>
+                  <div className="mt-3">
+                    <label className="cg-field-label" htmlFor="cg-compare">Compare with</label>
+                    <select
+                      id="cg-compare"
+                      className="cg-select"
+                      value={compareId ?? ""}
+                      onChange={(e) => setCompareId(e.target.value || null)}
+                    >
+                      <option value="">— none —</option>
+                      {seed.incidents.filter((i) => i.id !== incident.id).map((i) => (
+                        <option key={i.id} value={i.id}>{i.org}</option>
+                      ))}
+                    </select>
+                    {compareId && (() => {
+                      const other = seed.incidents.find((i) => i.id === compareId);
+                      if (!other) return null;
+                      return (
+                        <div className="cg-card mt-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {statusChip(other.status)}
+                            <Chip>{cap(other.sector)}</Chip>
+                          </div>
+                          <h3 className="cg-h3 mt-2">{other.name}</h3>
+                          <p className="cg-prose mt-1">{other.summary}</p>
+                          <p className="cg-meta mt-1.5">{other.nodes.length} places · {other.edges.length} links · {new Set(other.nodes.flatMap((n) => n.evidence.filter((e) => e.source.url).map((e) => e.source.url))).size} sources</p>
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
 
                 <div>
                   <h3 className="cg-section">How it spreads</h3>
                   <div className="mt-2.5 flex flex-col gap-2">
-                    {incident.edges.map((e) => {
+                    {incident.edges.filter((e) => {
+                      if (!dossierQuery.trim()) return true;
+                      const q = dossierQuery.toLowerCase();
+                      const from = incident.nodes.find((n) => n.id === e.from)?.label ?? "";
+                      const to = incident.nodes.find((n) => n.id === e.to)?.label ?? "";
+                      return `${from} ${to} ${e.basis} ${e.status}`.toLowerCase().includes(q);
+                    }).map((e) => {
                       const from = incident.nodes.find((n) => n.id === e.from);
                       const to = incident.nodes.find((n) => n.id === e.to);
                       return (
@@ -1328,7 +1470,10 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       <span className="cg-count">{openQuestions.length}</span>
                     </h3>
                     <ul className="cg-list mt-2.5">
-                      {(showAllQuestions ? openQuestions : openQuestions.slice(0, 3)).map((q) => (
+                      {(showAllQuestions ? openQuestions : openQuestions.slice(0, 3)).filter((q) => {
+                        if (!dossierQuery.trim()) return true;
+                        return q.toLowerCase().includes(dossierQuery.toLowerCase());
+                      }).map((q) => (
                         <li key={q}>{q}</li>
                       ))}
                     </ul>
@@ -1416,14 +1561,27 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                           <div key={`${e.statement}-${idx}`} className="cg-card">
                             <div className="flex flex-wrap gap-1.5">{statusChip(e.kind === "open-question" ? "open" : e.kind)}</div>
                             <p className="cg-prose mt-2 text-ink">{e.statement}</p>
-                            <a
-                              className="cg-source"
-                              href={e.source.url || undefined}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {e.source.name}{e.source.date ? ` · ${e.source.date}` : ""}
-                            </a>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <a
+                                className="cg-source"
+                                href={e.source.url || undefined}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                {e.source.name}{e.source.date ? ` · ${e.source.date}` : ""}
+                              </a>
+                              <button
+                                type="button"
+                                className="cg-textbtn cg-copy-cite"
+                                onClick={() => {
+                                  const cite = `${e.source.name}${e.source.date ? ` (${e.source.date})` : ""}: ${e.statement}${e.source.url ? ` — ${e.source.url}` : ""}`;
+                                  navigator.clipboard?.writeText(cite).catch(() => {});
+                                }}
+                                aria-label="Copy citation"
+                              >
+                                Copy citation
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1450,8 +1608,12 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                           Places that could be affected. Estimates, not facts.
                         </p>
                         <div className="mt-2.5 flex flex-col gap-1.5">
-                          {[...sim.nodes].sort((a, b) => b.probability - a.probability).map((n) => (
-                            <button key={n.id} type="button" className="cg-row" onClick={() => selectNode(n.id)}>
+                          {[...sim.nodes].filter((n) => {
+                            if (!dossierQuery.trim()) return true;
+                            const q = dossierQuery.toLowerCase();
+                            return `${n.label} ${n.status}`.toLowerCase().includes(q);
+                          }).sort((a, b) => b.probability - a.probability).map((n) => (
+                            <button key={n.id} type="button" className="cg-row" onClick={() => selectNode(n.id)} onMouseEnter={() => setDossierHoverId(n.id)} onMouseLeave={() => setDossierHoverId(null)}>
                               <span aria-hidden className="cg-dot cg-dot-estimate" />
                               <span className="min-w-0 flex-1">
                                 <span className="block text-[13.5px] font-semibold leading-snug">{n.label}</span>
@@ -1471,8 +1633,12 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       </p>
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      {incident.nodes.map((n) => (
-                        <button key={n.id} type="button" className="cg-row" onClick={() => setSelectedNodeId(n.id)}>
+                      {incident.nodes.filter((n) => {
+                        if (!dossierQuery.trim()) return true;
+                        const q = dossierQuery.toLowerCase();
+                        return `${n.label} ${n.kind} ${n.status}`.toLowerCase().includes(q);
+                      }).map((n) => (
+                        <button key={n.id} type="button" className="cg-row" onClick={() => setSelectedNodeId(n.id)} onMouseEnter={() => setDossierHoverId(n.id)} onMouseLeave={() => setDossierHoverId(null)}>
                           <span aria-hidden className={`cg-dot cg-dot-${n.status}`} />
                           <span className="min-w-0 flex-1">
                             <span className="block text-[13.5px] font-semibold leading-snug">{n.label}</span>
@@ -1753,10 +1919,14 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                                 <div className="mt-2.5">
                                   <div className="cg-seg cg-seg-sm" role="group" aria-label="Scenario">
                                     {(["best", "baseline", "worst"] as DiscoveryScenario[]).map((s) => (
-                                      <button key={s} type="button" aria-pressed={discScenario === s} onClick={() => setDiscScenario(s)}>
+                                      <button key={s} type="button" aria-pressed={discScenario === s} onClick={() => { setDiscScenario(s); pushScenarioHistory(s, bridgeOverrides); }}>
                                         {s === "best" ? "Best case" : s === "baseline" ? "Most likely" : "Worst case"}
                                       </button>
                                     ))}
+                                  </div>
+                                  <div className="mt-1.5 flex gap-1.5">
+                                    <button type="button" className="cg-textbtn" onClick={undoScenario} disabled={historyIndex <= 0}>Undo</button>
+                                    <button type="button" className="cg-textbtn" onClick={redoScenario} disabled={historyIndex >= scenarioHistory.length - 1}>Redo</button>
                                   </div>
                                   <p className="cg-prose mt-2 text-ink">{scenarioView.label}</p>
                                   <p className="cg-meta mt-1">{scenarioView.note}</p>
@@ -1772,7 +1942,11 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                                           <input
                                             type="checkbox"
                                             checked={on}
-                                            onChange={(e) => setBridgeOverrides((prev) => ({ ...prev, [a.id]: e.target.checked }))}
+                                            onChange={(e) => {
+                                              const next = { ...bridgeOverrides, [a.id]: e.target.checked };
+                                              setBridgeOverrides(next);
+                                              pushScenarioHistory(discScenario, next);
+                                            }}
                                             style={{ marginTop: 4, accentColor: "var(--cg-violet)" }}
                                           />
                                           <span>
