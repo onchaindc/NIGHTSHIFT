@@ -1299,6 +1299,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               anchorNote={showEngineOverlay ? anchorNote : null}
               discoveryUnknownSeed={mode !== "detonate" && engineRun?.mode === "circumstances" && (discoveryAnchor?.declaredUnknown ?? false)}
               initialVb={initialMapVb}
+              discoveryAnchorPlace={discoveryAnchor?.place ?? null}
             />
 
             {/* at a glance */}

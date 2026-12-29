@@ -35,22 +35,28 @@ export interface CascadeMapHandle { getVb: () => ViewBox; }
 
 const RATIO = OCEAN_VIEWBOX.height / OCEAN_VIEWBOX.width; // 0.95
 const MIN_W = OCEAN_VIEWBOX.width / 10;
-const MAX_W = OCEAN_VIEWBOX.width;
+/** The map is no longer Australia-bounded: the projection is a true
+ *  equirectangular grid, so every named world place sits at its real
+ *  position relative to the continent (Singapore ~6,000 map-units north-west,
+ *  Helsinki far to the north). Panning and zooming reach them instead of the
+ *  old clamp throwing every place outside Australia away. */
+const WORLD_VIEWBOX = { x: -5900, y: -2000, width: 7800, height: 3100 };
+const MAX_W = WORLD_VIEWBOX.width;
 const FLY_MS = 520;
 
 function clampW(w: number): number {
   return Math.min(MAX_W, Math.max(MIN_W, w));
 }
 
-/** Keep the box inside the ocean space, preserving the ocean aspect. */
+/** Keep the box inside the world space, preserving the frame aspect. */
 function clampVb(vb: ViewBox): ViewBox {
   const w = clampW(vb.width);
   const h = w * RATIO;
   return {
     width: w,
     height: h,
-    x: Math.min(OCEAN_VIEWBOX.width - w, Math.max(0, vb.x)),
-    y: Math.min(OCEAN_VIEWBOX.height - h, Math.max(0, vb.y)),
+    x: Math.min(WORLD_VIEWBOX.x + WORLD_VIEWBOX.width - w, Math.max(WORLD_VIEWBOX.x, vb.x)),
+    y: Math.min(WORLD_VIEWBOX.y + WORLD_VIEWBOX.height - h, Math.max(WORLD_VIEWBOX.y, vb.y)),
   };
 }
 
@@ -92,6 +98,9 @@ export interface CascadeMapProps {
   anchorNote?: string | null;
   /** Initial map view (restored from a shared link). */
   initialVb?: ViewBox | null;
+  /** The place a world anchor was resolved from ("Singapore") — named next
+   *  to the seed pin when the run anchors beyond Australia. */
+  discoveryAnchorPlace?: string | null;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -126,17 +135,19 @@ const KIND_PLAIN: Record<string, string> = {
   industry: "Industry",
 };
 
-/** Thin graticule every 10 degrees, drawn in the map's own projection. */
+/** Thin graticule across the whole reachable world, drawn in the map's own
+ *  projection — the frame reads as a map beyond Australia too, where runs
+ *  anchored overseas now pin. */
 const GRATICULE: string[] = (() => {
   const paths: string[] = [];
-  for (const lng of [120, 130, 140, 150]) {
-    const a = project(lng, -8);
-    const b = project(lng, -52);
+  for (let lng = -135; lng <= 180; lng += 15) {
+    const a = project(lng, 62);
+    const b = project(lng, -48);
     paths.push(`M${a.x.toFixed(1)},${a.y.toFixed(1)} L${b.x.toFixed(1)},${b.y.toFixed(1)}`);
   }
-  for (const lat of [-15, -25, -35, -45]) {
-    const a = project(110, lat);
-    const b = project(156, lat);
+  for (let lat = -45; lat <= 60; lat += 15) {
+    const a = project(-136, lat);
+    const b = project(192, lat);
     paths.push(`M${a.x.toFixed(1)},${a.y.toFixed(1)} L${b.x.toFixed(1)},${b.y.toFixed(1)}`);
   }
   return paths;
@@ -202,6 +213,7 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
   discoveryNodes,
   discoveryEdges,
   discoveryUnknownSeed = false,
+  discoveryAnchorPlace = null,
   selectedDiscoveryId,
   onSelectDiscoveryNode,
   rippleEdges,
@@ -426,6 +438,31 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
     const h = w * RATIO;
     flyTo({ x: pt.x - w / 2, y: pt.y - h / 2, width: w, height: h }, 420);
   }, [selectedNodeId, selectedDiscoveryId, discoveryNodes, nodes, sim, flyTo]);
+
+  /** A run anchored beyond Australia opens on a frame that holds BOTH the
+   *  continent and the anchor — the old default view kept the world pin off
+   *  the canvas entirely, so "outside Australia" looked like nothing. */
+  const worldFitKey = useRef<string | null>(null);
+  useEffect(() => {
+    const seed = discoveryNodes?.find((n) => n.depth === 0);
+    if (!seed) return;
+    const inside =
+      seed.x >= 0 && seed.x <= OCEAN_VIEWBOX.width && seed.y >= 0 && seed.y <= OCEAN_VIEWBOX.height;
+    if (inside) {
+      worldFitKey.current = null;
+      return;
+    }
+    const key = `world:${seed.id}`;
+    if (worldFitKey.current === key) return;
+    worldFitKey.current = key;
+    const x0 = Math.min(seed.x, 0);
+    const x1 = Math.max(seed.x, OCEAN_VIEWBOX.width);
+    const y0 = Math.min(seed.y, 0);
+    const y1 = Math.max(seed.y, OCEAN_VIEWBOX.height);
+    const w = clampW((x1 - x0) * 1.12);
+    const h = w * RATIO;
+    flyTo({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, width: w, height: h }, 700);
+  }, [discoveryNodes, flyTo]);
 
   /** Client (px) → SVG user units, letterboxing-aware. */
   const toSvg = useCallback((clientX: number, clientY: number) => {
@@ -1067,7 +1104,22 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
                   <circle className="cg-node-hit" cx={n.x} cy={n.y} r={r + 10} fill="transparent" pointerEvents="all" />
                   {selected && <circle cx={n.x} cy={n.y} r={r + 5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.4} vectorEffect="non-scaling-stroke" />}
                   {isSeed ? (
-                    <circle cx={n.x} cy={n.y} r={r} fill="none" stroke={color} strokeWidth={2} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+                    <>
+                      <circle cx={n.x} cy={n.y} r={r} fill="none" stroke={color} strokeWidth={2} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+                      {/* A run anchored outside Australia says so where it
+                          pins: the place is named, never left as a bare dot
+                          in an otherwise empty ocean. */}
+                      {discoveryAnchorPlace && (n.x < 0 || n.x > OCEAN_VIEWBOX.width || n.y < 0 || n.y > OCEAN_VIEWBOX.height) && (
+                        <text
+                          x={n.x} y={n.y - r - 6}
+                          fontSize={11} fontWeight={700} textAnchor="middle"
+                          fill="var(--cg-ink-soft)"
+                          stroke="rgba(5,9,17,0.9)" strokeWidth={3.2} paintOrder="stroke"
+                        >
+                          {`${discoveryAnchorPlace} · outside Australia`}
+                        </text>
+                      )}
+                    </>
                   ) : (
                     <rect
                       x={n.x - r} y={n.y - r} width={r * 2} height={r * 2}
@@ -1135,6 +1187,9 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
         {(rippleEdges?.length ?? 0) > 0 && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-ripple" /> Assumption ripple</div>}
         {hasApprox && <div className="cg-legend-row"><span className="cg-swatch cg-swatch-approx" /> Approximate place</div>}
         {discoveryUnknownSeed && <div className="cg-legend-row">◇ Layout-only anchor — you didn't state a location, so no place is implied</div>}
+        {!discoveryUnknownSeed && discoveryAnchorPlace && discoveryNodes?.some((n) => n.depth === 0 && (n.x < 0 || n.x > OCEAN_VIEWBOX.width || n.y < 0 || n.y > OCEAN_VIEWBOX.height)) && (
+          <div className="cg-legend-row">◈ World anchor — {discoveryAnchorPlace}, plotted at its real position beyond Australia</div>
+        )}
       </div>
 
       {/* zoom + fit + fullscreen controls */}
