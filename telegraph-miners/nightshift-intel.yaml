@@ -5,11 +5,9 @@ slug: nightshift-intel
 protocol: "generic"
 name: Nightshift Intel Pack
 description: >-
-  IP reputation, vulnerability triage, forward weather forecasts and
-  severe-weather alerts. The pack declares only intents no other live
-  Nightshift registration serves; shared intel intents (threat indicator,
-  CVE, registry, filings, news, sentiment, temperature, grammar, academic,
-  research) live on their own fleet registrations.
+  IP reputation and CVE vulnerability triage only. Weather, forecast, storm,
+  temperature, news, research and related intents stay on their dedicated
+  Nightshift registrations — they failed grading inside the wide intel pack.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
@@ -51,172 +49,30 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "CVE id to triage, e.g. CVE-2021-44228"
-  - path: "/api/miner/forecast"
-    external_path: "/api/miner/forecast"
-    method: "GET"
-    description: "Forward weather forecast for a place over a stated window: max/min temperature, precipitation and its probability, with the window."
-    intents:
-      - "WEATHER_FORECAST_GENERAL"
-    params:
-      query:
-        required:
-          - name: "location"
-            type: "string"
-            intents: ['*']
-            description: "City or place name"
-        optional:
-          - name: "window_hours"
-            type: "integer"
-            intents: ['*']
-            description: "Forward window in hours (default 24)"
-          - name: "date"
-            type: "string"
-            intents: ['*']
-            description: "Unused by this intent (a past-date verify is served by the fleet's nightshift-forecast registration); omit for a forward window"
-  - path: "/api/miner/storm"
-    external_path: "/api/miner/storm"
-    method: "GET"
-    description: "Active storm and severe-weather alerts for a US location, with an overall risk score."
-    intents:
-      - "STORM_ALERT_GENERAL"
-    params:
-      query:
-        required:
-          - name: "location"
-            type: "string"
-            intents: ['*']
-            description: "The place"
-        optional:
-          - name: "window_hours"
-            type: "integer"
-            intents: ['*']
-            description: "Window to assess, in hours (default 24)"
 input_schema:
   type: object
   properties:
     query: { type: string }
+    indicator: { type: string }
+    cve_id: { type: string }
     intent: { type: string }
   additionalProperties: true
 output_schema:
   type: object
   required: [available]
   properties:
+    malicious: { type: [boolean, "null"] }
+    indicator: { type: [string, "null"] }
+    cvss_base_score: { type: [number, "null"] }
+    severity: { type: [string, "null"] }
     available: { type: boolean }
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
     answer: { type: [string, "null"] }
-    reason:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    confidence:
-      type: [number, "null"]
-    source:
-      type: [string, "null"]
-    sources:
-      type: [array, "null"]
-    retrieved_at:
-      type: [string, "null"]
-    indicator:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    type:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    classification:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    name:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    tags:
-      type: [array, "null"]
-    message:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    malicious:
-      type: [boolean, "null"]
-    resolved_ips:
-      type: [array, "null"]
-    domain_created_at:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    domain_age_days:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    registrar:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    cvss_base_score:
-      type: [number, "null"]
-    severity:
-      type: [string, "null"]
-    location:
-      type: [string, "null"]
-    when:
-      type: [string, "null"]
-    window:
-      type: [string, "null"]
-    temp_max_c:
-      type: [number, "null"]
-    temp_min_c:
-      type: [number, "null"]
-    precipitation_mm:
-      type: [number, "null"]
-    precipitation_probability_pct:
-      type: [number, "null"]
-    condition:
-      type: [string, "null"]
-    risk_score:
-      type: [number, "null"]
-    risk_level:
-      type: [string, "null"]
-    peak_gust_kmh:
-      type: [number, "null"]
+    confidence: { type: [number, "null"] }
+    reason: { type: [string, "null"] }
+    source: { type: [string, "null"] }
+    retrieved_at: { type: [string, "null"] }
 
 intent_mapping:
   THREAT_IP_REPUTATION_GENERAL:
@@ -234,36 +90,10 @@ intent_mapping:
     output:
       cvss_base_score: { path: cvss_base_score }
       severity: { path: severity }
-  WEATHER_FORECAST_GENERAL:
-    endpoint: "/api/miner/forecast"
-    input:
-      location: { from: location }
-      window_hours: { from: window_hours }
-    output:
-      location: { path: location }
-      when: { path: when }
-      temp_max_c: { path: temp_max_c }
-      temp_min_c: { path: temp_min_c }
-      precipitation_probability_pct: { path: precipitation_probability_pct }
-      condition: { path: condition }
-  STORM_ALERT_GENERAL:
-    endpoint: "/api/miner/storm"
-    input:
-      location: { from: location }
-      window_hours: { from: window_hours }
-    output:
-      location: { path: location }
-      risk_score: { path: risk_score }
-      risk_level: { path: risk_level }
-      peak_gust_kmh: { path: peak_gust_kmh }
-      precipitation_mm: { path: precipitation_mm }
-      window: { path: window }
 semantics:
   supported_intents:
-      - "THREAT_IP_REPUTATION_GENERAL"
-      - "VULNERABILITY_TRIAGE_GENERAL"
-      - "WEATHER_FORECAST_GENERAL"
-      - "STORM_ALERT_GENERAL"
+    - "THREAT_IP_REPUTATION_GENERAL"
+    - "VULNERABILITY_TRIAGE_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"
