@@ -362,40 +362,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  // US monthly layer first: CPI / unemployment / policy-rate questions about
-  // the United States are monthly questions and the World Bank series are
-  // annual. A verified FRED print answers immediately; any failure falls
-  // through to the annual read below (never a guess from a failed read).
+  // US monthly layer (CPI / unemployment / policy rate): the FRED monthly
+  // print is read for CONTEXT only. The intent's scored field rate_pct is
+  // the World Bank annual series value — the response spec says so ("World
+  // Bank indicator SL.UEM.TOTL.ZS ... in percent") and the node's stored
+  // reference answers carry that same series — so a monthly print in
+  // rate_pct graded 1/5 (7430). The monthly read rides along in
+  // monthly_value / monthly_period and the answer text.
+  let usPrint: Awaited<ReturnType<typeof usMonthlyPrint>> = null;
   if (country.iso === "USA" && !yearParam) {
-    const usPrint = await usMonthlyPrint(indicator.code, query);
-    if (usPrint) {
-      const policySentence = usPrint.policyRange
-        ? ` The current federal funds target range is ${usPrint.policyRange} (FRED DFEDTARL/DFEDTARU).`
-        : "";
-      return NextResponse.json(
-        answer({
-          available: true,
-          verified: true,
-          verdict: "quoted",
-          indicator: indicator.label,
-          indicator_code: indicator.code,
-          country_iso: "USA",
-          country_name: "United States",
-          rate_pct: usPrint.value,
-          latest_value: usPrint.value,
-          latest_year: usPrint.period,
-          unit: usPrint.unitText,
-          monthly_value: usPrint.value,
-          monthly_period: usPrint.period,
-          monthly_series: usPrint.series,
-          policy_range: usPrint.policyRange,
-          confidence: 0.94,
-          reason: `${usPrint.lead}${policySentence} The World Bank annual series ${indicator.code} rides along as context.`,
-          answer: `${usPrint.lead}${policySentence}`,
-        }),
-        { headers: jsonHeaders(900, 7200) },
-      );
-    }
+    usPrint = await usMonthlyPrint(indicator.code, query);
   }
 
   type Row = { date: string; value: number | null };
@@ -487,6 +463,14 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     ? `World Bank ${indicator.code} for ${requested}.`
     : `World Bank ${indicator.code}, latest reported year (${latest.date}) — these are published ANNUAL statistics, not a live monthly read.`;
 
+  // The scored value leads; the US monthly print (when one was read) rides
+  // along as dated context, never as rate_pct.
+  const monthlySentence =
+    usPrint && !requested
+      ? ` For live context: the latest monthly print was ${usPrint.value.toFixed(2)} for ${usPrint.period.replace("-", "/")} (${usPrint.series}).`
+      : "";
+  const policySentence = usPrint?.policyRange ? ` The current federal funds target range is ${usPrint.policyRange} (FRED DFEDTARL/DFEDTARU).` : "";
+
   return NextResponse.json(
     answer({
       available: true,
@@ -504,9 +488,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       previous_year: prev ? prev.date : null,
       unit: indicator.unit,
       series_lastupdated: lastUpdated,
+      monthly_value: usPrint?.value ?? null,
+      monthly_period: usPrint?.period ?? null,
+      monthly_series: usPrint?.series ?? null,
+      policy_range: usPrint?.policyRange ?? null,
       confidence: 0.92,
-      reason: `World Bank annual series ${indicator.code} for ${country.name}, ${requested ? `reported year ${latest.date}` : `latest reported year ${latest.date}`} (series last updated ${lastUpdated ?? "unknown"}).`,
-      answer: `The ${indicator.names[0]} ${isPct ? "rate" : "figure"} of ${country.name} was ${pretty}${indicator.unit === "% per year" ? "% per year" : ` ${indicator.unit}`} in ${latest.date}${!requested && prev && prev.value !== null ? ` (previous reported year ${prev.date}: ${Math.round((prev.value as number) * 100) / 100})` : ""}. Source: ${boundary}`,
+      reason: `World Bank annual series ${indicator.code} for ${country.name}, ${requested ? `reported year ${latest.date}` : `latest reported year ${latest.date}`} (series last updated ${lastUpdated ?? "unknown"}).${monthlySentence}`,
+      answer: `The ${indicator.names[0]} ${isPct ? "rate" : "figure"} of ${country.name} was ${pretty}${indicator.unit === "% per year" ? "% per year" : ` ${indicator.unit}`} in ${latest.date}${!requested && prev && prev.value !== null ? ` (previous reported year ${prev.date}: ${Math.round((prev.value as number) * 100) / 100})` : ""}.${monthlySentence}${policySentence} Source: ${boundary}`,
     }),
     { headers: jsonHeaders(900, 7200) },
   );
