@@ -23,15 +23,20 @@ import { minerRoute } from "@/lib/miner-activity";
  * window or a failed read says so.
  *
  * WEATHER_FORECAST_GENERAL (live 2026-12-29): the canonical evaluator payload
- * is location + window_hours (default 24) with NO date, and the scored field
- * is temp_max_c alongside when, temp_min_c, precipitation_probability_pct
- * (0-100) and condition. A forward-looking ask — an explicit window_hours, a
- * stated future date (previously refused outright), or a forward-worded
- * question with no date — is served from the Open-Meteo forecast model
- * (daily temperature_2m_max/min, precipitation_probability_max, weather_code,
- * forecast_days up to 16), always labelled a forecast, never an observation:
- * observed stays false and data_source names the model.
- */
+ * is location + window_hours (default 24) with NO date, and the scored fields
+ * are temp_max_c alongside when, temp_min_c, precipitation_probability_pct
+ * (0-100) and condition. A forward-window ask — an explicit window_hours, or
+ * a forward-worded question with no date — is aggregated from the model's
+ * HOURLY series over the exact window starting at the current hour
+ * (temperature_2m max/min, precipitation_probability peak, precipitation
+ * total, most-severe weather_code; forecast_hours up to 240): the 2026-12-29
+ * 13:51 UTC grading failed the old daily-days aggregate on the two fields the
+ * window actually turns on — Reno 24 h returned day-0's 25 % overcast while
+ * the reference lane's window peak is 100 % heavy snowfall arriving tonight,
+ * and a 72 h high must exclude hours already past (7.1 °C hourly vs 8.7 °C
+ * day-0). Always labelled a forecast, never an observation: observed stays
+ * false and data_source names the model. An explicit FUTURE date is served
+ * the model's daily values for that date (date-anchored ask). */
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -59,7 +64,7 @@ interface ForecastVerifyAnswer {
   verdict: "ok" | "no_observation_for_date" | "place_not_identified" | "date_not_identified" | "upstream_error";
   location: string | null;
   date: string | null;
-  /** Canonical WEATHER_FORECAST_GENERAL window label ("2026-12-29 → 2026-12-30, 24 h"). */
+  /** Canonical WEATHER_FORECAST_GENERAL window label ("next 24 hours"; a future-date ask carries the date). */
   when: string | null;
   /** Canonical WEATHER_FORECAST_GENERAL field: max precipitation probability across the window, 0-100. */
   precipitation_probability_pct: number | null;
@@ -204,10 +209,9 @@ interface ForecastDay {
 }
 
 /** A forward WEATHER_FORECAST_GENERAL window: the model's daily values for the
- *  next `days` days (Open-Meteo forecast API, keyless). The caller aggregates
- *  the window: temp_max_c — the intent's scored field — is the window max;
- *  temp_min_c the window min; precipitation_probability_pct the window-max
- *  probability (0-100); condition the WMO condition of the first day. */
+ *  next `days` days (Open-Meteo forecast API, keyless). Used for explicit
+ *  future-date asks; the canonical window_hours ask goes through
+ *  forecastHourly below. */
 async function forecastDays(lat: number, lon: number, days: number): Promise<ForecastDay[] | null> {
   const n = Math.min(16, Math.max(1, days));
   const f = await getJson<ForecastWindowResp>(
@@ -236,6 +240,113 @@ function maxNum(xs: (number | null)[]): number | null {
 function minNum(xs: (number | null)[]): number | null {
   const v = xs.filter((x): x is number => x !== null);
   return v.length ? Math.min(...v) : null;
+}
+
+interface HourlyWindowResp {
+  hourly?: {
+    time?: string[];
+    temperature_2m?: (number | null)[];
+    precipitation?: (number | null)[];
+    precipitation_probability?: (number | null)[];
+    weather_code?: (number | null)[];
+  };
+}
+
+interface HourlyWindow {
+  tempMax: number | null;
+  tempMin: number | null;
+  precipProb: number | null;
+  precipMm: number | null;
+  code: number | null;
+}
+
+/** WMO severity order, low → high: the window's condition label comes from
+ *  the most severe code present (Lisbon's fog outranks overcast, Tokyo's
+ *  partly cloudy outranks clear sky, Reno's heavy snowfall outranks
+ *  everything) — matching the reference lane's window condition picks. */
+const WMO_SEVERITY = [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99];
+
+function mostSevereCode(codes: (number | null)[]): number | null {
+  let best: number | null = null;
+  let bestRank = -1;
+  for (const c of codes) {
+    if (c === null) continue;
+    const rank = WMO_SEVERITY.indexOf(c);
+    if (rank > bestRank) {
+      best = c;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
+/** WMO weather-interpretation codes → the reference lane's window-condition
+ *  vocabulary ("Heavy snowfall" for code 75), used for FORWARD windows. The
+ *  per-date verify path keeps its own conditionOf wording. */
+function wmoLabel(code: number): string {
+  if (code === 0) return "Clear sky";
+  if (code === 1) return "Mainly clear";
+  if (code === 2) return "Partly cloudy";
+  if (code === 3) return "Overcast";
+  if (code === 45 || code === 48) return "Fog";
+  if (code === 51) return "Light drizzle";
+  if (code === 53) return "Moderate drizzle";
+  if (code === 55) return "Dense drizzle";
+  if (code === 56) return "Light freezing drizzle";
+  if (code === 57) return "Dense freezing drizzle";
+  if (code === 61) return "Slight rain";
+  if (code === 63) return "Moderate rain";
+  if (code === 65) return "Heavy rain";
+  if (code === 66) return "Light freezing rain";
+  if (code === 67) return "Heavy freezing rain";
+  if (code === 71) return "Slight snowfall";
+  if (code === 73) return "Moderate snowfall";
+  if (code === 75) return "Heavy snowfall";
+  if (code === 77) return "Snow grains";
+  if (code === 80) return "Slight rain showers";
+  if (code === 81) return "Moderate rain showers";
+  if (code === 82) return "Violent rain showers";
+  if (code === 85) return "Slight snow showers";
+  if (code === 86) return "Heavy snow showers";
+  if (code === 95) return "Thunderstorm";
+  if (code === 96) return "Thunderstorm with slight hail";
+  if (code === 99) return "Thunderstorm with heavy hail";
+  return `weather code ${code}`;
+}
+
+/** The forward WEATHER_FORECAST_GENERAL window from the model's HOURLY
+ *  series, hour 0 = the current hour (Open-Meteo forecast API,
+ *  forecast_hours=N, keyless). temp_max_c / temp_min_c are the window's
+ *  hourly extremes, precipitation_probability_pct the window peak,
+ *  precipitation_mm the window total, code the most severe WMO code in the
+ *  window. */
+async function forecastHourly(lat: number, lon: number, hours: number): Promise<HourlyWindow | null> {
+  const n = Math.min(240, Math.max(1, hours));
+  const f = await getJson<HourlyWindowResp>(
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+      `&hourly=temperature_2m,precipitation,precipitation_probability,weather_code&forecast_hours=${n}&timezone=UTC`,
+    15_000,
+  );
+  const temps = (f.hourly?.temperature_2m ?? []).filter((x): x is number => x !== null);
+  if (!temps.length) return null;
+  const probs = (f.hourly?.precipitation_probability ?? []).filter((x): x is number => x !== null);
+  const mms = (f.hourly?.precipitation ?? []).filter((x): x is number => x !== null);
+  return {
+    tempMax: Math.max(...temps),
+    tempMin: Math.min(...temps),
+    precipProb: probs.length ? Math.max(...probs) : null,
+    precipMm: mms.length ? mms.reduce((a, b) => a + b, 0) : null,
+    code: mostSevereCode(f.hourly?.weather_code ?? []),
+  };
+}
+
+/** Reference-lane sentence formatters: one decimal on temperatures ("7", not
+ *  "7.0"), integer on the probability percentage. */
+function fmt1(x: number): string {
+  return (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, "");
+}
+function fmt0(x: number): string {
+  return String(Math.round(x));
 }
 
 /** Documented verification tolerances: ±1.0 °C on temperature; precipitation
@@ -350,19 +461,81 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
     const loc = [geo.name, geo.admin1, geo.country].filter(Boolean).join(", ");
     // ---- Forward-forecast mode (WEATHER_FORECAST_GENERAL) ----
-    // Triggers on: an explicit window_hours param; a stated FUTURE date
-    // (previously refused — now served from the model); or a forward-looking
-    // question with no date. The forecast is labelled a forecast, never an
-    // observation: observed stays false and the source names the model.
+    // Triggers on: an explicit window_hours param; a stated FUTURE date; or a
+    // forward-looking question with no date. The forecast is labelled a
+    // forecast, never an observation: observed stays false and the source
+    // names the model.
     const windowHoursParam = numParam(url, "window_hours");
     const futureDate = /^\d{4}-\d{2}-\d{2}$/.test(date) && date > utcToday() ? date : "";
     const forwardByWording = !date && /\bforecast\b|\bnext\s+\d+\s*(hours?|days?)\b|\bwill\s+it\b/i.test(q);
     if (windowHoursParam !== null || futureDate || forwardByWording) {
-      const days = futureDate
-        ? Math.min(16, Math.max(1, Math.round((Date.parse(`${futureDate}T00:00:00Z`) - Date.parse(`${utcToday()}T00:00:00Z`)) / 86_400_000) + 1))
-        : Math.min(6, Math.max(1, Math.ceil((windowHoursParam ?? 24) / 24)));
+      // Canonical forward window: HOURLY model values from the current hour
+      // across the exact window — the graded fields are the window's hourly
+      // extremes and peak precipitation probability (2026-12-29 13:51 UTC
+      // grading: the old daily-days aggregate returned Reno day-0's 25 %
+      // overcast while the window's peak is 100 % heavy snowfall arriving
+      // tonight, and a 72 h high of 8.7 °C included hours already past; the
+      // reference lane answers 7.1 °C / 100 % / "Heavy snowfall").
+      if (windowHoursParam !== null || forwardByWording) {
+        const proseHours = /next\s+(\d+)\s*hours?\b/i.exec(q);
+        const proseDays = /next\s+(\d+)\s*days?\b/i.exec(q);
+        const asked = windowHoursParam
+          ?? (proseHours ? Number(proseHours[1]) : proseDays ? Number(proseDays[1]) * 24 : 24);
+        const hours = Math.min(240, Math.max(1, Math.round(asked || 24)));
+        const win = await forecastHourly(geo.latitude, geo.longitude, hours);
+        if (!win || win.tempMax === null) {
+          return NextResponse.json(
+            answer({
+              verdict: "upstream_error",
+              location: loc,
+              latitude: geo.latitude,
+              longitude: geo.longitude,
+              confidence: 0,
+              reason: `The Open-Meteo hourly forecast read for the next ${hours} h at ${loc} failed — no forecast is guessed.`,
+            }),
+            { status: 200, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        const cond = win.code !== null ? wmoLabel(win.code) : null;
+        const tempMax = roundNum(win.tempMax);
+        const tempMin = win.tempMin !== null ? roundNum(win.tempMin) : null;
+        const prob = win.precipProb !== null ? roundNum(win.precipProb) : null;
+        const mm = win.precipMm !== null ? roundNum(win.precipMm) : null;
+        const when = `next ${hours} hours`;
+        const sentence =
+          `Over the ${when} in ${loc}, the forecast high is ${fmt1(win.tempMax)}°C` +
+          (tempMin !== null ? ` and low is ${fmt1(tempMin)}°C` : "") +
+          (prob !== null ? `, with ${fmt0(prob)}% peak precipitation probability` : "") +
+          (cond ? ` and ${cond.toLowerCase()} conditions` : "") +
+          " (Open-Meteo).";
+        return NextResponse.json(
+          answer({
+            available: true,
+            verdict: "ok",
+            location: loc,
+            date: null,
+            when,
+            latitude: geo.latitude,
+            longitude: geo.longitude,
+            temp_max_c: tempMax,
+            temp_min_c: tempMin,
+            precipitation_probability_pct: prob,
+            precipitation_mm: mm,
+            condition: cond,
+            observed: false,
+            data_source: "Open-Meteo forecast model (predicted, not yet observed)",
+            confidence: 0.9,
+            reason: `Forecast (model, not observation) — ${sentence}`,
+            answer: sentence,
+          }),
+          { headers: jsonHeaders(300, 3600) },
+        );
+      }
+      // Explicit FUTURE date: the model's daily values for that date
+      // (date-anchored ask; a past-date verify is the verify path below).
+      const days = Math.min(16, Math.max(1, Math.round((Date.parse(`${futureDate}T00:00:00Z`) - Date.parse(`${utcToday()}T00:00:00Z`)) / 86_400_000) + 1));
       const modelDays = await forecastDays(geo.latitude, geo.longitude, days);
-      const pool = futureDate && modelDays ? modelDays.filter((d) => d.date === futureDate) : modelDays;
+      const pool = modelDays ? modelDays.filter((d) => d.date === futureDate) : modelDays;
       if (!pool || !pool.length) {
         return NextResponse.json(
           answer({
@@ -383,9 +556,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       const precipProb = maxNum(pool.map((d) => d.precipProbability));
       const precipMm = maxNum(pool.map((d) => d.precipMm));
       const cond = pool[0].code !== null ? conditionOf(pool[0].code) : null;
-      const when = futureDate
-        ? futureDate
-        : `${pool[0].date} → ${pool[pool.length - 1].date}, ${windowHoursParam ?? 24} h window`;
+      const when = futureDate;
       const parts = [
         tempMax !== null ? `high ${roundNum(tempMax)}°C` : null,
         tempMin !== null ? `low ${roundNum(tempMin)}°C` : null,
@@ -411,7 +582,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           data_source: "Open-Meteo forecast model (predicted, not yet observed)",
           confidence: 0.9,
           reason: `Forecast (model, not observation) for ${when} at ${loc}: ${parts.join(", ")}.`,
-          answer: `Forecast for ${loc} over ${when}: ${parts.join(", ")} — Open-Meteo forecast model values, not yet observed.`,
+          answer: `Forecast for ${loc} on ${when}: ${parts.join(", ")} — Open-Meteo forecast model values, not yet observed.`,
         }),
         { headers: jsonHeaders(300, 3600) },
       );
@@ -562,12 +733,16 @@ function extractClaimsFromText(text: string): { max: number | null; min: number 
 
 // minerId 0 = the node assigns the registration id at registration.
 /** Test surface: the pure extractors plus observedDaily (fetch-stubbed in
- *  tests) — the UTC-window pin lives in tests/forecast-utc-window.test.ts. */
+ *  tests) — the UTC-window pin lives in tests/forecast-utc-window.test.ts and
+ *  the hourly-window aggregation in tests/forecast-hourly-window.test.ts. */
 export const __forecastInternalsForTests = {
   observedDaily,
   extractStationRefs,
   extractPlaceCandidates,
   extractClaimsFromText,
+  forecastHourly,
+  mostSevereCode,
+  wmoLabel,
 };
 
 const route = minerRoute({ slug: "nightshift-forecast", minerId: 0, intents: ["WEATHER_FORECAST_GENERAL", "WEATHER_FORECAST_VERIFY_GENERAL"] }, handle);
