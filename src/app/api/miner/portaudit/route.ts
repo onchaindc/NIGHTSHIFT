@@ -22,7 +22,10 @@ export const maxDuration = 30;
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const query = param(url, ["query", "q"]);
+  // The node sends the question under its own param names — every alias the
+  // request builder uses lands here; the host is then read from the question
+  // text itself (the 7582 rejection fix) or from ?host=.
+  const query = param(url, ["query", "q", "question", "text", "message"]);
   const hostParam = param(url, ["host", "host_target", "target", "domain", "ip"]);
 
   const input = { host: hostParam, query };

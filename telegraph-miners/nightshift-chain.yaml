@@ -5,9 +5,10 @@ slug: nightshift-chain
 protocol: "generic"
 name: Nightshift Chain Pack
 description: >-
-  On-chain facts: balances, txs, transfers, supply, validators.
-  Dispatches to live Nightshift specialists. Gas price is served by the
-  fleet's dedicated nightshift-gas registration, not by this pack.
+  On-chain facts: balances, txs, supply, validators. Dispatches to live
+  Nightshift specialists. Gas price is served by the fleet's dedicated
+  nightshift-gas registration and transfer verification by the fleet's
+  nightshift-transfer registration — neither is declared by this pack.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
@@ -101,23 +102,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Chain of the token"
-  - path: "/api/miner/transfer"
-    external_path: "/api/miner/transfer"
-    method: "GET"
-    description: "Verify a transfer: destination-chain transaction, status, confirmations and value."
-    intents:
-      - "CRYPTO_TRANSFER_VERIFY_GENERAL"
-    params:
-      query:
-        required:
-          - name: "tx_hash"
-            type: "string"
-            intents: ['*']
-            description: "Transaction hash (0x + 64 hex)"
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain of the transaction"
   - path: "/api/miner/validator"
     external_path: "/api/miner/validator"
     method: "GET"
@@ -408,23 +392,6 @@ intent_mapping:
       token: { from: token }
     output:
       total_supply: { path: total_supply }
-  CRYPTO_TRANSFER_VERIFY_GENERAL:
-    endpoint: "/api/miner/transfer"
-    input:
-      query: { from: query }
-      tx_hash: { from: tx_hash }
-      chain: { from: chain }
-      intent: { from: intent }
-    output:
-      available: { path: available }
-      verified: { path: verified }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      gas_fee_native: { path: gas_fee_native }
-      confirmations: { path: confirmations }
-      block_number: { path: block_number }
-      status: { path: status }
-      value_native: { path: value_native }
   VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
     endpoint: "/api/miner/validator"
     input:
@@ -437,7 +404,6 @@ semantics:
       - "ONCHAIN_TX_LOOKUP_GENERAL"
       - "WALLET_BALANCE_CHECK_GENERAL"
       - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
-      - "CRYPTO_TRANSFER_VERIFY_GENERAL"
       - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
   signal_mapping:
     label_field: "verdict"
