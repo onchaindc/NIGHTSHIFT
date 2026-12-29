@@ -21,8 +21,8 @@
  *
  * The map carries its own key and caption, so it explains itself anywhere.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Minimize2, Minus, Plus, Scan, X } from "lucide-react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Download, Minimize2, Minus, Plus, Scan, X } from "lucide-react";
 
 import { AU_STATES, OCEAN_VIEWBOX } from "@/lib/cascade/australia-geo";
 import { orderLabel, project } from "@/lib/cascade/cascade-ui";
@@ -30,7 +30,8 @@ import type { CascadeEdge, CascadeNode } from "@/lib/cascade/incidents";
 import type { Detonation } from "@/lib/cascade/cascade-ui";
 import type { DiscoveryMapEdge, DiscoveryMapNode } from "@/lib/cascade/discovery-view";
 
-interface ViewBox { x: number; y: number; width: number; height: number }
+export interface ViewBox { x: number; y: number; width: number; height: number }
+export interface CascadeMapHandle { getVb: () => ViewBox; }
 
 const RATIO = OCEAN_VIEWBOX.height / OCEAN_VIEWBOX.width; // 0.95
 const MIN_W = OCEAN_VIEWBOX.width / 10;
@@ -60,6 +61,7 @@ export interface CascadeMapProps {
   edges: CascadeEdge[];
   sim: Detonation | null;
   selectedNodeId: string | null;
+  externalHoverId?: string | null;
   onSelectNode: (id: string) => void;
   highlightNodeIds: string[];
   originId?: string;
@@ -88,6 +90,8 @@ export interface CascadeMapProps {
   /** Declared-anchor honesty line under the seed pin — e.g.
    *  "location not stated — pinned here, not geolocated". */
   anchorNote?: string | null;
+  /** Initial map view (restored from a shared link). */
+  initialVb?: ViewBox | null;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -180,11 +184,13 @@ function trim(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-export function CascadeMap({
+export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function CascadeMap(props, ref) {
+  const {
   nodes,
   edges,
   sim,
   selectedNodeId,
+  externalHoverId,
   onSelectNode,
   highlightNodeIds,
   originId,
@@ -200,7 +206,8 @@ export function CascadeMap({
   onSelectDiscoveryNode,
   rippleEdges,
   anchorNote,
-}: CascadeMapProps) {
+  initialVb,
+  } = props;
     const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [vb, setVb] = useState<ViewBox>({ ...OCEAN_VIEWBOX });
@@ -236,6 +243,14 @@ export function CascadeMap({
   const [, setBoxTick] = useState(0);
   const vbRef = useRef(vb);
   vbRef.current = vb;
+  useImperativeHandle(ref, () => ({ getVb: () => vbRef.current }), []);
+  /* Restore a shared view's map position once. */
+  const initialVbApplied = useRef(false);
+  useEffect(() => {
+    if (initialVbApplied.current || !initialVb) return;
+    initialVbApplied.current = true;
+    setVb(clampVb(initialVb));
+  }, [initialVb]);
   const rafRef = useRef<number | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number; t: string }>());
   const panRef = useRef<{ px: number; py: number; vb: ViewBox } | null>(null);
@@ -259,7 +274,7 @@ export function CascadeMap({
     }
     return m;
   }, [edges, sim]);
-  const chainId = hoverId ?? selectedNodeId;
+  const chainId = hoverId ?? selectedNodeId ?? externalHoverId ?? null;
   const chain = useMemo(() => {
     if (!chainId) return null;
     return new Set<string>([chainId, ...(neighbours.get(chainId) ?? [])]);
@@ -291,6 +306,47 @@ export function CascadeMap({
       void document.exitFullscreen?.();
     } else {
       void wrap.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const exportMapImage = useCallback(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    try {
+      const clone = svg.cloneNode(true) as SVGSVGElement;
+      const rect = svg.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      clone.setAttribute("width", String(w));
+      clone.setAttribute("height", String(h));
+      const serializer = new XMLSerializer();
+      const svgStr = serializer.serializeToString(clone);
+      const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = w * 2;
+        canvas.height = h * 2;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.scale(2, 2);
+          ctx.drawImage(img, 0, 0, w, h);
+        }
+        URL.revokeObjectURL(url);
+        canvas.toBlob((b) => {
+          if (!b) return;
+          const u = URL.createObjectURL(b);
+          const a = document.createElement("a");
+          a.href = u;
+          a.download = "cascade-map.png";
+          a.click();
+          URL.revokeObjectURL(u);
+        }, "image/png");
+      };
+      img.src = url;
+    } catch {
+      /* ignore */
     }
   }, []);
 
@@ -569,8 +625,12 @@ export function CascadeMap({
           key={`seed-${n.id}`}
           className="cg-node-g"
           opacity={dim ? 0.3 : 1}
+          role="button"
+          tabIndex={0}
+          aria-label={n.label}
           style={{ transition: "opacity 160ms ease" }}
           onClick={(e) => { e.stopPropagation(); onSelectNode(n.id); setPinnedCard({ seed, at: { x, y } }); setHoverCard(null); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectNode(n.id); setPinnedCard({ seed, at: { x, y } }); } }}
           onPointerEnter={(e) => {
             setHoverId(n.id);
             if (e.pointerType !== "touch") { cancelHideHover(); setHoverCard({ seed, at: { x, y } }); }
@@ -627,6 +687,9 @@ export function CascadeMap({
         key={`${isSim ? "sim" : "seed"}-${n.id}`}
         className="cg-node-g"
         opacity={dim ? 0.3 : 1}
+        role="button"
+        tabIndex={0}
+        aria-label={n.label}
         style={{ transition: "opacity 160ms ease" }}
         onClick={(e) => {
           e.stopPropagation();
@@ -634,6 +697,7 @@ export function CascadeMap({
           setPinnedCard({ seed, at: { x, y } });
           setHoverCard(null);
         }}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectNode(n.id); setPinnedCard({ seed, at: { x, y } }); } }}
         onPointerEnter={(e) => {
           setHoverId(n.id);
           if (e.pointerType !== "touch") { cancelHideHover(); setHoverCard({ seed, at: { x, y } }); }
@@ -666,6 +730,9 @@ export function CascadeMap({
           <circle cx={x} cy={y} r={r + 7.5} fill="none" stroke="var(--cg-ink-soft)" strokeWidth={1} strokeDasharray="2 3.5" opacity={0.75} vectorEffect="non-scaling-stroke" />
         )}
         {selected && <circle className="cg-node-ring" cx={x} cy={y} r={r + 5} fill="none" stroke="var(--cg-ink)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+        {(n.evidence?.length ?? 0) >= 2 && !isSim && (
+          <circle cx={x} cy={y} r={r + 2.5} fill="none" stroke={color} strokeWidth={0.8} opacity={0.55} vectorEffect="non-scaling-stroke" />
+        )}
         {isMoney ? (
           <rect
             className="cg-node-ink"
@@ -1076,6 +1143,7 @@ export function CascadeMap({
           <button type="button" className="cg-iconbtn" aria-label="Zoom in" title="Zoom in" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 0.65, true)}><Plus size={16} aria-hidden /></button>
           <button type="button" className="cg-iconbtn" aria-label="Zoom out" title="Zoom out" onClick={() => zoomAt({ x: vb.x + vb.width / 2, y: vb.y + vb.height / 2 }, 1.55, true)}><Minus size={16} aria-hidden /></button>
           <button type="button" className="cg-iconbtn" aria-label="Fit map" title="Show all of Australia" onClick={() => flyTo({ ...OCEAN_VIEWBOX })}><Scan size={15} aria-hidden /></button>
+          <button type="button" className="cg-iconbtn" aria-label="Save map image" title="Save map as image" onClick={exportMapImage}><Download size={15} aria-hidden /></button>
           <button type="button" className="cg-iconbtn" aria-label={isFull ? "Leave full screen" : "Full screen map"} title={isFull ? "Leave full screen" : "Full screen map"} onClick={toggleFullscreen}>
             {isFull ? (
               <Minimize2 size={14} aria-hidden />
@@ -1225,4 +1293,4 @@ export function CascadeMap({
       <span className="sr-only">{alive} places shown on the map.</span>
     </div>
   );
-}
+});
