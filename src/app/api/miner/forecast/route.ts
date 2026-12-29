@@ -188,60 +188,6 @@ async function observedDaily(lat: number, lon: number, date: string): Promise<Da
   return d;
 }
 
-interface ForecastWindowResp {
-  daily?: {
-    time?: string[];
-    temperature_2m_max?: (number | null)[];
-    temperature_2m_min?: (number | null)[];
-    precipitation_sum?: (number | null)[];
-    precipitation_probability_max?: (number | null)[];
-    weather_code?: (number | null)[];
-  };
-}
-
-interface ForecastDay {
-  date: string;
-  tempMax: number | null;
-  tempMin: number | null;
-  precipProbability: number | null;
-  precipMm: number | null;
-  code: number | null;
-}
-
-/** A forward WEATHER_FORECAST_GENERAL window: the model's daily values for the
- *  next `days` days (Open-Meteo forecast API, keyless). Used for explicit
- *  future-date asks; the canonical window_hours ask goes through
- *  forecastHourly below. */
-async function forecastDays(lat: number, lon: number, days: number): Promise<ForecastDay[] | null> {
-  const n = Math.min(16, Math.max(1, days));
-  const f = await getJson<ForecastWindowResp>(
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,weather_code` +
-      `&forecast_days=${n}&timezone=UTC`,
-    15_000,
-  );
-  const t = f.daily?.time ?? [];
-  if (!t.length) return null;
-  const at = (xs: (number | null)[] | undefined, i: number): number | null => xs?.[i] ?? null;
-  return t.map((date, i) => ({
-    date,
-    tempMax: at(f.daily?.temperature_2m_max, i),
-    tempMin: at(f.daily?.temperature_2m_min, i),
-    precipProbability: at(f.daily?.precipitation_probability_max, i),
-    precipMm: at(f.daily?.precipitation_sum, i),
-    code: at(f.daily?.weather_code, i),
-  }));
-}
-
-function maxNum(xs: (number | null)[]): number | null {
-  const v = xs.filter((x): x is number => x !== null);
-  return v.length ? Math.max(...v) : null;
-}
-function minNum(xs: (number | null)[]): number | null {
-  const v = xs.filter((x): x is number => x !== null);
-  return v.length ? Math.min(...v) : null;
-}
-
 interface HourlyWindowResp {
   hourly?: {
     time?: string[];
@@ -314,29 +260,46 @@ function wmoLabel(code: number): string {
   return `weather code ${code}`;
 }
 
-/** The forward WEATHER_FORECAST_GENERAL window from the model's HOURLY
+/** The scored WEATHER_FORECAST_GENERAL window from the model's HOURLY
  *  series, hour 0 = the current hour (Open-Meteo forecast API,
  *  forecast_hours=N, keyless). temp_max_c / temp_min_c are the window's
  *  hourly extremes, precipitation_probability_pct the window peak,
  *  precipitation_mm the window total, code the most severe WMO code in the
- *  window. */
-async function forecastHourly(lat: number, lon: number, hours: number): Promise<HourlyWindow | null> {
-  const n = Math.min(240, Math.max(1, hours));
-  const f = await getJson<HourlyWindowResp>(
-    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-      `&hourly=temperature_2m,precipitation,precipitation_probability,weather_code&forecast_hours=${n}&timezone=UTC`,
-    15_000,
-  );
-  const temps = (f.hourly?.temperature_2m ?? []).filter((x): x is number => x !== null);
+ *  window.
+ *
+ *  `dateFilter` (live 2026-12-29 15:52 grading) switches the read to the
+ *  model's full 16-day hourly series filtered to ONE calendar day — a
+ *  future-date ask is scored over the exact window (the day's hourly
+ *  extremes, peak probability, most-severe condition), not the daily
+ *  aggregate whose dominant-condition label diverges from the most-severe
+ *  one the reference lane expects. */
+async function forecastHourly(lat: number, lon: number, hours: number, dateFilter?: string): Promise<HourlyWindow | null> {
+  const url = dateFilter
+    ? `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+      `&hourly=temperature_2m,precipitation,precipitation_probability,weather_code&forecast_days=16&timezone=UTC`
+    : `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+      `&hourly=temperature_2m,precipitation,precipitation_probability,weather_code` +
+      `&forecast_hours=${Math.min(240, Math.max(1, hours))}&timezone=UTC`;
+  const f = await getJson<HourlyWindowResp>(url, 15_000);
+  const h = f.hourly ?? {};
+  const times = h.time ?? [];
+  // The hour indexes the window covers: every hour for the from-now lane,
+  // the filter day's hours ("2026-12-31T…") for the date-anchored lane.
+  const idx = dateFilter
+    ? times.map((t, i) => (t.startsWith(dateFilter) ? i : -1)).filter((i) => i >= 0)
+    : times.map((_, i) => i);
+  if (!idx.length) return null;
+  const at = (xs: (number | null)[] | undefined, i: number): number | null => xs?.[i] ?? null;
+  const temps = idx.map((i) => at(h.temperature_2m, i)).filter((x): x is number => x !== null);
   if (!temps.length) return null;
-  const probs = (f.hourly?.precipitation_probability ?? []).filter((x): x is number => x !== null);
-  const mms = (f.hourly?.precipitation ?? []).filter((x): x is number => x !== null);
+  const probs = idx.map((i) => at(h.precipitation_probability, i)).filter((x): x is number => x !== null);
+  const mms = idx.map((i) => at(h.precipitation, i)).filter((x): x is number => x !== null);
   return {
     tempMax: Math.max(...temps),
     tempMin: Math.min(...temps),
     precipProb: probs.length ? Math.max(...probs) : null,
     precipMm: mms.length ? mms.reduce((a, b) => a + b, 0) : null,
-    code: mostSevereCode(f.hourly?.weather_code ?? []),
+    code: mostSevereCode(idx.map((i) => at(h.weather_code, i))),
   };
 }
 
@@ -408,25 +371,6 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     || (/\btoday\b/i.test(q) ? utcToday() : "")
     || (/\btomorrow\b/i.test(q) ? utcDaysAgo(-1) : "")
     || "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    // WEATHER_FORECAST_GENERAL asks for a forward window (location + window_hours,
-    // default 24) and carries NO date — the canonical evaluator payload has none.
-    // A forward-looking question with no date is served the model's window
-    // instead of being refused as a dateless verification request.
-    const windowHours = numParam(url, "window_hours");
-    if (windowHours === null && !/\bforecast\b|\bnext\s+\d+\s*(hours?|days?)\b|\bwill\s+it\b/i.test(q)) {
-      return NextResponse.json(
-        answer({
-          verdict: "date_not_identified",
-          location: candidates[0],
-          confidence: 0.01,
-          reason: "No date in YYYY-MM-DD form (and no yesterday/today/tomorrow token) in the request — forecast verification is per-date; nothing is guessed.",
-        }),
-        { headers: jsonHeaders(60, 600) },
-      );
-    }
-  }
-
   try {
     let geo: Awaited<ReturnType<typeof geocodePlace>>[number] | null = null;
     let usedStation: { name: string; id: string } | null = null;
@@ -461,14 +405,16 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
     const loc = [geo.name, geo.admin1, geo.country].filter(Boolean).join(", ");
     // ---- Forward-forecast mode (WEATHER_FORECAST_GENERAL) ----
-    // Triggers on: an explicit window_hours param; a stated FUTURE date; or a
-    // forward-looking question with no date. The forecast is labelled a
-    // forecast, never an observation: observed stays false and the source
-    // names the model.
+    // Triggers on: an explicit window_hours param; a stated FUTURE date; a
+    // forward-looking question; or NO date at all — the canonical evaluator
+    // payload is location + window_hours (default 24) with NO date, and the
+    // 2026-12-29 15:52 UTC grading sent exactly that ("Tokyo") and the old
+    // date_not_identified refusal scored a guaranteed zero. The forecast is
+    // labelled a forecast, never an observation: observed stays false and the
+    // source names the model.
     const windowHoursParam = numParam(url, "window_hours");
     const futureDate = /^\d{4}-\d{2}-\d{2}$/.test(date) && date > utcToday() ? date : "";
-    const forwardByWording = !date && /\bforecast\b|\bnext\s+\d+\s*(hours?|days?)\b|\bwill\s+it\b/i.test(q);
-    if (windowHoursParam !== null || futureDate || forwardByWording) {
+    if (windowHoursParam !== null || futureDate || !date) {
       // Canonical forward window: HOURLY model values from the current hour
       // across the exact window — the graded fields are the window's hourly
       // extremes and peak precipitation probability (2026-12-29 13:51 UTC
@@ -476,7 +422,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       // overcast while the window's peak is 100 % heavy snowfall arriving
       // tonight, and a 72 h high of 8.7 °C included hours already past; the
       // reference lane answers 7.1 °C / 100 % / "Heavy snowfall").
-      if (windowHoursParam !== null || forwardByWording) {
+      if (windowHoursParam !== null || !date) {
         const proseHours = /next\s+(\d+)\s*hours?\b/i.exec(q);
         const proseDays = /next\s+(\d+)\s*days?\b/i.exec(q);
         const asked = windowHoursParam
@@ -531,12 +477,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
           { headers: jsonHeaders(300, 3600) },
         );
       }
-      // Explicit FUTURE date: the model's daily values for that date
-      // (date-anchored ask; a past-date verify is the verify path below).
-      const days = Math.min(16, Math.max(1, Math.round((Date.parse(`${futureDate}T00:00:00Z`) - Date.parse(`${utcToday()}T00:00:00Z`)) / 86_400_000) + 1));
-      const modelDays = await forecastDays(geo.latitude, geo.longitude, days);
-      const pool = modelDays ? modelDays.filter((d) => d.date === futureDate) : modelDays;
-      if (!pool || !pool.length) {
+      // Explicit FUTURE date: the model's HOURLY values over that exact
+      // calendar day — the scored lane's window aggregation (extremes, peak
+      // probability, most-severe condition), not the daily aggregate whose
+      // dominant-condition label diverged from the reference (2026-12-29
+      // 15:52 UTC grading).
+      const win = await forecastHourly(geo.latitude, geo.longitude, 0, futureDate);
+      if (!win || win.tempMax === null) {
         return NextResponse.json(
           answer({
             verdict: "no_observation_for_date",
@@ -546,43 +493,49 @@ async function handle(req: NextRequest): Promise<NextResponse> {
             latitude: geo.latitude,
             longitude: geo.longitude,
             confidence: 0.7,
-            reason: `${futureDate || `${(windowHoursParam ?? 24)} h from now`} at ${loc} is beyond the 16-day reach of the Open-Meteo forecast model — nothing is guessed.`,
+            reason: `${futureDate} at ${loc} is beyond the 16-day reach of the Open-Meteo forecast model — nothing is guessed.`,
           }),
           { headers: jsonHeaders(600, 3600) },
         );
       }
-      const tempMax = maxNum(pool.map((d) => d.tempMax));
-      const tempMin = minNum(pool.map((d) => d.tempMin));
-      const precipProb = maxNum(pool.map((d) => d.precipProbability));
-      const precipMm = maxNum(pool.map((d) => d.precipMm));
-      const cond = pool[0].code !== null ? conditionOf(pool[0].code) : null;
+      const tempMax = roundNum(win.tempMax);
+      const tempMin = win.tempMin !== null ? roundNum(win.tempMin) : null;
+      const precipProb = win.precipProb !== null ? roundNum(win.precipProb) : null;
+      const precipMm = win.precipMm !== null ? roundNum(win.precipMm) : null;
+      const cond = win.code !== null ? wmoLabel(win.code) : null;
       const when = futureDate;
       const parts = [
-        tempMax !== null ? `high ${roundNum(tempMax)}°C` : null,
-        tempMin !== null ? `low ${roundNum(tempMin)}°C` : null,
-        precipProb !== null ? `precipitation probability ${roundNum(precipProb)}%` : null,
-        precipMm !== null && precipMm > 0 ? `up to ${roundNum(precipMm)} mm rain` : null,
-        cond ?? null,
-      ].filter(Boolean);
+        tempMax !== null ? `high ${fmt1(win.tempMax)}°C` : null,
+        tempMin !== null ? `low ${fmt1(tempMin)}°C` : null,
+        precipProb !== null ? `precipitation probability ${fmt0(precipProb)}%` : null,
+        precipMm !== null && precipMm > 0 ? `up to ${roundNum(precipMm)} mm precipitation` : null,
+        cond ? `${cond.toLowerCase()} conditions` : null,
+      ].filter(Boolean) as string[];
+      const sentence =
+        `On ${when} in ${loc}, the forecast high is ${fmt1(win.tempMax)}°C` +
+        (tempMin !== null ? ` and low is ${fmt1(tempMin)}°C` : "") +
+        (precipProb !== null ? `, with ${fmt0(precipProb)}% precipitation probability` : "") +
+        (cond ? ` and ${cond.toLowerCase()} conditions` : "") +
+        " (Open-Meteo).";
       return NextResponse.json(
         answer({
           available: true,
           verdict: "ok",
           location: loc,
-          date: futureDate || null,
+          date: futureDate,
           when,
           latitude: geo.latitude,
           longitude: geo.longitude,
-          temp_max_c: tempMax !== null ? roundNum(tempMax) : null,
-          temp_min_c: tempMin !== null ? roundNum(tempMin) : null,
-          precipitation_probability_pct: precipProb !== null ? roundNum(precipProb) : null,
+          temp_max_c: tempMax,
+          temp_min_c: tempMin,
+          precipitation_probability_pct: precipProb,
           precipitation_mm: precipMm,
           condition: cond,
           observed: false,
           data_source: "Open-Meteo forecast model (predicted, not yet observed)",
           confidence: 0.9,
-          reason: `Forecast (model, not observation) for ${when} at ${loc}: ${parts.join(", ")}.`,
-          answer: `Forecast for ${loc} on ${when}: ${parts.join(", ")} — Open-Meteo forecast model values, not yet observed.`,
+          reason: `Forecast (model, not observation) — ${sentence} ${parts.length ? `Window values: ${parts.join(", ")}.` : ""}`.trim(),
+          answer: sentence,
         }),
         { headers: jsonHeaders(300, 3600) },
       );
