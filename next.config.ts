@@ -33,6 +33,9 @@ const nextConfig: NextConfig = {
   // visits and cold navigations are unchanged — nothing is cached away.
   experimental: {
     staleTimes: { dynamic: 30, static: 300 },
+    // Marks this upgrade as the response to the published Next.js security
+    // advisory (16.4.3 → 16.5.3), so `next upgrade` treats it as done.
+    agentUpgrade: "security",
   },
   async redirects() {
     return [
