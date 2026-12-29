@@ -15,6 +15,7 @@ import { SampleFill } from "@/components/sample-fill";
 import type { AcpServiceOffering } from "@/lib/acp/types";
 import { formatUsdc, usdcBaseUnits } from "@/lib/acp/buyer-browser";
 import { missingRequired, usableSamples } from "@/lib/acp/buyer-stages";
+import { buyerFieldProblem } from "@/lib/input-guard";
 
 export function RequestConfig({
   offering,
@@ -32,7 +33,10 @@ export function RequestConfig({
   onFillSamples: () => void;
 }) {
   const missing = missingRequired(offering, subject);
-  const canContinue = missing.length === 0;
+  const fieldProblems = offering.inputs
+    .map((f) => ({ field: f, problem: buyerFieldProblem(f, subject[f.name] ?? "") }))
+    .filter((entry): entry is { field: (typeof offering.inputs)[number]; problem: string } => entry.problem !== null);
+  const canContinue = missing.length === 0 && fieldProblems.length === 0;
   // Validation is quiet until the buyer interacts: a clean form shows no
   // red; a field shows its error once touched, and everything shows on a
   // blocked Continue attempt.
@@ -57,7 +61,9 @@ export function RequestConfig({
         <div className="space-y-4">
           {offering.inputs.map((f) => {
             const value = subject[f.name] ?? "";
-            const invalid = f.required && !value.trim() && showFieldError(f.name);
+            const requiredMissing = f.required && !value.trim();
+            const problem = buyerFieldProblem(f, value);
+            const invalid = (requiredMissing || !!problem) && showFieldError(f.name);
             const stray = value.trim() !== "" && f.kind === "select" && f.options && !f.options.some((o) => o.value === value) && showFieldError(f.name);
             return (
               <div key={f.name}>
@@ -116,7 +122,7 @@ export function RequestConfig({
                     className="mt-1.5 h-10 w-full rounded-lg border border-edge bg-panel-2 px-3 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-edge aria-invalid:border-risk/50"
                   />
                 )}
-                {invalid && <p className="mt-1 text-[11.5px] text-risk">{f.label} is required.</p>}
+                {invalid && <p className="mt-1 text-[11.5px] text-risk">{requiredMissing ? `${f.label} is required.` : problem}</p>}
                 {stray && <p className="mt-1 text-[11.5px] text-risk">Pick one of the listed options.</p>}
               </div>
             );
@@ -152,7 +158,11 @@ export function RequestConfig({
           Review request <ArrowRight size={13} aria-hidden />
         </button>
       </div>
-      {!canContinue && <p className="text-[11.5px] text-ink-faint">Fill {missing.join(", ")} to continue — the price is {formatUsdc(usdcBaseUnits(offering.priceUsdCents))} USDC.</p>}
+      {!canContinue && (
+        <p className="text-[11.5px] text-ink-faint">
+          {missing.length > 0 ? `Fill ${missing.join(", ")} to continue` : "Fix the highlighted fields to continue"} — the price is {formatUsdc(usdcBaseUnits(offering.priceUsdCents))} USDC.
+        </p>
+      )}
     </section>
   );
 }

@@ -49,6 +49,7 @@ import {
   type TelegraphEscrowOffer,
 } from "@/lib/telegraph/client";
 import type { TelegraphReceipt } from "@/lib/engine/types";
+import { askBodyProblem } from "@/lib/input-guard";
 
 /** The exact, priceable contract one request will settle under. */
 export interface ApprovedOffer {
@@ -129,8 +130,13 @@ export interface AskRequestSpec {
   rawBody?: unknown;
 }
 
-/** Structural validation of what the terminal may actually send. No invented rules. */
+/** Structural and text validation of what the terminal may actually send. */
 export function assembleAskBody(spec: AskRequestSpec): { body: unknown; urlPath: string } | { error: string } {
+  const validate = (body: unknown, urlPath: string): { body: unknown; urlPath: string } | { error: string } => {
+    const problem = askBodyProblem(body);
+    return problem ? { error: problem.error } : { body, urlPath };
+  };
+
   if (spec.rawBody !== undefined) {
     if (spec.intent || spec.params || spec.query) {
       return { error: "Choose one form: either advanced JSON or the guided fields, not both." };
@@ -144,15 +150,15 @@ export function assembleAskBody(spec: AskRequestSpec): { body: unknown; urlPath:
     if (!hasQuery && !hasCanonical) {
       return { error: 'The body must carry a non-empty "query", or "intent" together with "params".' };
     }
-    return { body: b, urlPath: askPath(spec.minerId) };
+    return validate(b, askPath(spec.minerId));
   }
 
   const urlPath = askPath(spec.minerId);
   if (spec.intent !== undefined && spec.params !== undefined) {
-    return { body: { intent: spec.intent, params: spec.params }, urlPath };
+    return validate({ intent: spec.intent, params: spec.params }, urlPath);
   }
   if (typeof spec.query === "string" && spec.query.trim().length > 0) {
-    return { body: { query: spec.query.trim() }, urlPath };
+    return validate({ query: spec.query.trim() }, urlPath);
   }
   return { error: 'Assemble the request first: an intent with params, or a non-empty "query".' };
 }

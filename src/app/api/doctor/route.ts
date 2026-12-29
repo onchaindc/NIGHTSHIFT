@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { jsonHeaders } from "@/lib/minerx";
+import { isValidDoctorMinerRef, MAX_DOCTOR_MINER_CHARS } from "@/lib/input-guard";
 import {
   DoctorError,
   checkRunRate,
@@ -51,6 +52,18 @@ async function handle(miner: string | null, paid: boolean, ip: string): Promise<
   if (!miner || !miner.trim()) {
     return NextResponse.json(
       { error: "Give one miner id or slug, e.g. 6227 or nightshift-cve.", eligible: ["6227", "nightshift-cve", "…see /miners"] },
+      { status: 400, headers: jsonHeaders(0, 60) },
+    );
+  }
+  if (miner.trim().length > MAX_DOCTOR_MINER_CHARS) {
+    return NextResponse.json(
+      { error: `That miner id or slug is too long (${miner.trim().length} characters). Keep it to ${MAX_DOCTOR_MINER_CHARS} characters or fewer.` },
+      { status: 400, headers: jsonHeaders(0, 60) },
+    );
+  }
+  if (!isValidDoctorMinerRef(miner)) {
+    return NextResponse.json(
+      { error: "Use a miner id (numbers) or slug (letters, numbers, hyphens), e.g. 6227 or nightshift-cve." },
       { status: 400, headers: jsonHeaders(0, 60) },
     );
   }

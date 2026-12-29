@@ -6,10 +6,11 @@
  * paid ask (with receipt) is opt-in per run.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight, Braces, CircleAlert, LoaderCircle, Stethoscope } from "lucide-react";
 
 import type { DoctorReport } from "@/lib/doctor";
+import { isValidDoctorMinerRef, MAX_DOCTOR_MINER_CHARS } from "@/lib/input-guard";
 
 /* Status tones use the design system's shared tag classes (defined in
  * globals.css) so warn/fail stay theme-aware and readable in both themes. */
@@ -43,8 +44,21 @@ export default function DoctorPage() {
   const [report, setReport] = useState<DoctorReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
 
   async function run() {
+    if (runningRef.current) return;
+    const value = miner.trim();
+    if (!value) return;
+    if (value.length > MAX_DOCTOR_MINER_CHARS) {
+      setError(`That miner id or slug is too long (${value.length} characters). Keep it to ${MAX_DOCTOR_MINER_CHARS} characters or fewer.`);
+      return;
+    }
+    if (!isValidDoctorMinerRef(value)) {
+      setError("Use a miner id (numbers) or slug (letters, numbers, hyphens), e.g. 6227 or nightshift-cve.");
+      return;
+    }
+    runningRef.current = true;
     setRunning(true);
     setError(null);
     setReport(null);
@@ -52,17 +66,20 @@ export default function DoctorPage() {
       const res = await fetch("/api/doctor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ miner, paid }),
+        body: JSON.stringify({ miner: value, paid }),
       });
-      const body = await res.json();
+      const body = (await res.json().catch(() => null)) as (DoctorReport & { error?: string; eligible?: string[] }) | null;
       if (!res.ok) {
-        setError(`${res.status}: ${body.error ?? "run failed"}${body.eligible ? ` — try: ${body.eligible.slice(0, 6).join(", ")}` : ""}`);
+        setError(`${res.status}: ${body?.error ?? "run failed"}${body?.eligible ? ` — try: ${body.eligible.slice(0, 6).join(", ")}` : ""}`);
+      } else if (!body) {
+        setError("The doctor service returned an answer that could not be read. Try again.");
       } else {
         setReport(body as DoctorReport);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError("Could not reach the doctor service. Check your connection and try again.");
     } finally {
+      runningRef.current = false;
       setRunning(false);
     }
   }

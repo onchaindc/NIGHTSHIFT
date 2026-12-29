@@ -56,6 +56,7 @@ import { vibrate } from "@/lib/haptics";
 import { fetchEscrowAccount, formatMicroUsd, type EscrowAccount } from "@/lib/telegraph/ledger";
 import { ESCROW_DEPOSIT_UUSDC, approveAndDepositEscrow, escrowAvailable } from "@/lib/escrow/fund";
 import { filterIntents } from "@/lib/terminal/intent-search";
+import { askBodyProblem } from "@/lib/input-guard";
 
 export interface TerminalIntentSummary {
   intent: string;
@@ -291,6 +292,7 @@ export default function TerminalClient({
   // destination so a state change can bring the next action into view instead
   // of making the person hunt for it below the fold.
   const composeRef = useRef<HTMLElement>(null);
+  const previewInFlightRef = useRef(false);
   const priceRef = useRef<HTMLElement>(null);
   const payRef = useRef<HTMLElement>(null);
   const executingRef = useRef<HTMLElement>(null);
@@ -467,7 +469,10 @@ export default function TerminalClient({
       const trimmed = rawJson.trim();
       if (!trimmed) return { body: null, error: "Paste the request JSON first." };
       try {
-        return { body: JSON.parse(trimmed) };
+        const parsed: unknown = JSON.parse(trimmed);
+        const problem = askBodyProblem(parsed);
+        if (problem) return { body: null, error: problem.error };
+        return { body: parsed };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return { body: null, error: `Not valid JSON: ${msg}` };
@@ -494,17 +499,24 @@ export default function TerminalClient({
           params[p.name] = raw.trim();
         }
       }
-      return { body: { intent: selectedIntent, params } };
+      const body = { intent: selectedIntent, params };
+      const problem = askBodyProblem(body);
+      if (problem) return { body: null, error: problem.error };
+      return { body };
     }
-    if (queryText.trim().length === 0) {
+    const query = queryText.trim();
+    if (query.length === 0) {
       return { body: null, error: "This intent takes no input params. Write the question instead." };
     }
-    return { body: { query: queryText.trim() } };
+    const problem = askBodyProblem({ query });
+    if (problem) return { body: null, error: problem.error };
+    return { body: { query } };
   }, [mode, rawJson, selectedIntent, intentDetail, paramValues, queryText]);
 
   /* ---- preview ------------------------------------------------------ */
 
   const runPreview = useCallback(async (minerOverride?: string | null) => {
+    if (previewInFlightRef.current) return;
     const activeMiner = minerOverride === undefined ? minerId : minerOverride;
     const spec = buildSpec();
     if (spec.error) {
@@ -518,6 +530,7 @@ export default function TerminalClient({
       pushLog(`Nothing was sent: ${spec.error}`, "warn");
       return;
     }
+    previewInFlightRef.current = true;
     setComposeError(null);
     setStage("preview");
     setFailure(null);
@@ -539,6 +552,13 @@ export default function TerminalClient({
         body: JSON.stringify(payload),
       });
       const body = (await res.json()) as Record<string, unknown>;
+      if (!res.ok) {
+        const detail = typeof body.detail === "string" ? body.detail : typeof body.error === "string" ? body.error : "The request was refused.";
+        setStage("compose");
+        setComposeError(detail);
+        pushLog(`Nothing was sent: ${detail}`, "warn");
+        return;
+      }
       if (body.status === "challenge") {
         setBodyPlan((body.request as { path: string; body: unknown }) ?? null);
         setChallenge({ offer: body.offer as Offer, payment: body.payment as ChallengeInfo });
@@ -568,10 +588,15 @@ export default function TerminalClient({
         pushLog(`Pre-flight unavailable: ${String(body.detail ?? "unknown")}`, "bad");
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const raw = err instanceof Error ? err.message : String(err);
+      const msg = /fetch|network|load failed/i.test(raw)
+        ? "Could not reach the server. Check your connection and try again."
+        : raw;
       setPreviewStatus("unavailable");
       setNodeVerdict(msg);
       pushLog(`Pre-flight failed: ${msg}`, "bad");
+    } finally {
+      previewInFlightRef.current = false;
     }
   }, [buildSpec, mode, minerId, pushLog, nodeUrl, signerWallet]);
 
@@ -1164,7 +1189,7 @@ export default function TerminalClient({
             </div>
           )}
 
-          <button onClick={() => void runPreview()} disabled={!canPreview} className="btn-primary mt-5 w-full !justify-center">
+          <button onClick={() => void runPreview()} disabled={!canPreview || previewLoading} className="btn-primary mt-5 w-full !justify-center">
             See the price <ArrowRight size={14} aria-hidden />
           </button>
           {composeProblem && !canPreview && (

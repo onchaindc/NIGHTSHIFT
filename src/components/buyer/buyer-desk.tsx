@@ -46,6 +46,7 @@ import { SlimBanner } from "@/components/taskParts";
 import { ErrorNotice } from "./error-notice";
 import type { BuyerJobView } from "@/lib/acp/buyer";
 import type { AcpServiceOffering } from "@/lib/acp/types";
+import { offeringById, validateRequirement } from "@/lib/acp/offerings";
 import {
   createBuyerRail,
   formatUsdc,
@@ -364,6 +365,20 @@ export function BuyerDesk() {
 
   async function createJobAndRegister() {
     if (!selected || !rail || !catalog) return;
+    const offering = offeringById(selected.id);
+    const check = offering ? validateRequirement(offering, subject) : null;
+    if (!check || !check.ok) {
+      setPageError({
+        code: "unknown",
+        title: "Fix the request first",
+        explanation: check?.error
+          ? `The request has a problem: ${check.error}`
+          : "The request is not valid for this service. Pick a published service and check the fields.",
+        actions: ["Go back to Configure and correct the highlighted fields."],
+        technical: check?.error ?? null,
+      });
+      return;
+    }
     setBusy("create");
     setPageError(null);
     try {

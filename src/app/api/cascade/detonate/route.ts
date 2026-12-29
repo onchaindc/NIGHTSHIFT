@@ -4,6 +4,7 @@ import { jsonHeaders } from "@/lib/minerx";
 import { incidentById, INCIDENTS, SIM_TARGETS, type Detonatable } from "@/lib/cascade/incidents";
 import { detonate, HORIZONS, type HorizonHours, type Scenario } from "@/lib/cascade/cascade-ui";
 import { engineBudgetCapUsd, engineKillSwitch, runFromSeed, type EngineRun } from "@/lib/cascade/engine";
+import { hasWords } from "@/lib/input-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -86,8 +87,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 503, headers: jsonHeaders(0) },
       );
     }
-    if (target.length < 2 || target.length > 160) {
-      return NextResponse.json({ error: "invalid_target" }, { status: 400, headers: jsonHeaders(0) });
+    if (target.length < 2 || target.length > 160 || !hasWords(target)) {
+      return NextResponse.json(
+        {
+          error: "Enter a real organisation or thing to disrupt: 2 to 160 characters, with at least 2 letters.",
+          code: "invalid_target",
+        },
+        { status: 400, headers: jsonHeaders(0) },
+      );
     }
     const scenario = SCENARIOS.includes(body.scenario as Scenario) ? (body.scenario as Scenario) : "baseline";
     const assumptions = SCENARIO_ASSUMPTIONS[scenario];
