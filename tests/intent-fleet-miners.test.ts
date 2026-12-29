@@ -295,6 +295,34 @@ describe("marketdata — FINANCIAL_DATA_GENERAL", () => {
     const { body } = await call("marketdata", `query=${encodeURIComponent("give me the financial data")}`);
     expect(body.verdict).toBe("symbol_not_identified");
   });
+
+  it("resolves an ordinary company from the trailing for/of phrase via the SEC registry (the 7364 fix)", async () => {
+    stubFetch((url) => {
+      if (url.includes("www.sec.gov/files/company_tickers.json")) {
+        return json(200, { "0": { cik_str: 1533535, ticker: "BAM", title: "BROOKFIELD ASSET MANAGEMENT LTD." }, "1": { cik_str: 320193, ticker: "AAPL", title: "Apple Inc." } });
+      }
+      if (url.includes("/api/quotes/s/bam")) return json(200, { data: { ...SA_BHP.data, p: 41.2, mc: 20_780_000_000, v: 2_100_000 } });
+      if (url.includes("stockanalysis.com")) return json(404, { status: 404 });
+      return null;
+    });
+    const { body } = await call("marketdata", `query=${encodeURIComponent("What is the market cap of Brookfield Asset Management?")}`);
+    expect(body.verdict).toBe("quoted");
+    expect(body.symbol).toBe("BAM");
+    expect(body.market_cap).toBe(20_780_000_000);
+  });
+
+  it("resolves a non-curated token by name through CoinGecko's search API", async () => {
+    stubFetch((url) => {
+      if (url.includes("www.sec.gov/files/company_tickers.json")) return json(404, { status: 404 });
+      if (url.includes("api.coingecko.com/api/v3/search")) return json(200, { coins: [{ id: "sui", name: "Sui", symbol: "SUI" }] });
+      if (url.includes("api.coingecko.com/api/v3/simple/price")) return json(200, { sui: { usd: 3.42, usd_market_cap: 11_800_000_000, usd_24h_vol: 640_000_000 } });
+      return null;
+    });
+    const { body } = await call("marketdata", `query=${encodeURIComponent("What is the market cap of Sui?")}`);
+    expect(body.verdict).toBe("quoted");
+    expect(body.exchange).toBe("crypto");
+    expect(body.market_cap_usd).toBe(11_800_000_000);
+  });
 });
 
 /* ------------------------------------------------------------------ tgn */
@@ -322,14 +350,40 @@ describe("tgn — TELEGRAPH_KNOWLEDGE_GENERAL", () => {
     stubNode();
     const { body } = await call("tgn", `query=${encodeURIComponent("How does miner registration with a YAML descriptor work?")}`);
     expect(body.verdict).toBe("answered");
-    expect(body.topic).toBe("miner registration (WASM / YAML descriptor)");
-    expect((body.facts as string[]).join(" ")).toContain("id: 0");
+    expect(body.topic).toBe("miner registration (yaml descriptor + bond)");
+    expect((body.facts as string[]).join(" ")).toContain("bond");
   });
 
-  it("is telegraph_unknown for out-of-scope questions — never invented", async () => {
+  it("answers an ecosystem application by name from the intent contract", async () => {
+    stubNode();
+    const { body } = await call("tgn", `question=${encodeURIComponent("What is TruthWire?")}`);
+    expect(body.verdict).toBe("answered");
+    expect(body.topic).toBe("truthwire (application built on telegraph)");
+    expect(String(body.answer)).toContain("TruthWire");
+    expect(String(body.answer)).toContain("application built on Telegraph");
+  });
+
+  it("lands a named-entity question on its own topic, not the generic overview", async () => {
+    stubNode();
+    const { body } = await call("tgn", `question=${encodeURIComponent("What is Alexandria in the Telegraph protocol?")}`);
+    expect(body.verdict).toBe("answered");
+    expect(body.topic).toBe("alexandria");
+    expect(String(body.answer)).toContain("Alexandria");
+  });
+
+  it("brief is one complete sentence of at most 80 characters", async () => {
+    stubNode();
+    const { body } = await call("tgn", `question=${encodeURIComponent("What is Telegraph?")}`);
+    expect(body.brief).toBeTruthy();
+    expect(String(body.brief).length).toBeLessThanOrEqual(80);
+    expect(String(body.brief).endsWith("intent-s")).toBe(false);
+  });
+
+  it("hedges out-of-scope questions with the protocol definition — never invented", async () => {
     stubNode();
     const { body } = await call("tgn", `query=${encodeURIComponent("What is the weather on the moon?")}`);
-    expect(body.verdict).toBe("telegraph_unknown");
+    expect(body.verdict).toBe("answered");
+    expect(String(body.answer)).toContain("Telegraph is the network that measures and ranks intelligence");
     expect(String(body.reason)).toContain("never invented");
   });
 });
@@ -389,8 +443,11 @@ describe("storm — STORM_ALERT_GENERAL", () => {
     stubFetch((url) => (url.includes("api.weather.gov/alerts/active?area=FL") ? json(200, NWS_FL) : null));
     const { body } = await call("storm", `query=${encodeURIComponent("Are there any active storm or flood alerts for Florida right now?")}`);
     expect(body.verdict).toBe("alerts_active");
-    expect(body.area_code).toBe("FL");
-    expect(body.active_count).toBe(2);
+    expect(body.location).toBe("Florida");
+    // "Rip Current Statement" is not a storm-family event — the count is
+    // storm alerts only, and the Moderate rip-current advisory must not
+    // outrank the Severe flood warning.
+    expect(body.active_count).toBe(1);
     expect(body.worst_severity).toBe("severe");
     expect(body.worst_event).toBe("Flood Warning");
     expect(String(body.answer)).toContain("Flood Warning");
@@ -401,17 +458,24 @@ describe("storm — STORM_ALERT_GENERAL", () => {
     const { body } = await call("storm", `query=${encodeURIComponent("active alerts for Florida")}`);
     expect(body.verdict).toBe("no_active_alerts");
     expect(body.available).toBe(true);
-    expect(String(body.answer)).toContain("no active NWS alerts");
+    expect(String(body.answer)).toContain("no active storm, hurricane or severe-weather alerts");
   });
 
-  it("is unsupported_region for a non-US location — no proxy feed", async () => {
+  it("answers a non-US location from the global GDACS feed — no refusal", async () => {
+    stubFetch((url) => {
+      if (url.includes("geocoding-api.open-meteo.com")) return json(200, { results: [{ name: "Sydney", latitude: -33.8688, longitude: 151.2093, country: "Australia", country_code: "AU", admin1: "New South Wales", feature_code: "PPLC" }] });
+      if (url.includes("api.open-meteo.com/v1/forecast")) return json(200, { current: { wind_gusts_10m: 20.5, precipitation: 0.2 }, daily: { precipitation_probability_max: [10] } });
+      if (url.includes("gdacs.org")) return json(200, "<rss><channel></channel></rss>");
+      return null;
+    });
     const { body } = await call("storm", `query=${encodeURIComponent("Is there a cyclone warning for Sydney Australia?")}`);
-    expect(body.verdict).toBe("unsupported_region");
-    expect(String(body.answer)).toContain("no substitute feed is guessed");
+    expect(["alerts_active", "no_active_alerts"]).toContain(body.verdict);
+    expect(body.country).toBe("Australia");
+    expect(body.available).toBe(true);
   });
 
-  it("is area_not_resolved without a resolvable US area", async () => {
+  it("is location_not_resolved without a resolvable place", async () => {
     const { body } = await call("storm", `query=${encodeURIComponent("storm alerts somewhere")}`);
-    expect(body.verdict).toBe("area_not_resolved");
+    expect(body.verdict).toBe("location_not_resolved");
   });
 });

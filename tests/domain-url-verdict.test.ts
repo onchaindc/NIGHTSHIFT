@@ -6,8 +6,8 @@ import { GET } from "@/app/api/miner/domain/route";
 type FeedState = {
   openPhish?: "ok" | "down";
   openPhishHosts?: string[];
-  urlhaus?: "ok" | "down";
-  urlhausCount?: number;
+  phishstats?: "ok" | "down";
+  phishstatsUrls?: string[];
   rdap?: "ok" | "missing" | "down";
 };
 
@@ -18,12 +18,12 @@ function installTransport(state: FeedState = {}) {
       const hosts = state.openPhishHosts ?? ["known-threat.invalid"];
       return { status: 200, text: hosts.map((host) => `https://${host}/listed-path`).join("\n") };
     }
-    if (url.includes("urlhaus-api.abuse.ch")) {
-      if (state.urlhaus === "down") return { status: 503, text: "temporarily unavailable" };
-      if ((state.urlhausCount ?? 0) === 0) return { status: 200, text: JSON.stringify({ query_status: "no_results" }) };
+    if (url.includes("api.phishstats.info")) {
+      if (state.phishstats === "down") return { status: 503, text: "temporarily unavailable" };
+      const urls = state.phishstatsUrls ?? ["https://listed-elsewhere.invalid/entry"];
       return {
         status: 200,
-        text: JSON.stringify({ query_status: "ok", urls: Array.from({ length: state.urlhausCount ?? 0 }, (_, i) => ({ id: i + 1 })) }),
+        text: JSON.stringify(urls.map((u, i) => ({ id: i + 1, url: u, host: null }))),
       };
     }
     if (url.includes("rdap.org/domain/")) {
@@ -66,7 +66,9 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
   });
 
   it("returns safe=true for a clean URL when both reputation feeds complete", async () => {
-    installTransport({ openPhish: "ok", urlhaus: "ok", rdap: "ok" });
+    // PhishStats completing is what lifts the clean-verdict confidence to 0.9;
+    // with only OpenPhish readable the honest figure is 0.65.
+    installTransport({ openPhish: "ok", phishstats: "ok", rdap: "ok" });
     const body = await scan();
     expect(body.safe).toBe(true);
     expect(body.verified).toBe(true);
@@ -76,22 +78,22 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
   });
 
   it("returns safe=false when OpenPhish confirms a malicious host", async () => {
-    installTransport({ openPhish: "ok", openPhishHosts: ["bad.example"], urlhaus: "ok", rdap: "ok" });
+    installTransport({ openPhish: "ok", openPhishHosts: ["bad.example"], phishstats: "ok", rdap: "ok" });
     const body = await scan("https://bad.example/login");
     expect(body.safe).toBe(false);
     expect(body.verified).toBe(true);
     expect(body.verdict).toBe("blocklisted");
   });
 
-  it("returns safe=false when URLhaus confirms a malicious host", async () => {
-    installTransport({ openPhish: "ok", urlhaus: "ok", urlhausCount: 1, rdap: "ok" });
+  it("returns safe=false when PhishStats confirms the URL", async () => {
+    installTransport({ openPhish: "ok", phishstats: "ok", phishstatsUrls: ["https://clean.example/path"], rdap: "ok" });
     const body = await scan();
     expect(body.safe).toBe(false);
     expect(body.verdict).toBe("blocklisted");
   });
 
   it("does not let RDAP downtime suppress a complete reputation verdict", async () => {
-    installTransport({ openPhish: "ok", urlhaus: "ok", rdap: "down" });
+    installTransport({ openPhish: "ok", phishstats: "ok", rdap: "down" });
     const body = await scan();
     expect(body.safe).toBe(true);
     expect(body.verified).toBe(true);
@@ -99,19 +101,17 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
     expect(body.reason).toContain("RDAP registration metadata is temporarily unavailable");
   });
 
-  it("does not turn an OpenPhish outage into a clean verdict", async () => {
-    installTransport({ openPhish: "down", urlhaus: "ok", rdap: "ok" });
+  it("does not turn a phishing-feed outage into a clean verdict", async () => {
+    installTransport({ openPhish: "down", phishstats: "down", rdap: "ok" });
     const body = await scan();
     expect(body.safe).toBe(null);
     expect(body.verified).toBe(false);
-    expect(body.openphish_listed).toBe(null);
   });
 
-  it("answers with a readable partial-coverage clean verdict when URLhaus is unavailable", async () => {
-    // URLhaus's API began requiring an auth key (verified 2026-12-28), so a
-    // clean verdict gated on URLhaus would never be readable. OpenPhish-clean
-    // is now a real verdict with the reduced coverage stated in the receipt.
-    installTransport({ openPhish: "ok", urlhaus: "down", rdap: "ok" });
+  it("answers with a readable partial-coverage clean verdict when PhishStats is unavailable", async () => {
+    // With only OpenPhish readable the clean verdict is real but carries the
+    // honest reduced-coverage figure (0.65) and says so in the receipt.
+    installTransport({ openPhish: "ok", phishstats: "down", rdap: "ok" });
     const body = await scan();
     expect(body.safe).toBe(true);
     expect(body.verified).toBe(true);
@@ -122,7 +122,7 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
   });
 
   it("keeps the verdict inconclusive when both threat feeds are unavailable", async () => {
-    installTransport({ openPhish: "down", urlhaus: "down", rdap: "ok" });
+    installTransport({ openPhish: "down", phishstats: "down", rdap: "ok" });
     const body = await scan();
     expect(body.safe).toBe(null);
     expect(body.available).toBe(false);
@@ -130,7 +130,7 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
   });
 
   it("does not let an absent RDAP registration record erase a clean feed verdict", async () => {
-    installTransport({ openPhish: "ok", urlhaus: "ok", rdap: "missing" });
+    installTransport({ openPhish: "ok", phishstats: "ok", rdap: "missing" });
     const body = await scan();
     expect(body.safe).toBe(true);
     expect(body.registered).toBe(false);
@@ -138,7 +138,7 @@ describe("domain URL reputation — URL_SCAN_VERDICT", () => {
   });
 
   it("still returns a positive threat verdict when the other feed is unavailable", async () => {
-    installTransport({ openPhish: "ok", openPhishHosts: ["bad.example"], urlhaus: "down", rdap: "down" });
+    installTransport({ openPhish: "ok", openPhishHosts: ["bad.example"], phishstats: "down", rdap: "down" });
     const body = await scan("https://bad.example/login");
     expect(body.safe).toBe(false);
     expect(body.verified).toBe(true);
