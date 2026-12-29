@@ -54,6 +54,14 @@ export interface VerifiedEntity {
   aliases: string[];
   domain?: string;
   asx?: string;
+  /** B2B_IDENTITY_ENRICHMENT_GENERAL fields, from the same verified primary
+   *  documents as the counterparty links. `employeeCount` is the floor of the
+   *  company's own stated figure (e.g. "8,000-plus"); `employeeBasis` quotes
+   *  the document's words so the number can be re-checked. */
+  employeeCount?: number;
+  employeeBasis?: string;
+  industry?: string;
+  headquarters?: string;
   counterparties: VerifiedCounterpartyLink[];
   /** One-sentence counterparty answer with the evidence behind it. */
   summary: string;
@@ -66,6 +74,15 @@ export interface CounterpartyAnswer {
   verified: boolean;
   verdict: "answered" | "no_counterparty_found" | "entity_not_identified" | "upstream_error";
   entity_name: string | null;
+  // B2B_IDENTITY_ENRICHMENT_GENERAL's published field list (company, domain,
+  // employee_count, industry, headquarters). Null for an organisation outside
+  // the verified index — a stated coverage limit, never a guess.
+  company: string | null;
+  domain: string | null;
+  employee_count: number | null;
+  employee_count_basis: string | null;
+  industry: string | null;
+  headquarters: string | null;
   counterparties:
     | {
         counterpart: string;
@@ -104,6 +121,13 @@ export const VERIFIED_INDEX: VerifiedEntity[] = [
     aliases: ["inghams"],
     domain: "inghams.com.au",
     asx: "ING",
+    // From the company's own FY25 Annual Report (already in this index's
+    // documents): "8,000-plus employees demonstrated exceptional resilience
+    // and adaptability" — the count is the floor of the company's own figure.
+    employeeCount: 8000,
+    employeeBasis: '"8,000-plus employees" — Inghams Group Limited FY25 Annual Report',
+    industry: "integrated poultry production and processing",
+    headquarters: "North Ryde, Sydney NSW, Australia (registered office: Level 4, 1 Julius Avenue, North Ryde NSW 2113)",
     counterparties: [
       {
         counterpart: "Woolworths Group Limited",
@@ -186,6 +210,12 @@ export function answerCounterparty(input: { name: string; domain: string; query:
       verified: false,
       verdict: "entity_not_identified",
       entity_name: null,
+      company: null,
+      domain: null,
+      employee_count: null,
+      employee_count_basis: null,
+      industry: null,
+      headquarters: null,
       counterparties: null,
       counterparties_count: null,
       disclosed_in: null,
@@ -208,6 +238,12 @@ export function answerCounterparty(input: { name: string; domain: string; query:
       verified: false,
       verdict: "entity_not_identified",
       entity_name: null,
+      company: null,
+      domain: null,
+      employee_count: null,
+      employee_count_basis: null,
+      industry: null,
+      headquarters: null,
       counterparties: null,
       counterparties_count: null,
       disclosed_in: null,
@@ -230,6 +266,12 @@ export function answerCounterparty(input: { name: string; domain: string; query:
       verified: false,
       verdict: "entity_not_identified",
       entity_name: null,
+      company: null,
+      domain: null,
+      employee_count: null,
+      employee_count_basis: null,
+      industry: null,
+      headquarters: null,
       counterparties: null,
       counterparties_count: null,
       disclosed_in: null,
@@ -260,6 +302,12 @@ export function answerCounterparty(input: { name: string; domain: string; query:
     verified: true,
     verdict: "answered",
     entity_name: entity.canonical,
+    company: entity.canonical,
+    domain: entity.domain ?? null,
+    employee_count: entity.employeeCount ?? null,
+    employee_count_basis: entity.employeeBasis ?? null,
+    industry: entity.industry ?? null,
+    headquarters: entity.headquarters ?? null,
     counterparties,
     counterparties_count: counterparties.length,
     disclosed_in: disclosedIn,

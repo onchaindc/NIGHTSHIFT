@@ -22,7 +22,9 @@ export const maxDuration = 30;
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const name = param(url, ["name"]);
+  // B2B_IDENTITY_ENRICHMENT_GENERAL's request builder sends `company`; the
+  // name/domain aliases serve the original callers.
+  const name = param(url, ["name", "company", "organisation", "organization"]);
   const domain = param(url, ["domain"]);
   const query = param(url, ["query", "q"]);
   const answer = answerCounterparty({ name, domain, query });
