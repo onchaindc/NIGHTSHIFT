@@ -52,6 +52,29 @@ describe("counterparty miner — the Inghams answer", () => {
     expect(answer.counterparties_count).toBe(2);
   });
 
+  it("carries the B2B_IDENTITY_ENRICHMENT_GENERAL fields from the verified documents", () => {
+    // The intent is scored on employee_count; the other four fields are the
+    // published enrichment contract. All five come from the same verified
+    // index, with the document's own words behind the count.
+    expect(answer.company).toBe("Inghams Group Limited");
+    expect(answer.domain).toBe("inghams.com.au");
+    expect(answer.employee_count).toBe(8000);
+    expect(answer.employee_count_basis).toContain("8,000-plus employees");
+    expect(answer.industry).toContain("poultry");
+    expect(answer.headquarters).toContain("North Ryde");
+  });
+
+  it("leaves every enrichment field null for an organisation outside the index", () => {
+    const out = answerCounterparty({ name: "Some Unknown Pty Ltd", domain: "", query: "" });
+    expect(out.verdict).toBe("entity_not_identified");
+    expect(out.company).toBeNull();
+    expect(out.domain).toBeNull();
+    expect(out.employee_count).toBeNull();
+    expect(out.employee_count_basis).toBeNull();
+    expect(out.industry).toBeNull();
+    expect(out.headquarters).toBeNull();
+  });
+
   it("carries the verbatim quotes and document facts, direction as the documents state it", () => {
     expect(answer.counterparties?.map((c) => c.quote)).toEqual([INGHAMS_QUOTE_ANNUAL_REPORT, INGHAMS_QUOTE_ASX]);
     for (const link of answer.counterparties ?? []) {

@@ -38,15 +38,21 @@ endpoints:
   params:
     query:
       required:
-      - name: name
+      - name: company
         type: string
         intents:
         - '*'
         description: >-
-          The organisation whose counterparties are asked for (an organisation name, brand or
-          domain - a name in a longer question is recovered from it). Counterparties are read
-          from annual reports, ASX announcements and AusTender contract notices.
+          The organisation asked about (a company name, brand or domain - a name in a longer
+          question is recovered from it). The B2B enrichment fields and the disclosed
+          counterparties are read from the organisation's own annual reports, ASX
+          announcements and AusTender contract notices in the verified index.
       optional:
+      - name: name
+        type: string
+        intents:
+        - '*'
+        description: 'The organisation asked about (alias of company).'
       - name: domain
         type: string
         intents:
@@ -60,11 +66,14 @@ endpoints:
 input_schema:
   type: object
   required:
-  - name
+  - company
   properties:
+    company:
+      type: string
+      description: 'The organisation asked about.'
     name:
       type: string
-      description: 'The organisation whose counterparties are asked for.'
+      description: 'The organisation asked about (alias of company).'
     domain:
       type: string
       description: 'A domain for the organisation, used to confirm the entity.'
@@ -109,6 +118,36 @@ output_schema:
       type:
       - string
       - 'null'
+    company:
+      description: 'SCORED FIELD: the company the enrichment facts are for, as its own documents name it. Null outside the verified index.'
+      type:
+      - string
+      - 'null'
+    domain:
+      description: 'SCORED FIELD: the company''s web domain. Null outside the verified index.'
+      type:
+      - string
+      - 'null'
+    employee_count:
+      description: 'SCORED FIELD: number of employees - the floor of the company''s own stated figure (e.g. 8000 for "8,000-plus employees"), with employee_count_basis quoting the document. Null outside the verified index.'
+      type:
+      - number
+      - 'null'
+    employee_count_basis:
+      description: 'The document''s own words behind employee_count.'
+      type:
+      - string
+      - 'null'
+    industry:
+      description: 'SCORED FIELD: the industry as the company''s own documents describe it. Null outside the verified index.'
+      type:
+      - string
+      - 'null'
+    headquarters:
+      description: 'SCORED FIELD: headquarters location (registered office) from the company''s documents. Null outside the verified index.'
+      type:
+      - string
+      - 'null'
     counterparties:
       description: 'Each disclosed counterparty: counterpart, direction (sells_to_it | buys_from_it), relation, quote, url, publisher, publishedAt, sourceType. Null when none.'
       type:
@@ -125,12 +164,12 @@ output_schema:
       - array
       - 'null'
     label:
-      description: 'SCORED FIELD: counterparty_documented | no_counterparty_found.'
+      description: 'counterparty_documented | no_counterparty_found.'
       type:
       - string
       - 'null'
     b2b_match:
-      description: 'SCORED FIELD: true when at least one disclosed counterparty link was found for the organisation.'
+      description: 'True when at least one disclosed counterparty link was found for the organisation.'
       type:
       - boolean
       - 'null'
@@ -144,7 +183,7 @@ output_schema:
       type:
       - array
     summary:
-      description: 'SCORED FIELD: one-sentence counterparty answer with the evidence behind it.'
+      description: 'One-sentence counterparty answer with the evidence behind it.'
       type:
       - string
       - 'null'
@@ -172,15 +211,13 @@ intent_mapping:
   B2B_IDENTITY_ENRICHMENT_GENERAL:
     endpoint: /api/miner/counterparty
     input:
-      name: { from: name }
-      domain: { from: domain }
-      query: { from: query }
+      company: { from: company }
     output:
-      b2b_match: { path: b2b_match }
-      label: { path: label }
-      summary: { path: summary }
-      entity_name: { path: entity_name }
-      counterparties_count: { path: counterparties_count }
+      company: { path: company }
+      domain: { path: domain }
+      employee_count: { path: employee_count }
+      industry: { path: industry }
+      headquarters: { path: headquarters }
 limitations:
 - code: MAX_PARAM_VALUE
   message: The organisation name to look up; over 200 characters is rejected.
