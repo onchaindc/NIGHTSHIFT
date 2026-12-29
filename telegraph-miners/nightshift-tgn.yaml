@@ -3,17 +3,18 @@ kind: "miner"
 id: 0
 slug: nightshift-tgn
 protocol: "generic"
-name: Nightshift Telegraph Knowledge (live node catalogs + curated base, keyless)
+name: Nightshift Telegraph Knowledge (official docs corpus + live node catalogs, keyless)
 description: >-
     Answers questions about Telegraph, its products and its ecosystem from two receipted kinds of
-    evidence: the node's own live catalogs (GET /engine/v1/miners and /engine/v1/intents, cached 10
-    minutes) so live counts — miners, intents, nightshift fleet slugs, least-covered intents — are
-    answered from the network's current state rather than a memorized number, and a curated
-    knowledge base of the network's stable facts (the protocol's intent-settled model, Alexandria,
-    the Explorer, YAML descriptor registration conventions, the intent board, escrow settlement).
-    Anything outside the catalogs and the curated base is telegraph_unknown — the network's facts
-    are never invented. Sources: devnode public catalogs (keyless). Every answer carries verified,
-    label, confidence, reason and the source.
+    evidence: the official documentation corpus (anjoman.ai/docs — every page, plus the Telegraph
+    Guide, the protocol site and the whitepaper, snapshotted and retrieved at answer time with
+    BM25-style scoring) so the answer QUOTES the documentation's own sentences with the page and
+    section cited, and the node's own live catalogs (GET /engine/v1/miners and /engine/v1/intents,
+    cached 10 minutes) so live counts — miners, intents, nightshift fleet slugs, least-covered
+    intents — are answered from the network's current state rather than a memorized number. A small
+    curated base carries the first-person assistant questions. Anything outside the corpus, the
+    catalogs and the curated base is telegraph_unknown — the network's facts are never invented.
+    Every answer carries verified, label, confidence, reason and the source.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
@@ -33,7 +34,7 @@ endpoints:
   - path: "/api/miner/tgn"
     external_path: "/api/miner/tgn"
     method: "GET"
-    description: "Answer one question about Telegraph from live node catalogs and a curated knowledge base."
+    description: "Answer one question about Telegraph from the official docs corpus and live node catalogs."
     intents:
       - "TELEGRAPH_KNOWLEDGE_GENERAL"
     params:
