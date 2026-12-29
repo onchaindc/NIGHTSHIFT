@@ -51,7 +51,7 @@ async function edgarMcap(ticker: string, price: number): Promise<number | null> 
 
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
-  const raw = (param(url, "asset") || param(url, "query") || "").trim();
+  const raw = (param(url, ["asset"]) || param(url, ["query"]) || "").trim();
   const retrieved_at = new Date().toISOString();
   if (!raw) {
     return NextResponse.json({
