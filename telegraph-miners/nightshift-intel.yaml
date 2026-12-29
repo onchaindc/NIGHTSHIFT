@@ -131,8 +131,9 @@ endpoints:
   - path: "/api/miner/forecast"
     external_path: "/api/miner/forecast"
     method: "GET"
-    description: "Verify a past date's forecast for a place: observed max/min temperature and precipitation."
+    description: "Verify a past date's forecast for a place, or forecast the next window: observed/predicted max/min temperature, precipitation and probability."
     intents:
+      - "WEATHER_FORECAST_GENERAL"
       - "WEATHER_FORECAST_VERIFY_GENERAL"
     params:
       query:
@@ -144,7 +145,12 @@ endpoints:
           - name: "date"
             type: "string"
             intents: ['*']
-            description: "Past date to verify, e.g. 2026-12-24"
+            description: "Past date to verify, e.g. 2026-12-24 (omit for a forward window)"
+        optional:
+          - name: "window_hours"
+            type: "integer"
+            intents: ['*']
+            description: "Forward window in hours (default 24) — WEATHER_FORECAST_GENERAL"
   - path: "/api/miner/storm"
     external_path: "/api/miner/storm"
     method: "GET"
@@ -247,7 +253,11 @@ output_schema:
       type: [number, "null"]
     precipitation_mm:
       type: [number, "null"]
+    precipitation_probability_pct:
+      type: [number, "null"]
     window:
+      type: [string, "null"]
+    when:
       type: [string, "null"]
     location:
       type: [string, "null"]
@@ -522,6 +532,18 @@ intent_mapping:
       location: { from: location }
     output:
       temperature_c: { path: temperature_c }
+  WEATHER_FORECAST_GENERAL:
+    endpoint: "/api/miner/forecast"
+    input:
+      location: { from: location }
+      window_hours: { from: window_hours }
+    output:
+      location: { path: location }
+      when: { path: when }
+      temp_max_c: { path: temp_max_c }
+      temp_min_c: { path: temp_min_c }
+      precipitation_probability_pct: { path: precipitation_probability_pct }
+      condition: { path: condition }
   WEATHER_FORECAST_VERIFY_GENERAL:
     endpoint: "/api/miner/forecast"
     input:
@@ -593,6 +615,7 @@ semantics:
       - "NEWS_SEARCH_GENERAL"
       - "SENTIMENT_ANALYSIS_GENERAL"
       - "WEATHER_CHECK_TEMPERATURE"
+      - "WEATHER_FORECAST_GENERAL"
       - "WEATHER_FORECAST_VERIFY_GENERAL"
       - "STORM_ALERT_GENERAL"
       - "GRAMMAR_SPELL_CHECK_GENERAL"
