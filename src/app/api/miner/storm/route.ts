@@ -199,6 +199,24 @@ async function geocode(place: string): Promise<GeoHit | null> {
   });
 }
 
+/** US-pinned geocode for the state path: Open-Meteo's top hit for a bare
+ *  state name can be a same-named place abroad ("Florida" → Florida,
+ *  Colombia), which poisoned the state's forecast coordinates while the
+ *  alerts stayed correct. The NWS covers US states only, so the state
+ *  lookup pins country_code=US. */
+async function geocodeUsState(stateName: string): Promise<GeoHit | null> {
+  return cached(`geocode:us-state:${stateName.toLowerCase()}`, 60 * 60_000, async () => {
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(stateName)}&count=1&language=en&format=json&country_code=US`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`geocoder HTTP ${res.status}`);
+    const body = (await res.json()) as { results?: GeoHit[] };
+    return body.results?.[0] ?? null;
+  });
+}
+
 async function resolveLocation(areaParam: string, query: string): Promise<ResolvedLocation | null> {
   const text = `${areaParam} ${query}`.trim();
   if (!text) return null;
@@ -214,7 +232,7 @@ async function resolveLocation(areaParam: string, query: string): Promise<Resolv
     let lat: number | null = null;
     let lon: number | null = null;
     try {
-      const hit = await geocode(stateName);
+      const hit = await geocodeUsState(stateName);
       if (hit) { lat = hit.latitude; lon = hit.longitude; }
     } catch { /* forecast falls back to alert-only below */ }
     return { label: stateName, country: "United States", countryCode: "US", admin1: stateName, stateCode: statedState, lat, lon, granularity: "state" };
