@@ -140,8 +140,8 @@ function statusChip(status: string) {
   return <Chip tone={statusTone(status)}>{statusLabel(status)}</Chip>;
 }
 
-/** Clickable example situations. They are example INPUTS: each click runs the
- *  live engine — nothing about the outcome is predefined. */
+/** Clickable example situations. They are example INPUTS: each click only
+ *  fills the text box. The user presses Investigate to run the engine. */
 const CIRCUMSTANCE_EXAMPLES = [
   { short: "Strawberry stand in WA", full: "I sell strawberries at a roadside stand in Western Australia." },
   { short: "Apples and FedEx", full: "I sell apples and use FedEx for deliveries." },
@@ -1554,7 +1554,6 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                               title={ex.full}
                               onClick={() => {
                                 setSeedText(ex.full);
-                                runEngine(ex.full);
                               }}
                             >
                               {ex.short}
