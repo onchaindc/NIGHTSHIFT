@@ -317,6 +317,17 @@ async function readSlug(slug: string): Promise<{ status: number; data: Record<st
 const tickerCikCache = new Map<string, { cik: string; at: number }>();
 const sharesCache = new Map<string, { shares: number; at: number }>();
 
+/** The scored market-cap share counts from SEC EDGAR — three concepts in
+ *  fallback order: the dei cover-page figure most US filers report, then the
+ *  us-gaap outstanding/issued concepts foreign private issuers (40-F/20-F
+ *  filers like SHOP) use instead. The first concept with a positive latest
+ *  value wins; a failed read leaves the fallback to the caller. */
+const SHARE_CONCEPTS = [
+  "dei/EntityCommonStockSharesOutstanding",
+  "us-gaap/CommonStockSharesOutstanding",
+  "us-gaap/CommonStockSharesIssued",
+];
+
 async function edgarShares(ticker: string): Promise<number | null> {
   const now = Date.now();
   try {
@@ -336,20 +347,28 @@ async function edgarShares(ticker: string): Promise<number | null> {
     }
     const cachedShares = sharesCache.get(cik);
     if (cachedShares && now - cachedShares.at < 86_400_000) return cachedShares.shares;
-    // companyconcept returns ONLY the shares-outstanding concept (a few KB)
-    // — companyfacts ships the entity's whole XBRL history (tens of MB).
-    const res = await fetch(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/dei/EntityCommonStockSharesOutstanding.json`, {
-      headers: { "User-Agent": SEC_UA, Accept: "application/json" },
-      signal: AbortSignal.timeout(20_000),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const concept = (await res.json()) as { units?: Record<string, Array<{ val: number; end: string }>> };
-    const all = Object.values(concept.units ?? {}).flat();
-    const latest = all.sort((a, b) => (a.end > b.end ? -1 : 1))[0];
-    if (!latest || typeof latest.val !== "number" || latest.val <= 0) return null;
-    sharesCache.set(cik, { shares: latest.val, at: now });
-    return latest.val;
+    for (const concept of SHARE_CONCEPTS) {
+      try {
+        // companyconcept returns ONLY the named concept (a few KB) —
+        // companyfacts ships the entity's whole XBRL history (tens of MB).
+        const res = await fetch(`https://data.sec.gov/api/xbrl/companyconcept/CIK${cik}/${concept}.json`, {
+          headers: { "User-Agent": SEC_UA, Accept: "application/json" },
+          signal: AbortSignal.timeout(20_000),
+          cache: "no-store",
+        });
+        if (!res.ok) continue;
+        const body = (await res.json()) as { units?: Record<string, Array<{ val: number; end: string }>> };
+        const all = Object.values(body.units ?? {}).flat();
+        const latest = all.sort((a, b) => (a.end > b.end ? -1 : 1))[0];
+        if (latest && typeof latest.val === "number" && latest.val > 0) {
+          sharesCache.set(cik, { shares: latest.val, at: now });
+          return latest.val;
+        }
+      } catch {
+        continue;
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -430,16 +449,28 @@ async function readUsMarketCap(ticker: string, price: number | null): Promise<{ 
     });
     if (res.ok) {
       const html = await res.text();
-      // The raw markup nests the value inside anchor/whitespace between the
-      // label cell and the figure ("…market-cap/\">5.02T"), so allow any
-      // intervening tags on both patterns.
-      const m =
-        /Market Cap<\/td>\s*<td[^>]*>(?:<[^>]+>)*\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html) ??
-        /market-cap\/"[^>]*>\s*\$?([\d.]+)\s*(T|B|M|K)/i.exec(html);
-      if (m) {
+      // Four shapes seen on the quote page: the table cell (label then value
+      // with any markup between), the market-cap link anchor, an embedded
+      // JSON state field (raw dollars or a suffixed figure), and a tempered
+      // wildcard for markup drift — each bounded so a far-away number on the
+      // page can never be read as the cap.
+      const mult: Record<string, number> = { T: 1e12, B: 1e9, M: 1e6, K: 1e3 };
+      const scaled = (m: RegExpExecArray): number | null => {
         const value = Number(m[1]);
-        const mult: Record<string, number> = { T: 1e12, B: 1e9, M: 1e6, K: 1e3 };
-        if (Number.isFinite(value)) return { value: value * (mult[m[2].toUpperCase()] ?? 1), via: "page" };
+        return Number.isFinite(value) ? value * (mult[m[2].toUpperCase()] ?? 1) : null;
+      };
+      const patterns: [RegExp, (m: RegExpExecArray) => number | null][] = [
+        [/Market Cap<\/td>\s*<td[^>]*>(?:<[^>]+>)*\s*\$?([\d.]+)\s*(T|B|M|K)/i, scaled],
+        [/market-cap\/"[^>]*>\s*\$?([\d.]+)\s*(T|B|M|K)/i, scaled],
+        [/"marketCap"\s*:\s*"?([\d.]+)\s*(T|B|M|K)?"?/i, (m) => (m[2] ? scaled(m as RegExpExecArray) : Number(m[1]) || null)],
+        [/Market Cap(?:(?!Market Cap).){0,250}?[\s>]\$?([\d.]+)\s*(T|B|M|K)\b/i, scaled],
+      ];
+      for (const [re, extract] of patterns) {
+        const m = re.exec(html);
+        if (m) {
+          const value = extract(m);
+          if (value !== null && Number.isFinite(value)) return { value, via: "page" };
+        }
       }
       pageVia = "page-no-match";
     } else {
