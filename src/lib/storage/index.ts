@@ -4,6 +4,8 @@ import type { TaskRecord } from "@/lib/engine/types";
 import type { MinerRunRecord } from "@/lib/miner-activity";
 import type { WatchConfig } from "@/lib/watch/types";
 import { dbClose, dbHealth, dbMigrate, dbSql, isDatabaseConfigured, resolveDatabase } from "@/lib/db/client";
+import { isVercelRuntime } from "@/lib/runtime";
+export { isVercelRuntime } from "@/lib/runtime";
 
 /**
  * Swappable persistence backend for every durable store in the app:
@@ -127,9 +129,7 @@ export function dataDir(): string {
   return path.join(process.cwd(), ".data");
 }
 
-export function isVercelRuntime(): boolean {
-  return process.env.VERCEL === "1" || Boolean(process.env.NIGHTSHIFT_ON_VERCEL);
-}
+
 
 export type PersistenceMode = "postgres" | "env-dir" | "local" | "ephemeral";
 export function persistenceMode(): PersistenceMode {
@@ -181,21 +181,21 @@ class FilePersistence implements Persistence {
   private claimChain: Promise<unknown> = Promise.resolve();
 
   private taskFile(): string {
-    return path.join(dataDir(), "tasks.json");
+    return path.join(/*turbopackIgnore: true*/ dataDir(), "tasks.json");
   }
   private watchFile(): string {
-    return path.join(dataDir(), "watches.json");
+    return path.join(/*turbopackIgnore: true*/ dataDir(), "watches.json");
   }
   private seenFile(): string {
-    return path.join(dataDir(), "telegram-seen-updates.json");
+    return path.join(/*turbopackIgnore: true*/ dataDir(), "telegram-seen-updates.json");
   }
   private namedFile(name: string): string {
     // scheduler-state.json keeps its historical name and format.
-    return path.join(dataDir(), name === "scheduler" ? "scheduler-state.json" : `${name}.json`);
+    return path.join(/*turbopackIgnore: true*/ dataDir(), name === "scheduler" ? "scheduler-state.json" : `${name}.json`);
   }
   private leaseFile(name: string): string {
     // scheduler.lock keeps its historical name and format.
-    return path.join(dataDir(), name === "scheduler" ? "scheduler.lock" : `${name}.lock`);
+    return path.join(/*turbopackIgnore: true*/ dataDir(), name === "scheduler" ? "scheduler.lock" : `${name}.lock`);
   }
 
   // tasks — the task file keeps its HISTORICAL format: a plain TaskRecord
@@ -293,7 +293,7 @@ class FilePersistence implements Persistence {
   // miner execution log — bounded append-only file store
   private minerRunsCache: MinerRunRecord[] | null = null;
   private minerRunFile(): string {
-    return path.join(dataDir(), "miner-runs.json");
+    return path.join(/*turbopackIgnore: true*/ dataDir(), "miner-runs.json");
   }
   private async ensureMinerRunsLoaded(): Promise<MinerRunRecord[]> {
     if (this.minerRunsCache) return this.minerRunsCache;
