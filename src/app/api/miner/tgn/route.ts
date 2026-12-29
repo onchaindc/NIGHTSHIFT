@@ -243,7 +243,7 @@ const CURATED: { topic: string; pins?: string[]; keys: string[]; facts: string[]
     topic: "on-chain jobs (erc-8183)",
     keys: ["on-chain job", "erc-8183", "smart contract job", "callback", "transitiontoterminal"],
     facts: [
-      "For dApps, a smart contract creates a job on-chain by funding it with USDC; the validator quorum signs the job's resolution, which binds the exact answer, and the node calls transitionToTerminal — the agent's callback receives subnetMessage(jobId, true, response, "").",
+      "For dApps, a smart contract creates a job on-chain by funding it with USDC; the validator quorum signs the job's resolution, which binds the exact answer, and the node calls transitionToTerminal — the agent's callback receives subnetMessage(jobId, true, response, \"\").",
       "If no miner can answer, the quorum signs a failure instead, the agent is refunded, and the callback receives success = false with the reason; a fee of 2% of one call is kept only when a job fails as an invalid request.",
       "On-chain jobs are one of the delivery paths alongside HTTP (x402/escrow) and the WebSocket daemon feed. Source: anjoman.ai/docs (verified 2026-12-29).",
     ],
