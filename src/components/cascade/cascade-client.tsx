@@ -1207,6 +1207,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               rippleEdges={showEngineOverlay ? rippleEdges : undefined}
               anchorNote={showEngineOverlay ? anchorNote : null}
               discoveryUnknownSeed={mode !== "detonate" && engineRun?.mode === "circumstances" && (discoveryAnchor?.declaredUnknown ?? false)}
+              discoveryAnchorPlace={discoveryAnchor?.place ?? null}
             />
 
             {/* at a glance */}

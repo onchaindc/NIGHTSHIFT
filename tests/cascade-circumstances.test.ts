@@ -21,6 +21,7 @@ import {
   generateFollowUps,
   parseCircumstances,
   planCircumstanceAsks,
+  circumstanceAnchor,
   EMPTY_PROFILE,
   type CircumstanceProfile,
 } from "@/lib/cascade/circumstances";
@@ -88,6 +89,25 @@ describe("circumstances parsing — the user's own words", () => {
     expect(p.products).toContain("strawberries");
     expect(p.locations).toContain("Western Australia");
     expect(p.channels).toContain("roadside seller");
+  });
+
+  it("parses places beyond Australia — a circumstance naming them must anchor where it says, never at the unknown-ocean pin", () => {
+    const p = parseCircumstances("I run a data centre in Singapore serving banking customers in Tokyo and Helsinki.");
+    expect(p.locations).toContain("Singapore");
+    const a = circumstanceAnchor(p);
+    expect(a.declaredUnknown).toBe(false);
+    expect(a.world).toBe(true);
+    expect(a.place).toBe("Singapore");
+    expect(a.lat).toBeCloseTo(1.35, 1);
+    expect(a.lng).toBeCloseTo(103.82, 1);
+    // A bare country anchor works too ("United States" names no city).
+    const us = circumstanceAnchor(parseCircumstances("Our warehouse is in the United States."));
+    expect(us.world).toBe(true);
+    expect(us.place).toBe("United States");
+    // A genuinely unstated location stays the declared-unknown pin.
+    const none = circumstanceAnchor(parseCircumstances("I sell things online."));
+    expect(none.declaredUnknown).toBe(true);
+    expect(none.world).toBe(false);
   });
 
   it("parses a named service from an 'I use …' clause", () => {

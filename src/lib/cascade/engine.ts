@@ -32,7 +32,7 @@ import {
   type CircumstanceBridge,
   type CircumstanceProfile,
 } from "@/lib/cascade/circumstances";
-import { findWorldPlace, findCountryAnchor } from "@/lib/cascade/world-places";
+import { findWorldPlace, findCountryAnchor, WORLD_PLACES, COUNTRY_ANCHORS } from "@/lib/cascade/world-places";
 
 const MAX_QUESTIONS = 6;
 const MIN_QUESTIONS = 4;
@@ -170,6 +170,30 @@ const ORG_NOISE = new Set([
   // Commodity and section words from the second live run: "Petrol",
   // "Conversation" (In Conversation with…) became one-mention questions.
   "petrol", "fuel", "diesel", "gasoline", "conversation",
+  // Headline verbs the live engine runs kept turning into organisations:
+  // "Akamai Lands $1.8 Billion Deal" produced the question "What new public
+  // reporting exists about Akamai Lands?" — every word below is a predicate
+  // or headline filler, never a story actor on its own.
+  "lands", "land", "sealed", "seals", "secures", "secured", "unveils", "unveiled",
+  "reveals", "revealed", "debuts", "debuted", "strikes", "struck", "joins", "joined",
+  "taps", "backed", "backs", "doubles", "triples", "bets", "stakes", "takes",
+  "brings", "holds", "keeps", "sends", "sent", "leads", "led", "lags", "lagged",
+  "trails", "trailed", "tops", "topped", "lifts", "lifted", "drags", "dragged",
+  "beats", "merges", "merged", "merger", "deal", "deals", "partner", "partners",
+  "partnership", "pilot", "pilots", "invests", "investment", "investments",
+  "funding", "boosts", "boosted", "vows", "vowed", "pledges", "pledged",
+  "flags", "flagged", "spots", "spotted", "probes", "probed", "charges", "charged",
+  "arrests", "arrested", "raids", "raided", "fines", "fined", "bans", "banned",
+  "blocks", "blocked", "halts", "halted", "resumes", "resumed", "restores", "restored",
+  // Section and category nouns from page titles ("Antimicrobial Resistance
+  // Threats Reports" became a three-word org), plus the sector words from
+  // live runs ("Agentic Ai", "Ai Cloud").
+  "threats", "threat", "resistance", "guidelines", "framework", "frameworks",
+  "index", "survey", "surveys", "statistics", "cloud", "agentic", "ai", "cdn",
+  "platform", "stack",
+  // Economic-indicator fragments live answers quote in bulk ("BLS CPI-U …"
+  // became the org "Bls Cpi-U" and a follow-up question about it).
+  "bls", "cpi", "cpi-u", "gdp", "epss",
 ]);
 
 /** News outlets and publications — they PUBLISH the reports and appear in
@@ -258,13 +282,57 @@ export function extractEntities(text: string): EngineEntity[] {
     if (words.length === 1 && candidate.replace(/[^A-Za-z]/g, "").length < 4) continue;
     push("org", candidate);
   }
+  // One headline spawns sibling candidates ("Akamai Lands $1.8 Billion Deal
+  // As CDN Becomes AI Cloud" produced "Akamai Lands", "Akamai Cdn", "Akamai
+  // Technologies" AND "Akamai" in a single live run) — four near-identical
+  // follow-up questions from one article. When candidates share their first
+  // word, only the shortest survives; a place-named candidate never wins the
+  // group ("Singapore Airlines" beats "Singapore").
+  const orgs = out.filter((e) => e.kind === "org");
+  if (orgs.length > 1) {
+    const groups = new Map<string, EngineEntity[]>();
+    for (const e of orgs) {
+      const first = e.value.split(/\s+/)[0].toLowerCase();
+      const list = groups.get(first) ?? [];
+      list.push(e);
+      groups.set(first, list);
+    }
+    const dropped = new Set<EngineEntity>();
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const notPlace = list.filter((e) => !PLACE_NAME_STOP.has(e.value.toLowerCase()));
+      const pool = notPlace.length ? notPlace : list;
+      const best = pool.reduce((a, b) => (b.value.length < a.value.length ? b : a));
+      for (const e of list) if (e !== best && e.value.length > best.value.length) dropped.add(e);
+    }
+    if (dropped.size) for (const e of dropped) out.splice(out.indexOf(e), 1);
+  }
   return out;
 }
 
+/** Places are never organisations with a domain. The live run of 30 December
+ *  synthesised "unitedstates.com.au" from the country "United States" and
+ *  receipted a parked host as a healthy site, and "singapore.com.au" from a
+ *  circumstance that only named a city. Country names, world cities, country
+ *  anchors, geo-leak words and the Australian states are all refused here
+ *  before any .com.au slug is synthesised. */
+const PLACE_NAME_STOP = new Set([
+  ...COUNTRIES.map((c) => c.toLowerCase()),
+  ...Object.keys(COUNTRY_ANCHORS),
+  ...WORLD_PLACES.map((p) => p.name.toLowerCase()),
+  ...GEO_STOP,
+  "australia", "new south wales", "victoria", "queensland", "tasmania",
+  "western australia", "south australia", "northern territory",
+  "australian capital territory", "hobart", "darwin", "canberra",
+]);
+
 /** Best-effort domain for an organisation name — the ask never pretends this
- *  is verified; the fingerprint receipt is what proves or refutes it. */
+ *  is verified; the fingerprint receipt is what proves or refutes it. A name
+ *  that is actually a place gets null: no domain is guessed for a city. */
 export function orgDomain(org: string): string | null {
   if (/\d/.test(org)) return null; // "CVE-2026-1234" is not an organisation
+  const lower = org.toLowerCase();
+  if (PLACE_NAME_STOP.has(lower) || lower.split(/\s+/).some((w) => PLACE_NAME_STOP.has(w))) return null;
   const slug = org
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, "")
@@ -602,6 +670,13 @@ function domainProbeable(org: string): boolean {
   return orgDomain(org) !== null;
 }
 
+/** The family key an organisation candidate dedupes on: its first word. One
+ *  headline names "Akamai", "Akamai Technologies" and "Akamai Lands" — the
+ *  follow-up question must fire once for the family, not once per fragment. */
+function orgFamily(value: string): string {
+  return value.split(/\s+/)[0].toLowerCase();
+}
+
 function dedupeAsks(asks: PlannedAsk[]): PlannedAsk[] {
   const seen = new Set<string>();
   return asks.filter((a) => {
@@ -878,9 +953,9 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
           const mentions = hay.split(` ${key} `).length - 1;
           if (mentions < 2) continue;
         }
-        if (seenOrgs.has(key) || key === "nightshift") continue;
+        if (seenOrgs.has(orgFamily(key)) || key === "nightshift") continue;
         if (GEO_STOP.has(key) || COUNTRIES.some((c) => c.toLowerCase() === key)) continue;
-        seenOrgs.add(key);
+        seenOrgs.add(orgFamily(key));
         depth2Branches += 1;
         perAnswerBranches += 1;
         const deeper: PlannedAsk = {
@@ -916,8 +991,9 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         note(`round ${round}: no receipted findings to propagate — propagation stops honestly`);
         break;
       }
-      // Candidate orgs named in the frontier answers, most-mentioned first.
-      const counts = new Map<string, number>();
+      // Candidate orgs named in the frontier answers, most-mentioned first,
+      // folded into families so one headline's fragments ask one question.
+      const counts = new Map<string, { mentions: number; display: string }>();
       for (const a of frontier) {
         for (const ent of extractEntities(sanitizeAnswerText(a.text))) {
           if (ent.kind !== "org") continue;
@@ -926,13 +1002,15 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
           );
           if (!cleaned || cleaned.length < 5) continue;
           const key = cleaned.toLowerCase();
-          if (seenOrgs.has(key) || key === "nightshift") continue;
+          if (seenOrgs.has(orgFamily(key)) || key === "nightshift") continue;
           if (GEO_STOP.has(key) || COUNTRIES.some((c) => c.toLowerCase() === key)) continue;
-          counts.set(key, (counts.get(key) ?? 0) + 1);
+          const family = orgFamily(key);
+          const cur = counts.get(family);
+          counts.set(family, { mentions: (cur?.mentions ?? 0) + 1, display: !cur || key.length < cur.display.length ? key : cur.display });
         }
       }
       const candidates = [...counts.entries()]
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .sort((a, b) => b[1].mentions - a[1].mentions || a[0].localeCompare(b[0]))
         .slice(0, roundBreadth);
       if (candidates.length === 0) {
         note(`round ${round}: every named organisation was already investigated — nothing meaningful left`);
@@ -940,10 +1018,10 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
       }
       note(`round ${round}: propagating to ${candidates.length} new organisation(s) named in receipted answers`);
       let fired = 0;
-      for (const [key, mentions] of candidates) {
+      for (const [family, { display }] of candidates) {
         if (fired >= roundBreadth) break;
-        const label = key.replace(/\b\w/g, (c) => c.toUpperCase());
-        seenOrgs.add(key);
+        const label = display.replace(/\b\w/g, (c) => c.toUpperCase());
+        seenOrgs.add(family);
         const prop: PlannedAsk = {
           text: `What new public reporting exists about ${label}?`,
           intent: "NEWS_SEARCH_GENERAL",
@@ -957,7 +1035,6 @@ export async function runFromSeed(seedFinding: string, opts: RunOptions = {}): P
         };
         await executeAsk(prop, frontier[0].nodeId);
         fired++;
-        void mentions;
       }
       if (run.budget.spentUsd >= capUsd) {
         note(`budget cap $${capUsd.toFixed(2)} reached mid-round — propagation stops, never signs past the cap`);

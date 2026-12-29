@@ -149,7 +149,11 @@ async function edgarSearch(name: string): Promise<RegistryMatch[] | null> {
       for (const t of wantedTokens) if (tokens.has(t)) overlap++;
       return { e, overlap, exact: title === wanted };
     })
-    .filter((s) => s.overlap > 0)
+    // A shared generic token must not win: "Woolworths Group" once matched
+    // UNITEDHEALTH GROUP INC on the single word "group" and was served as a
+    // confirmed registry hit. Same bar as the marketdata resolver — an exact
+    // title, or at least 60% of the asked tokens present.
+    .filter((s) => s.exact || s.overlap >= Math.ceil(wantedTokens.size * 0.6))
     .sort((a, b) => (b.exact ? 1 : 0) - (a.exact ? 1 : 0) || b.overlap - a.overlap)
     .slice(0, 5);
   return scored.map(({ e }) => ({

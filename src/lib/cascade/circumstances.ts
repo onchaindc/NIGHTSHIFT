@@ -19,7 +19,8 @@
  * no probabilities are invented, no causation is claimed.
  */
 
-import { extractEntities, ORG_OUTLETS, sanitizeEntity } from "@/lib/cascade/engine";
+import { extractEntities, ORG_OUTLETS, orgDomain, sanitizeEntity } from "@/lib/cascade/engine";
+import { findCountryAnchor, findWorldPlace } from "@/lib/cascade/world-places";
 
 /* ------------------------------------------------------------------ */
 /* The profile — what the user's own words say about them              */
@@ -226,6 +227,13 @@ export function parseCircumstances(raw: string): CircumstanceProfile {
       places.add(canonical);
     }
   }
+  // Places beyond Australia: the founder brief is not Australia-only, and a
+  // circumstance naming Singapore or Tokyo must anchor where it says. The
+  // "location not stated" ocean pin stays for places nobody named.
+  const worldCity = findWorldPlace(text);
+  if (worldCity) places.add(worldCity.name);
+  const countryHit = findCountryAnchor(text);
+  if (countryHit) places.add(countryHit.country.replace(/\b\w/g, (c) => c.toUpperCase()));
   profile.locations = [...places].slice(0, 3);
 
   // Routes: "between Sydney and Melbourne" — endpoint locations.
@@ -443,16 +451,12 @@ export function planReverseDepthAsks(
     why: `A disruption at ${provider} does not stay put — its other customers shift demand to channels like yours.`,
   });
 
-  // Provider infrastructure health (only when a plausible domain maps).
-  const slug = provider
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, "")
-    .split(/\s+/)
-    .filter((w) => w.length > 2)
-    .slice(0, 1)
-    .join("");
-  if (slug && slug.length >= 4) {
-    const dom = `${slug}.com.au`;
+  // Provider infrastructure health — only when the engine's hardened domain
+  // mapper accepts the name. Its place refusal matters here: the provider
+  // slot once caught a CITY ("Singapore") and probed a parked stranger's
+  // domain as if it were the subject's front door.
+  const dom = orgDomain(provider);
+  if (dom) {
     asks.push({
       text: `Is ${dom} — ${provider}'s online front door — up right now?`,
       intent: "SERVER_UPTIME_MONITOR_GENERAL",
@@ -688,6 +692,9 @@ export interface CircumstanceAnchor {
   place: string | null;
   /** True when NO place was stated and this is the declared-unknown pin. */
   declaredUnknown: boolean;
+  /** True when the anchor sits outside the Australian map canvas and the
+   *  map has to reach beyond the continent to draw it. */
+  world: boolean;
 }
 
 /** State/territory names — checked AFTER cities so "Perth, Western
@@ -710,9 +717,25 @@ export function circumstanceAnchor(profile: CircumstanceProfile | null): Circums
       const coords = AU_PLACE_COORDS[key];
       if (coords) {
         const display = named.find((p) => p.toLowerCase() === key) ?? key;
-        return { ...coords, place: display, declaredUnknown: false };
+        return { ...coords, place: display, declaredUnknown: false, world: false };
       }
     }
   }
-  return { ...UNKNOWN_LOCATION_ANCHOR, place: null, declaredUnknown: true };
+  // Beyond Australia: resolve the name against real world geography — city
+  // first, then a country anchor — before the location can be called unknown.
+  for (const key of lower) {
+    const wp = findWorldPlace(key);
+    if (wp) {
+      const display = named.find((p) => p.toLowerCase() === key) ?? wp.name;
+      return { lng: wp.lng, lat: wp.lat, place: display, declaredUnknown: false, world: true };
+    }
+  }
+  for (const key of lower) {
+    const ca = findCountryAnchor(key);
+    if (ca) {
+      const display = named.find((p) => p.toLowerCase() === key) ?? ca.country.replace(/\b\w/g, (c) => c.toUpperCase());
+      return { lng: ca.lng, lat: ca.lat, place: display, declaredUnknown: false, world: true };
+    }
+  }
+  return { ...UNKNOWN_LOCATION_ANCHOR, place: null, declaredUnknown: true, world: false };
 }
