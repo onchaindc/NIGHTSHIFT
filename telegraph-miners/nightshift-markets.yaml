@@ -5,7 +5,12 @@ slug: nightshift-markets
 protocol: "generic"
 name: Nightshift Markets Pack
 description: >-
-  Prices and markets: crypto, FX, equities, TVL, yields, macro, power, hashprice.
+  Market rates the fleet's other registrations do not already serve: USD
+  mid-market FX for EUR, CAD and SEK, DeFi lending-pool supply APY,
+  published loan interest rate quotes, and wholesale electricity prices
+  for European bidding zones. Crypto prices, equity quotes, currency
+  conversion, TVL, liquidity, hashprice, macro indicators and financial
+  data are served by their own dedicated Nightshift registrations.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
@@ -16,23 +21,10 @@ docs:
 errors:
   message_path: "error"
 endpoints:
-  - path: "/api/miner/crypto"
-    external_path: "/api/miner/crypto"
-    method: "GET"
-    description: "Current price of a crypto asset in US dollars."
-    intents:
-      - "CRYPTO_PRICE_USD"
-    params:
-      query:
-        required:
-          - name: "symbol"
-            type: "string"
-            intents: ['*']
-            description: "Asset symbol, e.g. BTC"
   - path: "/api/miner/yield"
     external_path: "/api/miner/yield"
     method: "GET"
-    description: "Current supply APY of a lending pool, in basis points."
+    description: "Current supply APY of a lending pool, in percent, with the pool named."
     intents:
       - "CRYPTO_YIELD_RATE_GENERAL"
     params:
@@ -50,36 +42,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Chain of the pool, e.g. Ethereum"
-  - path: "/api/miner/tvl"
-    external_path: "/api/miner/tvl"
-    method: "GET"
-    description: "Total value locked in US dollars for a DeFi protocol, pool or chain."
-    intents:
-      - "TVL_LOOKUP_GENERAL"
-    params:
-      query:
-        required:
-          - name: "protocol"
-            type: "string"
-            intents: ['*']
-            description: "DeFi protocol, pool or chain"
-  - path: "/api/miner/liquidity"
-    external_path: "/api/miner/liquidity"
-    method: "GET"
-    description: "Liquidity depth of a DEX pool, in USD."
-    intents:
-      - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
-    params:
-      query:
-        required:
-          - name: "pool"
-            type: "string"
-            intents: ['*']
-            description: "DEX pool address or name"
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain of the pool"
   - path: "/api/miner/lending"
     external_path: "/api/miner/lending"
     method: "GET"
@@ -93,32 +55,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Which published rate"
-  - path: "/api/miner/stock"
-    external_path: "/api/miner/stock"
-    method: "GET"
-    description: "Current share price of a US-listed equity, in US dollars."
-    intents:
-      - "STOCK_PRICE_US_EQUITY"
-    params:
-      query:
-        required:
-          - name: "ticker"
-            type: "string"
-            intents: ['*']
-            description: "Stock ticker, e.g. AAPL"
-  - path: "/api/miner/asx"
-    external_path: "/api/miner/asx"
-    method: "GET"
-    description: "Current share price of an ASX-listed equity, in Australian dollars."
-    intents:
-      - "STOCK_PRICE_ASX_EQUITY"
-    params:
-      query:
-        required:
-          - name: "ticker"
-            type: "string"
-            intents: ['*']
-            description: "ASX ticker code, e.g. BHP"
   - path: "/api/miner/fx"
     external_path: "/api/miner/fx"
     method: "GET"
@@ -158,28 +94,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Currency code quoted per US dollar: SEK"
-  - path: "/api/miner/fxconvert"
-    external_path: "/api/miner/fxconvert"
-    method: "GET"
-    description: "Convert an amount from one currency into another at the live rate."
-    intents:
-      - "CURRENCY_EXCHANGE_CONVERT"
-    params:
-      query:
-        required:
-          - name: "from_currency"
-            type: "string"
-            intents: ['*']
-            description: "Currency code to convert from, e.g. USD"
-          - name: "to_currency"
-            type: "string"
-            intents: ['*']
-            description: "Currency code to convert into, e.g. EUR"
-        optional:
-          - name: "amount"
-            type: "number"
-            intents: ['*']
-            description: "Amount to convert, in the source currency (default 1)"
   - path: "/api/miner/gridpower"
     external_path: "/api/miner/gridpower"
     method: "GET"
@@ -197,32 +111,6 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Start of the settlement interval (ISO datetime)"
-  - path: "/api/miner/hashprice"
-    external_path: "/api/miner/hashprice"
-    method: "GET"
-    description: "Bitcoin hashprice per PH/s per day, in sats and USD, at a block height."
-    intents:
-      - "MINING_HASHPRICE_VERIFY_GENERAL"
-    params:
-      query:
-        optional:
-          - name: "block_height"
-            type: "integer"
-            intents: ['*']
-            description: "Bitcoin block height; latest when omitted"
-  - path: "/api/miner/marketdata"
-    external_path: "/api/miner/marketdata"
-    method: "GET"
-    description: "Market data for an asset: market cap and 24h volume in USD."
-    intents:
-      - "FINANCIAL_DATA_GENERAL"
-    params:
-      query:
-        required:
-          - name: "asset"
-            type: "string"
-            intents: ['*']
-            description: "Company, token or market"
 input_schema:
   type: object
   properties:
@@ -249,46 +137,12 @@ output_schema:
       type: [string, "null"]
     lmp_usd_per_mwh:
       type: [number, "null"]
-    hashprice_sats_per_ph_day:
-      type: [number, "null"]
-    hashrate_eh_s:
-      type: [number, "null"]
-    hashprice_usd_per_ph_day:
-      type: [number, "null"]
-    block_height:
-      type: [number, "null"]
-    market_cap_usd:
-      type: [number, "null"]
-    volume_24h_usd:
-      type: [number, "null"]
-    metrics:
-      type: [string, "null"]
-    as_of:
-      type: [string, "null"]
-    asset:
-      type: [string, "null"]
     project:
       type: [string, "null"]
     symbol:
       type: [string, "null"]
     chain:
       type: [string, "null"]
-    liquidity_usd:
-      type: [number, "null"]
-    converted_amount:
-      type: [number, "null"]
-    price_usd:
-      type: [number, "null"]
-    price_aud:
-      type: [number, "null"]
-    protocol_or_chain:
-      type: [string, "null"]
-    tvl_usd:
-      type: [number, "null"]
-    chain_tvl_usd:
-      type: [number, "null"]
-    total_supply:
-      type: [number, "null"]
     available: { type: boolean }
     verified: { type: [boolean, "null"] }
     verdict: { type: [string, "null"] }
@@ -302,21 +156,21 @@ output_schema:
         - "array"
         - "null"
     supported_intents:
-      type:
-        - "array"
-        - "null"
+      type: [array, "null"]
     pack:
-      type:
-        - "string"
-        - "null"
+      type: [string, "null"]
     reason:
       type:
         - "string"
+        - "number"
+        - "boolean"
+        - "object"
+        - "array"
         - "null"
     confidence:
-      type:
-        - "number"
-        - "null"
+      type: [number, "null"]
+    label:
+      type: [string, "null"]
     pair:
       type:
         - "string"
@@ -325,70 +179,16 @@ output_schema:
         - "object"
         - "array"
         - "null"
-    usd_price:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    price:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    current_price:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    last_price:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-    market_time:
-      type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
     source:
-      type:
-        - "string"
-        - "null"
+      type: [string, "null"]
     source_count:
-      type:
-        - "number"
-        - "null"
+      type: [number, "null"]
     sources_used:
-      type:
-        - "array"
-        - "null"
+      type: [array, "null"]
     retrieved_at:
-      type:
-        - "string"
-        - "null"
+      type: [string, "null"]
 
 intent_mapping:
-  CRYPTO_PRICE_USD:
-    endpoint: "/api/miner/crypto"
-    input:
-      symbol: { from: symbol }
-    output:
-      price_usd: { path: price_usd }
   CRYPTO_YIELD_RATE_GENERAL:
     endpoint: "/api/miner/yield"
     input:
@@ -397,40 +197,12 @@ intent_mapping:
       chain: { from: chain }
     output:
       supply_apy: { path: supply_apy }
-  TVL_LOOKUP_GENERAL:
-    endpoint: "/api/miner/tvl"
-    input:
-      protocol: { from: protocol }
-    output:
-      protocol_or_chain: { path: protocol_or_chain }
-      tvl_usd: { path: tvl_usd }
-      chain_tvl_usd: { path: chain_tvl_usd }
-      as_of: { path: as_of }
-  LIQUIDITY_DEPTH_VERIFY_GENERAL:
-    endpoint: "/api/miner/liquidity"
-    input:
-      pool: { from: pool }
-      chain: { from: chain }
-    output:
-      liquidity_usd: { path: liquidity_usd }
   LOAN_INTEREST_RATE_QUOTE_GENERAL:
     endpoint: "/api/miner/lending"
     input:
       rate: { from: rate }
     output:
       rate_pct: { path: rate_pct }
-  STOCK_PRICE_US_EQUITY:
-    endpoint: "/api/miner/stock"
-    input:
-      ticker: { from: ticker }
-    output:
-      price_usd: { path: price_usd }
-  STOCK_PRICE_ASX_EQUITY:
-    endpoint: "/api/miner/asx"
-    input:
-      ticker: { from: ticker }
-    output:
-      price_aud: { path: price_aud }
   FX_NOW_EUR:
     endpoint: "/api/miner/fx"
     input:
@@ -449,14 +221,6 @@ intent_mapping:
       currency: { from: currency }
     output:
       rate: { path: rate }
-  CURRENCY_EXCHANGE_CONVERT:
-    endpoint: "/api/miner/fxconvert"
-    input:
-      from_currency: { from: from_currency }
-      to_currency: { from: to_currency }
-      amount: { from: amount }
-    output:
-      converted_amount: { path: converted_amount }
   GRID_POWER_PRICE_GENERAL:
     endpoint: "/api/miner/gridpower"
     input:
@@ -468,41 +232,14 @@ intent_mapping:
       market: { path: market }
       interval_start: { path: interval_start }
       currency: { path: currency }
-  MINING_HASHPRICE_VERIFY_GENERAL:
-    endpoint: "/api/miner/hashprice"
-    input:
-      block_height: { from: block_height }
-    output:
-      hashprice_sats_per_ph_day: { path: hashprice_sats_per_ph_day }
-      block_height: { path: block_height }
-      hashrate_eh_s: { path: hashrate_eh_s }
-      hashprice_usd_per_ph_day: { path: hashprice_usd_per_ph_day }
-  FINANCIAL_DATA_GENERAL:
-    endpoint: "/api/miner/marketdata"
-    input:
-      asset: { from: asset }
-    output:
-      asset: { path: asset }
-      market_cap_usd: { path: market_cap_usd }
-      volume_24h_usd: { path: volume_24h_usd }
-      metrics: { path: metrics }
-      as_of: { path: as_of }
 semantics:
   supported_intents:
-      - "CRYPTO_PRICE_USD"
       - "CRYPTO_YIELD_RATE_GENERAL"
-      - "TVL_LOOKUP_GENERAL"
-      - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
       - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
-      - "STOCK_PRICE_US_EQUITY"
-      - "STOCK_PRICE_ASX_EQUITY"
       - "FX_NOW_EUR"
       - "FX_NOW_CAD"
       - "FX_NOW_SEK"
-      - "CURRENCY_EXCHANGE_CONVERT"
       - "GRID_POWER_PRICE_GENERAL"
-      - "MINING_HASHPRICE_VERIFY_GENERAL"
-      - "FINANCIAL_DATA_GENERAL"
   signal_mapping:
     label_field: "verdict"
     confidence_field: "confidence"
