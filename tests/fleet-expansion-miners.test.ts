@@ -158,7 +158,7 @@ describe("vulntriage — VULNERABILITY_TRIAGE_GENERAL", () => {
     expect(body.severity).toBe("CRITICAL");
     expect(body.cvss_base_score).toBe(10);
     expect(body.kev_listed).toBe(true);
-    expect(body.epss_score).toBe(1);
+    expect(body.epss_score).toBe(0.99999);
     expect(body.reason).toContain("KEV");
     expect(body.reason).toContain("ransomware");
   });

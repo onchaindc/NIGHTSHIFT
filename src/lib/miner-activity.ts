@@ -135,7 +135,7 @@ export async function appendMinerRun(run: MinerRunRecord): Promise<void> {
   await persistence().appendMinerRun(run);
 }
 
-const QUESTION_PARAM_ALIASES = ["query", "q", "text", "sentence", "indicator", "ip", "domain", "location", "city", "protocol", "chain", "league", "team", "date", "search"];
+const QUESTION_PARAM_ALIASES = ["query", "q", "text", "sentence", "indicator", "ip", "domain", "location", "city", "protocol", "chain", "league", "team", "date", "search", "cve_id", "window_hours"];
 
 function questionOf(url: URL): string | null {
   for (const name of QUESTION_PARAM_ALIASES) {

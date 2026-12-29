@@ -106,9 +106,12 @@ interface NvdCve {
   cisaVulnerabilityName?: string;
   descriptions?: Array<{ lang: string; value: string }>;
   metrics?: {
+    cvssMetricV40?: Array<{ cvssData?: { baseScore?: number; vectorString?: string; baseSeverity?: string }; type?: string }>;
     cvssMetricV31?: Array<{ cvssData?: { baseScore?: number; vectorString?: string; baseSeverity?: string }; type?: string }>;
     cvssMetricV30?: Array<{ cvssData?: { baseScore?: number; vectorString?: string; baseSeverity?: string }; type?: string }>;
-    cvssMetricV2?: Array<{ cvssData?: { baseScore?: number; vectorString?: string; baseSeverity?: string } }>;
+    /** V2 carries baseSeverity on the METRIC entry, not inside cvssData —
+     *  reading it from cvssData starved V2-only CVEs (pre-2015) of severity. */
+    cvssMetricV2?: Array<{ cvssData?: { baseScore?: number; vectorString?: string }; baseSeverity?: string }>;
   };
   references?: Array<{ url?: string; tags?: string[] }>;
   configurations?: Array<{ nodes?: Array<{ cpeMatch?: Array<{ criteria?: string; vulnerable?: boolean }> }> }>;
@@ -294,12 +297,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     }
 
     const descEn = nvd?.descriptions?.find((d) => d.lang === "en")?.value ?? cveList?.containers?.cna?.descriptions?.find((d) => (d.lang ?? "en") === "en")?.value ?? osv?.summary ?? osv?.details ?? null;
-    const m31 = nvd?.metrics?.cvssMetricV31?.[0]?.cvssData ?? nvd?.metrics?.cvssMetricV30?.[0]?.cvssData;
-    const cvssScore = m31?.baseScore ?? nvd?.metrics?.cvssMetricV2?.[0]?.cvssData?.baseScore ?? (cveList ? cveListMetrics(cveList).score : null);
-    const cvssVector = m31?.vectorString ?? (cveList ? cveListMetrics(cveList).vector : null);
-    // NVD names the band baseSeverity inside cvssData (V2) — "severity" exists
-    // only in some docs; read both, then the cvelistV5 record, then OSV's band.
-    let severity = m31?.baseSeverity ?? nvd?.metrics?.cvssMetricV2?.[0]?.cvssData?.baseSeverity ?? (cveList ? cveListMetrics(cveList).band : null);
+    const m31 = nvd?.metrics?.cvssMetricV40?.[0]?.cvssData ?? nvd?.metrics?.cvssMetricV31?.[0]?.cvssData ?? nvd?.metrics?.cvssMetricV30?.[0]?.cvssData;
+    const m2 = nvd?.metrics?.cvssMetricV2?.[0];
+    const cvssScore = m31?.baseScore ?? m2?.cvssData?.baseScore ?? (cveList ? cveListMetrics(cveList).score : null);
+    const cvssVector = m31?.vectorString ?? m2?.cvssData?.vectorString ?? (cveList ? cveListMetrics(cveList).vector : null);
+    // NVD names the band baseSeverity inside cvssData (V3+/V4) and on the
+    // metric entry (V2) — read both, then the cvelistV5 record, then OSV's band.
+    let severity = m31?.baseSeverity ?? m2?.baseSeverity ?? (cveList ? cveListMetrics(cveList).band : null);
     let vector = cvssVector;
     if (!severity || !cvssScore) {
       const fromOsv = osv ? scoreFromOsv(osv) : { vector: null, severity: null };
@@ -341,7 +345,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         cvss_vector: vector,
         severity,
         triage,
-        epss_score: epss.epss != null ? Number(Number(epss.epss).toFixed(4)) : null,
+        epss_score: epss.epss != null ? Number(Number(epss.epss).toFixed(5)) : null,
         epss_percentile: epss.percentile,
         kev_listed: kevHit ? true : nvd ? false : kev.size ? false : null,
         kev_via: kevVia,
