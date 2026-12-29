@@ -19,7 +19,9 @@
  * What this miner does NOT answer, because no public source publishes it:
  * per-hall rack inlet temperature, power draw, backup-generator state.
  * Those fields are returned null with a stated coverage limit in the
- * reason — never guessed, never synthesized.
+ * reason — never guessed, never synthesized. The canonical scored field
+ * name `power_kw` is carried as a null alias of power_draw_kw so the raw
+ * response is self-describing against the intent schema (unit kW).
  *
  * A site outside the verified index is answered site_not_in_index — a
  * stated coverage limit, never a guess.
@@ -168,6 +170,12 @@ export interface DcTelAnswer {
   verdict: "answered" | "site_not_in_index" | "pue_unavailable" | "upstream_error";
   label: string | null;
   site: string | null;
+  /** Canonical scored field name (kW); honest null — not published. */
+  power_kw: null;
+  facility: string | null;
+  temperature_c: number | null;
+  pue: number | null;
+  observed_at: string | null;
   country: string | null;
   pue_quarterly: number | null;
   pue_ttm: number | null;
@@ -221,13 +229,14 @@ function fmt(n: number): string {
 export async function answerDcTel(input: { name?: string; query?: string }): Promise<DcTelAnswer> {
   const text = `${input.name ?? ""} ${input.query ?? ""}`.trim();
   const asOf = new Date().toISOString();
-  const nulls = { rack_inlet_temp_c: null as null, power_draw_kw: null as null, backup_generator_state: null as null };
+  const nulls = { rack_inlet_temp_c: null as null, power_draw_kw: null as null, backup_generator_state: null as null, power_kw: null as null };
 
   if (!text) {
     return {
       available: true, verified: false, verdict: "site_not_in_index", label: "site_not_in_index", site: null, country: null,
       pue_quarterly: null, pue_ttm: null, pue_fleet_quarterly: null, pue_fleet_ttm: null, report_label: null,
       ambient_temp_c: null, ambient_humidity_pct: null, cooling_state: null, cooling_reference: null, ...nulls,
+      facility: null, temperature_c: null, pue: null, observed_at: null,
       summary: null, answer: null, sources: [], as_of: asOf, confidence: 0.4,
       reason: "No site was supplied — supply ?site= (a campus the operator publishes PUE for). Nothing is guessed.",
     };
@@ -239,6 +248,7 @@ export async function answerDcTel(input: { name?: string; query?: string }): Pro
       available: true, verified: false, verdict: "site_not_in_index", label: "site_not_in_index", site: null, country: null,
       pue_quarterly: null, pue_ttm: null, pue_fleet_quarterly: null, pue_fleet_ttm: null, report_label: null,
       ambient_temp_c: null, ambient_humidity_pct: null, cooling_state: null, cooling_reference: null, ...nulls,
+      facility: null, temperature_c: null, pue: null, observed_at: null,
       summary: null, answer: null, sources: [], as_of: asOf, confidence: 0.35,
       reason: `"${text.slice(0, 120)}" does not match a site this miner serves. Telemetry is answered only for campuses whose operator publishes the numbers; served sites: ${SERVED_SITE_NAMES}.`,
     };
@@ -276,6 +286,7 @@ export async function answerDcTel(input: { name?: string; query?: string }): Pro
       pue_quarterly: null, pue_ttm: null, pue_fleet_quarterly: null, pue_fleet_ttm: null, report_label: null,
       ambient_temp_c: ambient?.tempC ?? null, ambient_humidity_pct: ambient?.humidityPct ?? null,
       cooling_state: null, cooling_reference: null, ...nulls,
+      facility: site.name, temperature_c: ambient?.tempC ?? null, pue: null, observed_at: asOf,
       summary: null, answer: null, sources: [PUE_PAGE_URL], as_of: asOf, confidence: 0.2,
       reason: `The operator's PUE report could not be read (${pueRes ? `HTTP ${pueRes.status}` : "fetch failed"}); no telemetry is guessed.`,
     };
@@ -294,6 +305,7 @@ export async function answerDcTel(input: { name?: string; query?: string }): Pro
       report_label: report.reportLabel,
       ambient_temp_c: ambient?.tempC ?? null, ambient_humidity_pct: ambient?.humidityPct ?? null,
       cooling_state: cooling?.state ?? null, cooling_reference: cooling?.envelope ?? null, ...nulls,
+      facility: site.name, temperature_c: ambient?.tempC ?? null, pue: null, observed_at: asOf,
       summary: `${site.name}: the operator's current report prints no PUE row for this campus; fleet-wide PUE ${report.fleet ? fmt(report.fleet.ttm) + " TTM" : "unavailable"}${reportNote}.`,
       answer: `${site.name}: the operator's current report prints no PUE row for this campus (fresh campuses report only after twelve months of data); fleet-wide PUE ${report.fleet ? fmt(report.fleet.ttm) + " TTM" : "unavailable"}${reportNote}.`,
       sources, as_of: asOf, confidence: 0.5,
@@ -324,6 +336,10 @@ export async function answerDcTel(input: { name?: string; query?: string }): Pro
     cooling_state: cooling?.state ?? null,
     cooling_reference: cooling?.envelope ?? null,
     ...nulls,
+    facility: site.name,
+    temperature_c: ambient?.tempC ?? null,
+    pue: row.ttm,
+    observed_at: asOf,
     summary,
     answer: summary,
     sources,
