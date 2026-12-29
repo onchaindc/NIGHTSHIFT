@@ -11,12 +11,13 @@ description: >-
   keyless — 27 campuses, each row quoted verbatim), plus the site's outdoor ambient conditions read
   live from open-meteo (api.open-meteo.com, keyless) and assessed against the ASHRAE A1 thermal
   envelope (recommended air inlet 18-27 C, allowable 15-32 C) as a cooling-readiness signal — ambient
-  inside the recommended envelope is what supports economizer free cooling. pue_ttm, pue_quarterly and
-  the label (telemetry_reported / site_not_in_index / pue_unavailable) carry the canonical signals.
-  Coverage honesty: per-hall rack inlet temperature, power draw and backup-generator state are not
-  published by any public source and are returned null with the limit stated — never guessed, never
-  synthesized. A site the miner does not serve is answered site_not_in_index with the served list; a
-  failed report read is upstream_error with every scored field null.
+  inside the recommended envelope is what supports economizer free cooling. The canonical fields
+  (facility, power_kw, temperature_c, pue, observed_at) carry the signals: facility is the campus as
+  the report names it, temperature_c the live ambient, pue the trailing-twelve-month PUE and
+  observed_at the read time. Coverage honesty: power draw (power_kw) is not published by any public
+  source and is returned null with the limit stated — never guessed, never synthesized. A site the
+  miner does not serve is answered site_not_in_index with the served list; a failed report read is
+  upstream_error with every scored field null.
 base_url: "https://nightshift-telegraph.vercel.app"
 rate_limit_per_sec: 4
 cache_ttl_sec: 600
@@ -62,6 +63,10 @@ endpoints:
             type: "string"
             intents: ['*']
             description: "Alias for site"
+          - name: "facility"
+            type: "string"
+            intents: ['*']
+            description: "The campus site name (canonical request param; alias for site)"
 input_schema:
   type: object
   required:
@@ -73,6 +78,9 @@ input_schema:
     site:
       type: string
       description: "The campus site name"
+    facility:
+      type: string
+      description: "The campus site name (canonical request param)"
 output_schema:
   type: "object"
   required:
@@ -84,7 +92,25 @@ output_schema:
   properties:
     site:
       type: ["string", "null"]
-      description: "The campus as the operator's report names it."
+      description: "The campus as the operator's report names it (canonical response field: facility)."
+    facility:
+      type: ["string", "null"]
+      description: "Canonical response field name; same value as site."
+    power_kw:
+      type: ["number", "null"]
+      description: "Canonical SCORED FIELD (kW): always null — no public source publishes facility power draw."
+    power_draw_kw:
+      type: "null"
+      description: "Always null — no public source publishes facility power draw."
+    temperature_c:
+      type: ["number", "null"]
+      description: "Canonical response field: outdoor ambient at the site, read live (open-meteo). Same value as ambient_temp_c."
+    pue:
+      type: ["number", "null"]
+      description: "Canonical response field: trailing-twelve-month PUE for the campus. Same value as pue_ttm."
+    observed_at:
+      type: ["string", "null"]
+      description: "Canonical response field: ISO timestamp of the read. Same value as as_of."
     country:
       type: ["string", "null"]
     pue_quarterly:
@@ -115,9 +141,6 @@ output_schema:
     rack_inlet_temp_c:
       type: "null"
       description: "Always null — no public source publishes per-hall rack inlet temperature."
-    power_draw_kw:
-      type: "null"
-      description: "Always null — no public source publishes facility power draw."
     backup_generator_state:
       type: "null"
       description: "Always null — no public source publishes generator readiness."
@@ -156,15 +179,15 @@ intent_mapping:
   DATACENTER_TELEMETRY_VERIFY_GENERAL:
     endpoint: "/api/miner/dctel"
     input:
+      facility: { from: facility }
       site: { from: site }
       query: { from: query }
     output:
-      pue_ttm: { path: pue_ttm }
-      pue_quarterly: { path: pue_quarterly }
-      label: { path: label }
-      verdict: { path: verdict }
-      summary: { path: summary }
-      cooling_state: { path: cooling_state }
+      facility: { path: facility }
+      power_kw: { path: power_kw }
+      temperature_c: { path: temperature_c }
+      pue: { path: pue }
+      observed_at: { path: observed_at }
 semantics:
   supported_intents:
       - "DATACENTER_TELEMETRY_VERIFY_GENERAL"
