@@ -65,6 +65,24 @@ describe("engine entity extraction and sanitization", () => {
     expect(orgDomain("Woolworths Group")).toBe("woolworths.com.au");
     expect(orgDomain("CVE-2026-1234")).toBeNull();
   });
+
+  it("never synthesises a domain for a place — live runs probed 'unitedstates.com.au' and 'singapore.com.au' as if they were the subject's site", () => {
+    expect(orgDomain("United States")).toBeNull();
+    expect(orgDomain("Singapore")).toBeNull();
+    expect(orgDomain("Tokyo")).toBeNull();
+    expect(orgDomain("Helsinki")).toBeNull();
+    expect(orgDomain("Western Australia")).toBeNull();
+    expect(orgDomain("Hong Kong")).toBeNull();
+  });
+
+  it("collapses headline siblings to one candidate — one article must not spawn four Akamai questions", () => {
+    const text =
+      "Akamai Lands $1.8 Billion Deal As CDN Becomes AI Cloud. Akamai Technologies reported results. Akamai said the deal matters.";
+    const orgs = extractEntities(text).filter((e) => e.kind === "org").map((e) => e.value);
+    const akamai = orgs.filter((v) => v.toLowerCase().startsWith("akamai"));
+    expect(akamai).toHaveLength(1);
+    expect(akamai[0]).toBe("Akamai");
+  });
 });
 
 describe("engine question planning (dynamic, not per-incident)", () => {
