@@ -27,7 +27,7 @@ import { minerRoute } from "@/lib/miner-activity";
  *   registry + resolver (ENS lives on ethereum); a bare 0x address without a
  *   chain is chain_not_identified, never a guessed default.
  *
- * House rules: keyless publicnode RPCs only; failed reads are upstream_error
+ * House rules: keyless public RPCs only; failed reads are upstream_error
  * with the scored field null; unknown identifiers are honest negatives; the
  * symbol a token contract reports wins over any map label.
  */
@@ -43,14 +43,16 @@ const CHAINS: Record<string, ChainDef> = {
   // RPC order is archive-first: the intent's own example is "the ETH balance
   // of 0xd8dA…6045 at block 23000000" — a HISTORICAL read. publicnode began
   // paywalling archive state (error -32602 "Archive requests require a
-  // personal token", verified live 2026-12-28), so keyless endpoints that
-  // were verified to answer historical blocks that day (flashbots,
-  // cloudflare-eth, eth.drpc.org; polygon.drpc.org; base/optimism.drpc.org;
-  // arb1.arbitrum.io for recent blocks) lead the lists and publicnode serves
-  // as the last-resort fallback.
-  ethereum: { rpcs: ["https://rpc.flashbots.net", "https://cloudflare-eth.com", "https://eth.drpc.org", "https://ethereum-rpc.publicnode.com"], label: "Ethereum", keywords: ["ethereum", "eth", "mainnet"] },
-  polygon: { rpcs: ["https://polygon.drpc.org", "https://polygon-bor-rpc.publicnode.com"], label: "Polygon PoS", keywords: ["polygon", "matic", "polygon pos"] },
-  arbitrum: { rpcs: ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"], label: "Arbitrum One", keywords: ["arbitrum", "arb"] },
+  // personal token", verified live 2026-12-28), and arbitrum deep history is
+  // refused by every prior keyless endpoint (arb1.arbitrum.io and every other
+  // free endpoint prune state: "missing trie node … is not available",
+  // verified live 2026-12-29). thirdweb's keyless multichain RPC
+  // (https://{chainId}.rpc.thirdweb.com) served deep archive eth_getBalance
+  // at block 23000000 on all three metric chains that day and leads each
+  // list; the earlier verified reads follow as fallbacks.
+  ethereum: { rpcs: ["https://rpc.flashbots.net", "https://cloudflare-eth.com", "https://1.rpc.thirdweb.com", "https://eth.drpc.org", "https://ethereum-rpc.publicnode.com"], label: "Ethereum", keywords: ["ethereum", "eth", "mainnet"] },
+  polygon: { rpcs: ["https://137.rpc.thirdweb.com", "https://polygon.drpc.org", "https://polygon-bor-rpc.publicnode.com"], label: "Polygon PoS", keywords: ["polygon", "matic", "polygon pos"] },
+  arbitrum: { rpcs: ["https://42161.rpc.thirdweb.com", "https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"], label: "Arbitrum One", keywords: ["arbitrum", "arb"] },
   base: { rpcs: ["https://base.drpc.org", "https://base-rpc.publicnode.com"], label: "Base", keywords: ["base"] },
   bsc: { rpcs: ["https://bsc-rpc.publicnode.com", "https://bsc.drpc.org"], label: "BNB Smart Chain", keywords: ["bsc", "bnb chain", "bnb smart chain", "binance chain"] },
   optimism: { rpcs: ["https://optimism.drpc.org", "https://optimism-rpc.publicnode.com"], label: "OP Mainnet", keywords: ["optimism", "op mainnet"] },
@@ -139,7 +141,7 @@ function blank(): OnchainAnswer {
     block_number: null,
     value_eth: null,
     metric: null,
-    source: "chain JSON-RPC via keyless public endpoints (flashbots, cloudflare-eth, drpc, publicnode)",
+    source: "chain JSON-RPC via keyless public endpoints (thirdweb multichain archive, flashbots, cloudflare-eth, drpc, publicnode)",
     retrieved_at: new Date().toISOString(),
     answer: null,
     confidence: 0,
@@ -206,9 +208,9 @@ const WHOLE = (wei: bigint, decimals: number) => roundNum(Number(wei) / 10 ** de
 
 /** First endpoint in the chain's list that ANSWERS wins — a JSON null result
  *  is a valid answer (an honest not_found), not a failure, so it settles the
- *  race. Up to four endpoints race (the ethereum list carries four verified
- *  keyless reads). Deep-history state reads the whole list refuses produce an
- *  archive-flavoured error the catch blocks render honestly. */
+ *  race. Up to four endpoints race. Deep-history state reads the whole list
+ *  refuses produce an archive-flavoured error the catch blocks render
+ *  honestly. */
 async function any<T>(rpcs: string[], method: string, params: unknown[], call: RpcFn, timeoutMs = 8_000): Promise<T> {
   const attempts = rpcs.slice(0, 4).map(async (url) => ({ value: (await call(url, method, params, timeoutMs)) as T, url }));
   const winner = await Promise.any(attempts).catch((agg: AggregateError) => {
@@ -222,7 +224,7 @@ async function any<T>(rpcs: string[], method: string, params: unknown[], call: R
  *  endpoint refuses with an archive-flavoured error, the answer says exactly
  *  that instead of dressing the failure up as an outage. */
 function isArchiveRefusal(message: string): boolean {
-  return /archive|pruned|changesets|revert to block/i.test(message);
+  return /archive|pruned|changesets|revert to block|missing trie node|not available/i.test(message);
 }
 
 /* ---------- question parsing ---------- */
