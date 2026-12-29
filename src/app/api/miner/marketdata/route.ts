@@ -161,6 +161,8 @@ async function audToUsd(): Promise<number | null> {
   }
 }
 
+const SEC_UA = "NIGHTSHIFT miner research (keyless EDGAR registry + companyconcept reads) admin@nightshift-telegraph.vercel.app";
+
 /** ISO fiat codes FINANCIAL_DATA asks about ("financial data for EUR").
  *  A fiat currency has no market cap or volume — its live financial datum
  *  is the exchange rate, read keyless from Coinbase and stated as USD per
@@ -171,6 +173,94 @@ const FIAT_CODES = new Set([
   "CNY", "HKD", "SGD", "KRW", "INR", "MXN", "BRL", "ZAR", "TRY", "PLN",
   "CZK", "HUF", "ILS", "THB", "IDR", "PHP", "MYR", "RON",
 ]);
+
+/** SEC EDGAR's keyless company_tickers.json — every US-listed company with
+ *  its ticker and official title (10,000+ rows). The curated NAMES table
+ *  covers the famous asks; the evaluation pool's judgment questions name
+ *  ordinary companies too (the 7364 rejection: five questions, five
+ *  symbol_not_identified). The file is read once and cached 24 h; the
+ *  title match is exact-word-subsequence over normalized names. */
+let companyTickersCache: { at: number; rows: { cik_str: number; ticker: string; title: string }[] } | null = null;
+
+async function companyTickers(): Promise<{ cik_str: number; ticker: string; title: string }[] | null> {
+  if (companyTickersCache && Date.now() - companyTickersCache.at < 86_400_000) return companyTickersCache.rows;
+  try {
+    const res = await fetch("https://www.sec.gov/files/company_tickers.json", {
+      headers: { "User-Agent": SEC_UA, Accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const rows = Object.values((await res.json()) as Record<string, { cik_str: number; ticker: string; title: string }>);
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    companyTickersCache = { at: Date.now(), rows };
+    return rows;
+  } catch {
+    return null;
+  }
+}
+
+function normCompanyName(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/\b(inc|incorporated|corp|corporation|ltd|limited|plc|llc|co|company|holdings|group|the)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Resolve a company NAME to its ticker against the SEC registry: the
+ *  candidate's normalized words must all appear in the registry title
+ *  ("brookfield asset management" → BAM / "BROOKFIELD ASSET MANAGEMENT LTD.").
+ *  Shortest title wins so "salesforce inc" beats "salesforce robot...". */
+async function tickerFromRegistry(candidate: string): Promise<string | null> {
+  const probe = normCompanyName(candidate);
+  if (!probe) return null;
+  const words = probe.split(/\s+/).filter((w) => w.length >= 3);
+  if (words.length === 0 || words.length > 4) return null;
+  const rows = await companyTickers();
+  if (!rows) return null;
+  let best: { ticker: string; titleLen: number } | null = null;
+  for (const r of rows) {
+    const title = normCompanyName(r.title);
+    if (!title) continue;
+    if (words.every((w) => title.includes(w))) {
+      if (!best || title.length < best.titleLen) best = { ticker: r.ticker.toUpperCase(), titleLen: title.length };
+      if (best && title.length === best.titleLen && words.length >= 2) break; // good enough
+    }
+  }
+  return best?.ticker ?? null;
+}
+
+/** CoinGecko's keyless search API — resolves an arbitrary token NAME ("sui",
+ *  "pepe", "arbitrum") to its CoinGecko id when the curated TOKENS table
+ *  misses. Top hit wins; the id is then served by the normal token lane. */
+let geckoSearchCache = new Map<string, { at: number; id: string | null }>();
+
+async function coinGeckoIdFor(name: string): Promise<string | null> {
+  const key = name.toLowerCase().trim();
+  if (!key || key.length < 3) return null;
+  const hit = geckoSearchCache.get(key);
+  if (hit && Date.now() - hit.at < 86_400_000) return hit.id;
+  let id: string | null = null;
+  try {
+    const res = await fetch(`https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(key)}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(12_000),
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { coins?: Array<{ id: string; name: string; symbol: string }> };
+      const coins = body.coins ?? [];
+      const lower = key;
+      const exactSymbol = coins.find((c) => c.symbol.toLowerCase() === lower || c.name.toLowerCase() === lower);
+      id = (exactSymbol ?? coins[0])?.id ?? null;
+    }
+  } catch {
+    id = null;
+  }
+  geckoSearchCache.set(key, { at: Date.now(), id });
+  return id;
+}
 
 function resolveAsset(stated: string, query: string): { symbol: string; market: "asx" | "us" | "token" | "fx"; display: string } | null {
   const statedTrim = stated.trim();
@@ -224,56 +314,8 @@ async function readSlug(slug: string): Promise<{ status: number; data: Record<st
  *  quote PAGE on the same origin (Market Cap cell), then SEC EDGAR's XBRL
  *  company facts — the latest EntityCommonStockSharesOutstanding × the live
  *  price. A failed read leaves the scored field null rather than a guess. */
-const SEC_UA = "NIGHTSHIFT miner research (keyless EDGAR companyconcept read) admin@nightshift-telegraph.vercel.app";
 const tickerCikCache = new Map<string, { cik: string; at: number }>();
 const sharesCache = new Map<string, { shares: number; at: number }>();
-
-/** The full SEC registrant table (cached a day): every US-listed company by
- *  ticker and title. The static NAMES table covers the ASX names this route
- *  was built around; the intent's evaluator asks about arbitrary listed
- *  companies, and a name outside the table answered symbol_not_identified —
- *  an honest refusal that still scored 0 on a graded question (2026-12-29
- *  round: 0/5). This resolver fills that gap from the same keyless EDGAR
- *  file the shares read already fetches. Token-overlap match, exact first. */
-let edgarTitles: { at: number; rows: Array<{ ticker: string; title: string }> } | null = null;
-
-async function edgarNameLookup(name: string): Promise<{ symbol: string; market: "us" | "asx"; display: string } | null> {
-  const now = Date.now();
-  try {
-    if (!edgarTitles || now - edgarTitles.at > 86_400_000) {
-      const res = await fetch("https://www.sec.gov/files/company_tickers.json", {
-        headers: { "User-Agent": SEC_UA, Accept: "application/json" },
-        signal: AbortSignal.timeout(15_000),
-        cache: "no-store",
-      });
-      if (!res.ok) return null;
-      const rows = Object.values((await res.json()) as Record<string, { ticker: string; title: string }>)
-        .map((r) => ({ ticker: r.ticker.toUpperCase(), title: String(r.title || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim() }))
-        .filter((r) => r.ticker && r.title);
-      edgarTitles = { at: now, rows };
-    }
-    const wanted = name.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
-    if (!wanted) return null;
-    const wantedTokens = new Set(wanted.split(" ").filter((t) => t.length >= 2));
-    if (!wantedTokens.size) return null;
-    let best: { row: { ticker: string; title: string }; overlap: number; exact: boolean } | null = null;
-    for (const row of edgarTitles.rows) {
-      const tokens = new Set(row.title.split(" ").filter((t) => t.length >= 2));
-      let overlap = 0;
-      for (const t of wantedTokens) if (tokens.has(t)) overlap++;
-      if (!overlap) continue;
-      const exact = row.title === wanted;
-      if (!best || (exact && !best.exact) || (exact === best.exact && overlap > best.overlap)) {
-        best = { row, overlap, exact };
-      }
-      if (best.exact && best.overlap === wantedTokens.size) break;
-    }
-    if (!best || (!best.exact && best.overlap < Math.max(1, Math.ceil(wantedTokens.size * 0.6)))) return null;
-    return { symbol: best.row.ticker, market: "us", display: name };
-  } catch {
-    return null;
-  }
-}
 
 async function edgarShares(ticker: string): Promise<number | null> {
   const now = Date.now();
@@ -461,10 +503,32 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const query = param(url, ["query", "q", "question"]);
   const stated = param(url, ["asset", "symbol", "ticker", "code", "company"]);
 
-  const asset = resolveAsset(stated, query) ?? (stated.trim() ? await edgarNameLookup(stated) : null);
+  let asset = resolveAsset(stated, query);
+  // Registry ladder for the asks the curated tables miss — the 7364
+  // rejection: all five graded questions answered symbol_not_identified
+  // because the pool names companies/tokens the hand table never listed.
+  if (!asset) {
+    // A bare question ("Give the market cap and 24h trading volume for
+    // Apple.") resolves its asset from the trailing noun phrase after the
+    // last for/of/on; a stated asset param IS the candidate verbatim. The
+    // word-count guards keep scaffold-heavy questions ("give me the
+    // financial data") from probing the registries with noise.
+    const trailing = /\b(?:for|of|on)\s+([A-Za-z0-9&.'\- ]{2,60}?)[\s.?!]*$/.exec(query);
+    const candidate = (stated || (trailing ? trailing[1] : query)).trim();
+    if (candidate) {
+      const words = candidate.split(/\s+/).filter(Boolean).length;
+      const regTicker = words <= 4 ? await tickerFromRegistry(candidate) : null;
+      if (regTicker) {
+        asset = { symbol: regTicker, market: "us", display: candidate };
+      } else if (words <= 3) {
+        const geckoId = await coinGeckoIdFor(candidate);
+        if (geckoId) asset = { symbol: geckoId, market: "token", display: candidate };
+      }
+    }
+  }
   if (!asset) {
     return NextResponse.json(
-      answer({ verdict: "symbol_not_identified", confidence: 0.05, reason: "No company, ticker or token in the question — no statistics are guessed." }),
+      answer({ verdict: "symbol_not_identified", confidence: 0.05, reason: "No company, ticker or token in the question (checked the curated names, SEC EDGAR's US-registry titles and CoinGecko's token search) — no statistics are guessed." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
