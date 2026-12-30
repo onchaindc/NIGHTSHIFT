@@ -102,7 +102,7 @@ export function deriveFollowUps(parent: TaskRecord): { asks: FreeMinerAskSpec[];
     const ours = typeof provider === "string" && provider.startsWith("nightshift-");
     if (!ours) {
       proposals.push(
-        `${dim.label}: routed to the external provider "${provider ?? "none"}" on intent ${matrix.intent} — answering it needs a paid Telegraph ask, which requires the human approval gate.`,
+        `${dim.label}: routed to ${provider === "router" ? "the node's router" : `the external provider "${provider ?? "none"}"`} on intent ${matrix.intent} — answering it needs a paid Telegraph ask, which requires the human approval gate.`,
       );
       continue;
     }

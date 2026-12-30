@@ -59,19 +59,22 @@ import {
 /* ------------------------------------------------------------------ */
 
 export const INDEX_REGISTRY_INTENT = "CORPORATE_REGISTRY_LOOKUP_GENERAL";
-export const INDEX_REGISTRY_MINER = "zk-corp-atlas";
+/** Pinned miners were withdrawn on 2026-12-30: the node's per-miner pinned
+ *  routing persistently refuses these providers (503 "could not route", three
+ *  probes in a row each) while the router prices and serves every one of
+ *  these intents, so each dimension is routed by the node. When a miner
+ *  answers its pinned probe again, pin it back here. */
+export const INDEX_REGISTRY_MINER: string | undefined = undefined;
 export const INDEX_PRICE_INTENT = "CRYPTO_PRICE_USD";
-export const INDEX_PRICE_MINER = "cp-coinbase";
+export const INDEX_PRICE_MINER: string | undefined = undefined;
 export const INDEX_SUPPLY_INTENT = "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL";
-export const INDEX_SUPPLY_MINER = "verifywire-token-total-supply";
+export const INDEX_SUPPLY_MINER: string | undefined = undefined;
 export const INDEX_LIQUIDITY_INTENT = "LIQUIDITY_DEPTH_VERIFY_GENERAL";
-export const INDEX_LIQUIDITY_MINER = "verifywire-liquidity-depth";
+export const INDEX_LIQUIDITY_MINER: string | undefined = undefined;
 export const INDEX_HOLDERS_INTENT = "TOKEN_HOLDER_COUNT_GENERAL";
-/** The holders intent is routed by the node: the purpose-named pinned miner
- *  cannot build the canonical input (live probe: 503 no_compatible_miner). */
 export const INDEX_HOLDERS_MINER: string | undefined = undefined;
 export const INDEX_FILINGS_INTENT = "REGULATORY_FILING_MONITOR_GENERAL";
-export const INDEX_FILINGS_MINER = "verireceipt";
+export const INDEX_FILINGS_MINER: string | undefined = undefined;
 
 export const INDEX_FILINGS_PERIOD = "last 12 months";
 export const INDEX_DEFAULT_CHAIN = "ethereum";
@@ -273,17 +276,29 @@ export function indexAssetTokenParam(asset: IndexAssetDefinition): string {
 export function buildDimensionSpec(asset: IndexAssetDefinition, dimension: IndexDimension): AskRequestSpec | null {
   switch (dimension) {
     case "registry":
-      return { intent: INDEX_REGISTRY_INTENT, params: registryParams(asset), minerId: INDEX_REGISTRY_MINER };
+      return {
+        intent: INDEX_REGISTRY_INTENT,
+        params: registryParams(asset),
+        ...(INDEX_REGISTRY_MINER ? { minerId: INDEX_REGISTRY_MINER } : {}),
+      };
     case "price":
-      return { intent: INDEX_PRICE_INTENT, params: { symbol: asset.symbol }, minerId: INDEX_PRICE_MINER };
+      return {
+        intent: INDEX_PRICE_INTENT,
+        params: { symbol: asset.symbol },
+        ...(INDEX_PRICE_MINER ? { minerId: INDEX_PRICE_MINER } : {}),
+      };
     case "supply":
-      return { intent: INDEX_SUPPLY_INTENT, params: { token: indexAssetTokenParam(asset) }, minerId: INDEX_SUPPLY_MINER };
+      return {
+        intent: INDEX_SUPPLY_INTENT,
+        params: { token: indexAssetTokenParam(asset) },
+        ...(INDEX_SUPPLY_MINER ? { minerId: INDEX_SUPPLY_MINER } : {}),
+      };
     case "liquidity":
       if (!asset.pool) return null;
       return {
         intent: INDEX_LIQUIDITY_INTENT,
         params: { pool: asset.pool, chain: asset.chain ?? INDEX_DEFAULT_CHAIN },
-        minerId: INDEX_LIQUIDITY_MINER,
+        ...(INDEX_LIQUIDITY_MINER ? { minerId: INDEX_LIQUIDITY_MINER } : {}),
       };
     case "holders":
       return {
@@ -295,7 +310,7 @@ export function buildDimensionSpec(asset: IndexAssetDefinition, dimension: Index
       return {
         intent: INDEX_FILINGS_INTENT,
         params: { entity: asset.issuer.company, period: INDEX_FILINGS_PERIOD },
-        minerId: INDEX_FILINGS_MINER,
+        ...(INDEX_FILINGS_MINER ? { minerId: INDEX_FILINGS_MINER } : {}),
       };
   }
 }

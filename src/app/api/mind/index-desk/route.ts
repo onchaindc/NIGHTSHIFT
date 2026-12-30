@@ -134,7 +134,7 @@ export async function GET(req: Request) {
       note: "every intent/miner below was probed live (unpaid) and its schema read from the node before integration; see telegraph_audit_data/index_desk_probes",
       askPriceUsdCents: INDEX_ASK_PRICE_USD_CENTS,
       dimensions: {
-        registry: { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", miner: "zk-corp-atlas", params: { company: "issuer legal name", jurisdiction: "ISO code (required by the schema)" } },
+        registry: { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", miner: "router", params: { company: "issuer legal name", jurisdiction: "ISO code (required by the schema)" } },
         price: { intent: "CRYPTO_PRICE_USD", miner: "cp-coinbase", params: { symbol: "asset symbol" } },
         supply: { intent: "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", miner: "verifywire-token-total-supply", params: { token: "symbol or contract address" } },
         liquidity: { intent: "LIQUIDITY_DEPTH_VERIFY_GENERAL", miner: "verifywire-liquidity-depth", params: { pool: "DEX pool address or name", chain: "chain" }, requires: "declared pool" },

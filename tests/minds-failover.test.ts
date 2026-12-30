@@ -152,7 +152,11 @@ describe("autonomous failover", () => {
 
   it("falls back to the router when the pinned provider refuses the free probe", async () => {
     const dims = CAPABILITIES["caseledger"].dimensions.filter((d) => d.status !== "gap");
-    const firstDim = dims[0];
+    // Only the dims the matrix still pins (tacitum adverse media, the intent
+    // miner) attempt a pinned probe; router-routed dims go straight to the
+    // node's router by design.
+    const pinnedDims = dims.filter((d) => d.provider && d.provider !== "router");
+    const pinnedDim = pinnedDims[0]!;
     let pinnedCalls = 0;
     const deps: CapabilityRunnerDeps = {
       probe: vi.fn(async (spec) => {
@@ -169,8 +173,8 @@ describe("autonomous failover", () => {
 
     const inputs = Object.fromEntries(dims.map((d) => [d.id, sampleParams(d)]));
     const { coverage, offers } = await probeCapabilitySet("caseledger", inputs, { deps });
-    expect(pinnedCalls).toBe(dims.length); // every pinned provider was tried first
-    const routable = coverage.dimensions.find((d) => d.dimension === firstDim.id);
+    expect(pinnedCalls).toBe(pinnedDims.length); // every pinned provider was tried first
+    const routable = coverage.dimensions.find((d) => d.dimension === pinnedDim.id);
     expect(routable && "provider" in routable && routable.provider).toBe("router (fallback)");
     expect(offers).toHaveLength(dims.length);
     expect(offers.every((o) => o.spec.minerId === undefined)).toBe(true); // all executed unpinned

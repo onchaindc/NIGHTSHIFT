@@ -157,10 +157,11 @@ describe("capability matrix", () => {
 describe("capability adapter", () => {
   it("pins a provider and omits the pin for router-routed dimensions", () => {
     const btc = CAPABILITIES["bitcoin-mining-intelligence"].dimensions.find((d) => d.id === "btc_price");
+    // The former pinned miner persistently refuses the pinned path (503), so
+    // the dimension is routed by the node's router: no minerId.
     expect(buildCapabilitySpec(btc!, { symbol: "BTC" })).toEqual({
       intent: "CRYPTO_PRICE_USD",
       params: { symbol: "BTC" },
-      minerId: "cp-coinbase",
     });
     const holders = CAPABILITIES["index-reconstitution-desk"].dimensions.find((d) => d.id === "holders");
     expect(buildCapabilitySpec(holders!, { token: "USDC", chain: "ethereum" })).toEqual({
@@ -186,7 +187,7 @@ describe("capability adapter", () => {
     expect(result.dimensions.filter((x) => x.status === "gap")).toHaveLength(2);
     expect(result.dimensions.find((x) => x.dimension === "hashprice_network")).toMatchObject({
       status: "routable",
-      provider: "zk-hashprice",
+      provider: "router",
       priceUsdCents: 1,
     });
   });
@@ -239,7 +240,7 @@ describe("capability adapter", () => {
       deps: d,
     });
     expect(execute).toHaveBeenCalledWith({
-      spec: { intent: "CRYPTO_PRICE_USD", params: { symbol: "BTC" }, minerId: "cp-coinbase" },
+      spec: { intent: "CRYPTO_PRICE_USD", params: { symbol: "BTC" } },
       approved: true,
       approvedOffer: OFFER,
     });

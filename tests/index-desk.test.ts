@@ -194,20 +194,20 @@ describe("definition validation", () => {
 describe("dimension specs (verified network coverage)", () => {
   const asset: IndexAssetDefinition = definition.assets[0];
 
-  it("builds the registry ask with the pinned miner and normalized jurisdiction", () => {
+  it("builds the registry ask routed by the node (no pin) and normalized jurisdiction", () => {
     const spec = buildDimensionSpec(asset, "registry");
     expect(spec?.intent).toBe(INDEX_REGISTRY_INTENT);
-    expect(spec?.minerId).toBe("zk-corp-atlas");
+    expect(spec?.minerId).toBeUndefined();
     expect(spec?.params).toEqual({ company: asset.issuer.company, jurisdiction: "US" });
   });
 
-  it("builds price/supply/holders asks with the verified pins", () => {
-    expect(buildDimensionSpec(asset, "price")?.minerId).toBe("cp-coinbase");
+  it("builds price/supply/holders asks routed by the node (no pin)", () => {
+    expect(buildDimensionSpec(asset, "price")?.minerId).toBeUndefined();
     expect(buildDimensionSpec(asset, "price")?.params).toEqual({ symbol: "WBTC" });
-    expect(buildDimensionSpec(asset, "supply")?.minerId).toBe("verifywire-token-total-supply");
+    expect(buildDimensionSpec(asset, "supply")?.minerId).toBeUndefined();
     expect(buildDimensionSpec(asset, "holders")?.intent).toBe(INDEX_HOLDERS_INTENT);
     expect(buildDimensionSpec(asset, "holders")?.minerId).toBeUndefined(); // routed, never pinned
-    expect(buildDimensionSpec(asset, "filings")?.minerId).toBe("verireceipt");
+    expect(buildDimensionSpec(asset, "filings")?.minerId).toBeUndefined();
     expect(buildDimensionSpec(asset, "filings")?.params).toEqual({ entity: asset.issuer.company, period: "last 12 months" });
     expect(buildDimensionSpec(asset, "liquidity")).toBeNull(); // no pool declared
   });
