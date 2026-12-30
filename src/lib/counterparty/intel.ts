@@ -5,11 +5,11 @@
  *
  *   1. The user enters a company name and (optionally) a jurisdiction.
  *   2. `probeCounterparty` assembles the canonical body for the intent
- *      CORPORATE_REGISTRY_LOOKUP_GENERAL pinned to the primary provider
- *      zk-corp-atlas (`/engine/v1/ask/zk-corp-atlas`) and runs the UNPAID
- *      pre-flight via `probeAsk` (`@/lib/terminal/ask`). The node validates
- *      input and routing before any payment exists; a valid request answers
- *      with the live x402 challenge.
+ *      CORPORATE_REGISTRY_LOOKUP_GENERAL (routed by the node's router; see
+ *      COUNTERPARTY_PRIMARY_MINER) and runs the UNPAID pre-flight via
+ *      `probeAsk` (`@/lib/terminal/ask`). The node validates input and
+ *      routing before any payment exists; a valid request answers with the
+ *      live x402 challenge.
  *   3. Paying reuses the Terminal's client-signed rail unchanged:
  *      `/api/terminal/challenge` → wallet signature → `/api/terminal/proxy`
  *      with the PAYMENT-SIGNATURE header. Nothing here signs, retries, or
@@ -47,8 +47,15 @@ import {
 /** The intent this product flow is built on. */
 export const COUNTERPARTY_INTENT = "CORPORATE_REGISTRY_LOOKUP_GENERAL";
 
-/** The primary provider: the pinned miner the paid request is routed to. */
-export const COUNTERPARTY_PRIMARY_MINER = "zk-corp-atlas";
+/**
+ * The primary provider: the pinned miner the paid request is routed to, or
+ * undefined to let the node's router choose. zk-corp-atlas — the miner this
+ * flow was built on — persistently answers 503 "could not route this
+ * question now" on the pinned path (probed 2026-12-30, three times in a
+ * row), while the unpinned router ask prices and serves the same intent, so
+ * the request is routed until a registry miner answers pinned again.
+ */
+export const COUNTERPARTY_PRIMARY_MINER: string | undefined = undefined;
 
 /**
  * The canonical counterparty fields, as the network's committed payloads for
@@ -163,7 +170,11 @@ export function buildCounterpartySpec(req: CounterpartyRequest): AskRequestSpec 
   const params: Record<string, unknown> = { company: req.company.trim() };
   const jurisdiction = typeof req.jurisdiction === "string" ? normalizeJurisdiction(req.jurisdiction) : "";
   if (jurisdiction) params.jurisdiction = jurisdiction;
-  return { intent: COUNTERPARTY_INTENT, params, minerId: COUNTERPARTY_PRIMARY_MINER };
+  return {
+    intent: COUNTERPARTY_INTENT,
+    params,
+    ...(COUNTERPARTY_PRIMARY_MINER ? { minerId: COUNTERPARTY_PRIMARY_MINER } : {}),
+  };
 }
 
 /* ------------------------------------------------------------------ */

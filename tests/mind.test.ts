@@ -30,7 +30,7 @@ const receipt = () => ({
   receipt_hash: "0xreceipt",
   rail: "x402",
   payer: "0x1234567890abcdef1234567890abcdef12345678",
-  miner: COUNTERPARTY_PRIMARY_MINER,
+  miner: "router", // the node's router names no pinned miner; the receipt's miner field stays a string
   intent: COUNTERPARTY_INTENT,
   amount_uusdc: "1000000",
   epoch_id: 1,
@@ -41,8 +41,8 @@ const receipt = () => ({
 
 const probeChallenge = () => ({
   kind: "challenge" as const,
-  spec: { intent: COUNTERPARTY_INTENT, params: { company: "Equinor ASA" }, minerId: COUNTERPARTY_PRIMARY_MINER },
-  urlPath: `/engine/v1/ask/${COUNTERPARTY_PRIMARY_MINER}`,
+  spec: { intent: COUNTERPARTY_INTENT, params: { company: "Equinor ASA" } },
+  urlPath: "/engine/v1/ask",
   body: { intent: COUNTERPARTY_INTENT, params: { company: "Equinor ASA" } },
   approvedOffer: OFFER,
   priceUsd: 1.0,
@@ -79,7 +79,7 @@ function classification(): CounterpartyClassification {
 function answeredOutcome() {
   return {
     kind: "answered" as const,
-    urlPath: `/engine/v1/ask/${COUNTERPARTY_PRIMARY_MINER}`,
+    urlPath: "/engine/v1/ask",
     requestSent: {},
     offer: OFFER,
     result: { summary: "EQUINOR ASA is active" },

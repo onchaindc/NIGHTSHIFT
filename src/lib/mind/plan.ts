@@ -214,7 +214,7 @@ export function planMindInvestigation(objective: string, mode: MindMode): MindPl
     steps.push({
       id: "mind-counterparty-ask",
       kind: "counterparty_ask",
-      description: `PAID specialist intelligence (Telegraph, pinned intent ${COUNTERPARTY_INTENT} at ${COUNTERPARTY_PRIMARY_MINER}) for ${entityLabel} — one attempt, no retry, refuses if the live offer drifted from the approved one`,
+      description: `PAID specialist intelligence (Telegraph, intent ${COUNTERPARTY_INTENT}, routed by the node) for ${entityLabel} — one attempt, no retry, refuses if the live offer drifted from the approved one`,
       target: entityTarget(entity),
     });
   }

@@ -152,6 +152,21 @@ function plan(
   };
 }
 
+/**
+ * ROUTING POLICY (probed live against the node on 2026-12-30): a dimension is
+ * pinned to a miner only when that miner answered the pinned probe (402) with
+ * this dimension's exact intent and params — the fleet's own nightshift-*
+ * miners first. Every other dimension declares provider "router": the node's
+ * router selects and prices the provider. Reasons: several formerly pinned
+ * miners no longer exist on the network (txlens, quay-ais), the node's
+ * per-miner pinned routing currently refuses most registered miners
+ * (503 "could not route"), and eleven dimensions declared intents that are
+ * not in the node's canonical catalog at all — those were remapped to the
+ * canonical intent that serves the same purpose. The fleet's nightshift-*
+ * pins stay even where the node cannot yet route them pinned: the follow-up
+ * loop fires those as FREE keyless asks at the fleet's own endpoints, and a
+ * paid run falls back to the router once.
+ */
 export const CAPABILITIES: Record<string, MindCapabilities> = {
   "bitcoin-mining-intelligence": {
     slug: "bitcoin-mining-intelligence",
@@ -163,7 +178,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What is bitcoin worth per unit of compute, and how much hashrate is securing the network at a given block?",
         status: "verified",
         intent: "MINING_HASHPRICE_VERIFY_GENERAL",
-        provider: "zk-hashprice",
+        provider: "router",
         params: { block_height: { type: "integer", required: true, description: "Bitcoin mainnet block height", sample: 870000 } },
         responseFields: [
           "hashprice_sats_per_ph_day",
@@ -187,7 +202,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What is the current USD price of bitcoin for revenue and margin calculations?",
         status: "verified",
         intent: "CRYPTO_PRICE_USD",
-        provider: "cp-coinbase",
+        provider: "router",
         params: { symbol: { type: "string", required: true, description: "Asset ticker", sample: "BTC" } },
         responseFields: ["price_usd"],
         valuePaths: { price_usd: "data.amount" },
@@ -204,7 +219,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What did power cost at the mining site's grid node for a settlement interval?",
         status: "verified",
         intent: "GRID_POWER_PRICE_GENERAL",
-        provider: "pecos-ercot",
+        provider: "router",
         params: {
           node_or_zone: { type: "string", required: true, description: "ERCOT hub or load zone", sample: "HB_WEST" },
           interval_start: { type: "datetime", required: true, description: "Settlement interval start (RFC 3339 with timezone)", sample: "2026-11-23T00:00:00-06:00" },
@@ -265,7 +280,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is the issuer a real, active legal entity in the stated jurisdiction?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Tesla, Inc.", "US"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -279,7 +294,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What is the network-verified USD price of the asset?",
         status: "verified",
         intent: "CRYPTO_PRICE_USD",
-        provider: "cp-coinbase",
+        provider: "router",
         params: { symbol: { type: "string", required: true, description: "Asset ticker", sample: "BTC" } },
         responseFields: ["price_usd"],
         priceUsdCents: 1,
@@ -293,7 +308,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What is the verified total token supply?",
         status: "verified",
         intent: "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL",
-        provider: "verifywire-token-total-supply",
+        provider: "router",
         params: { token: { type: "string", required: true, description: "Symbol or contract address", sample: "BTC" } },
         responseFields: ["total_supply"],
         priceUsdCents: 1,
@@ -308,7 +323,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "How deep is the declared pool?",
         status: "verified",
         intent: "LIQUIDITY_DEPTH_VERIFY_GENERAL",
-        provider: "verifywire-liquidity-depth",
+        provider: "router",
         params: {
           pool: { type: "string", required: true, description: "DEX pool address or name", sample: "USDC/ETH 0.05%" },
           chain: { type: "string", required: true, description: "Chain", sample: "ethereum" },
@@ -343,7 +358,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What has the issuer filed in the last twelve months?",
         status: "verified",
         intent: "REGULATORY_FILING_MONITOR_GENERAL",
-        provider: "verireceipt",
+        provider: "router",
         params: {
           entity: { type: "string", required: true, description: "Legal entity", sample: "Tesla, Inc." },
           period: { type: "string", required: true, description: "Period, e.g. last 12 months", sample: "last 12 months" },
@@ -379,7 +394,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Who is this counterparty, and is it active?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Tesla, Inc.", "US"),
         responseFields: ["legal_name", "registration_id", "lei", "active", "jurisdiction", "registered_address", "incorporated", "legal_form"],
         priceUsdCents: 1,
@@ -442,7 +457,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Which legal entity operates the carrier or terminal, and is it active?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Maersk", "DK"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -457,7 +472,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What would it cost and how long would it take to move this consignment?",
         status: "verified",
         intent: "SHIP_RATE_ETA_GENERAL",
-        provider: "zk-shipask",
+        provider: "router",
         params: {
           origin: { type: "string", required: true, description: "Origin", sample: "Rotterdam" },
           destination: { type: "string", required: true, description: "Destination", sample: "Singapore" },
@@ -476,7 +491,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Which services does the carrier actually offer into this area?",
         status: "partial",
         intent: "CARRIER_SERVICEABILITY_GENERAL",
-        provider: "zk-carr-scope",
+        provider: "router",
         params: {
           carrier: { type: "string", required: true, description: "Carrier name", sample: "Maersk" },
           area: { type: "string", required: true, description: "Service area", sample: "Rotterdam" },
@@ -494,7 +509,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is weather likely to disrupt the port or route in the next window?",
         status: "verified",
         intent: "STORM_ALERT_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           location: { type: "string", required: true, description: "Location", sample: "Rotterdam" },
           window_hours: { type: "integer", required: false, description: "Forecast window in hours", sample: 48 },
@@ -512,7 +527,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "How long does the port-to-port leg take?",
         status: "partial",
         intent: "ROUTE_ETA_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           origin: { type: "string", required: true, description: "Origin", sample: "Rotterdam" },
           destination: { type: "string", required: true, description: "Destination", sample: "Singapore" },
@@ -557,7 +572,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Which legal entity owns the asset, and is it active?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("BHP Group", "AU"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -572,7 +587,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What has the operator disclosed in the period?",
         status: "verified",
         intent: "REGULATORY_FILING_MONITOR_GENERAL",
-        provider: "verireceipt",
+        provider: "router",
         params: {
           entity: { type: "string", required: true, description: "Company or concern", sample: "BHP Group" },
           period: { type: "string", required: true, description: "Period", sample: "last 12 months" },
@@ -590,7 +605,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is the operator or a named controller on a sanctions list?",
         status: "verified",
         intent: "SANCTIONS_SCREENING_MATCH_GENERAL",
-        provider: "zk-sanctions",
+        provider: "router",
         params: { name: { type: "string", required: true, description: "Person or entity name", sample: "BHP Group" } },
         responseFields: ["name", "matched", "matches", "lists", "match_score"],
         priceUsdCents: 1,
@@ -651,7 +666,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What did this transaction do, and did it succeed?",
         status: "verified",
         intent: "ONCHAIN_TX_LOOKUP_GENERAL",
-        provider: "zk-txread",
+        provider: "router",
         params: {
           tx_hash: { type: "string", required: true, description: "0x-prefixed transaction hash", sample: "0x45bc185bc34ed246f341a09812bb3c95b2a4d0e78699b585820fca9c323d9aed" },
           chain: { type: "string", required: true, description: "Chain", sample: "base" },
@@ -668,7 +683,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What does this address hold on the stated chain?",
         status: "verified",
         intent: "WALLET_BALANCE_CHECK_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           address: { type: "string", required: true, description: "Address", sample: "0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001" },
           chain: { type: "string", required: true, description: "Chain", sample: "base" },
@@ -686,7 +701,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Does this transaction carry fraud or sanctions-linked risk signals?",
         status: "verified",
         intent: "TRANSACTION_RISK_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: { transaction: { type: "string", required: true, description: "Transaction hash", sample: "0x45bc185bc34ed246f341a09812bb3c95b2a4d0e78699b585820fca9c323d9aed" } },
         responseFields: ["risk_level", "risk_score", "signals", "summary"],
         priceUsdCents: 1,
@@ -701,7 +716,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What does the account's on-chain record say at a specific block?",
         status: "verified",
         intent: "ONCHAIN_METRIC_VERIFY_GENERAL",
-        provider: "onchain-metric-publicnode",
+        provider: "router",
         params: {
           address: { type: "string", required: true, description: "Address", sample: "0xdeaddeaddeaddeaddeaddeaddeaddeaddead0001" },
           block: { type: "integer", required: true, description: "Block number", sample: 23000000 },
@@ -719,7 +734,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "How concentrated is token ownership?",
         status: "partial",
         intent: "TOKEN_HOLDER_COUNT_GENERAL",
-        provider: "txlens",
+        provider: "router",
         params: {
           token: { type: "string", required: true, description: "Symbol or contract", sample: "USDC" },
           chain: { type: "string", required: true, description: "Chain", sample: "ethereum" },
@@ -737,7 +752,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Does this market show wash-trading patterns?",
         status: "verified",
         intent: "WASH_TRADING_DETECTION_GENERAL",
-        provider: "chainsight-oracle",
+        provider: "router",
         params: { subject: { type: "string", required: true, description: "Market or subject", sample: "Uniswap USDC/ETH" } },
         responseFields: ["subject", "verdict", "wash_volume_pct", "signals", "summary"],
         priceUsdCents: 1,
@@ -785,7 +800,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What is the legal identity and status of this entity?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Tesla, Inc.", "US"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -800,7 +815,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What domain, industry, headcount and headquarters describe the company?",
         status: "partial",
         intent: "B2B_IDENTITY_ENRICHMENT_GENERAL",
-        provider: "txlens",
+        provider: "nightshift-counterparty",
         params: { company: { type: "string", required: true, description: "Company name", sample: "Tesla, Inc." } },
         responseFields: ["company", "domain", "employee_count", "industry", "headquarters"],
         priceUsdCents: 1,
@@ -815,7 +830,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is a named controller or related party on a sanctions list?",
         status: "verified",
         intent: "SANCTIONS_SCREENING_MATCH_GENERAL",
-        provider: "zk-sanctions",
+        provider: "router",
         params: { name: { type: "string", required: true, description: "Person or entity name", sample: "Viktor Vekselberg" } },
         responseFields: ["name", "matched", "matches", "lists", "match_score"],
         priceUsdCents: 1,
@@ -830,7 +845,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What has the group disclosed in the period?",
         status: "verified",
         intent: "REGULATORY_FILING_MONITOR_GENERAL",
-        provider: "verireceipt",
+        provider: "router",
         params: {
           entity: { type: "string", required: true, description: "Entity", sample: "Tesla, Inc." },
           period: { type: "string", required: true, description: "Period", sample: "last 12 months" },
@@ -847,7 +862,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Does the vendor's VAT identity match the registered entity?",
         status: "verified",
         intent: "VENDOR_VERIFY_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           vendor: { type: "string", required: true, description: "Vendor name", sample: "Siemens AG" },
           vat_number: { type: "string", required: true, description: "VAT number", sample: "DE129273398" },
@@ -890,7 +905,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is the purchase order real, and does it match the vendor and amount?",
         status: "verified",
         intent: "PURCHASE_ORDER_VERIFY_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           po_number: { type: "string", required: true, description: "PO number", sample: "PO-2026-1042" },
           vendor: { type: "string", required: true, description: "Vendor", sample: "Siemens AG" },
@@ -908,7 +923,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Does the invoice reconcile with the ledger, and where is the discrepancy?",
         status: "verified",
         intent: "INVOICE_LEDGER_RECONCILE_GENERAL",
-        provider: "tradewire-invoice-ledger-reconcile",
+        provider: "router",
         params: {
           invoice: { type: "string", required: true, description: "Invoice reference or document", sample: "INV-2026-1042" },
           ledger: { type: "string", required: true, description: "Ledger record", sample: "INV-2026-1042 12000 USD" },
@@ -925,7 +940,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is the merchant order real, and what is its status and amount?",
         status: "verified",
         intent: "COMMERCE_PURCHASE_VERIFY_GENERAL",
-        provider: "zk-fultonpay",
+        provider: "router",
         params: {
           order_id: { type: "string", required: true, description: "Order ID", sample: "ORD-2026-1042" },
           merchant: { type: "string", required: true, description: "Merchant", sample: "Shopify" },
@@ -943,7 +958,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Which legal entity is the buyer, seller or carrier?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Siemens AG", "DE"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -958,7 +973,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What transit window should be expected for this carrier and route?",
         status: "verified",
         intent: "DELIVERY_WINDOW_VERIFY_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           carrier: { type: "string", required: true, description: "Carrier", sample: "UPS" },
           route: { type: "string", required: true, description: "Route", sample: "Rotterdam-Singapore" },
@@ -976,7 +991,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Where is the consignment now, and has it been delivered?",
         status: "partial",
         intent: "PACKAGE_STATUS_GENERAL",
-        provider: "txlens",
+        provider: "router",
         params: {
           tracking_number: { type: "string", required: true, description: "Tracking number", sample: "1Z999AA10123456784" },
           carrier: { type: "string", required: true, description: "Carrier", sample: "UPS" },
@@ -1020,7 +1035,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is this person or entity on a sanctions list?",
         status: "verified",
         intent: "SANCTIONS_SCREENING_MATCH_GENERAL",
-        provider: "zk-sanctions",
+        provider: "router",
         params: { name: { type: "string", required: true, description: "Person or entity name", sample: "Viktor Vekselberg" } },
         responseFields: ["name", "matched", "matches", "lists", "match_score"],
         priceUsdCents: 1,
@@ -1035,7 +1050,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is the screened entity real, active and in the stated jurisdiction?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Tesla, Inc.", "US"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -1049,7 +1064,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What firmographic context distinguishes this entity from a same-name party?",
         status: "partial",
         intent: "B2B_IDENTITY_ENRICHMENT_GENERAL",
-        provider: "txlens",
+        provider: "nightshift-counterparty",
         params: { company: { type: "string", required: true, description: "Company name", sample: "Tesla, Inc." } },
         responseFields: ["company", "domain", "employee_count", "industry", "headquarters"],
         priceUsdCents: 1,
@@ -1064,7 +1079,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is this vessel or its operator linked to a listed party?",
         status: "partial",
         intent: "SANCTIONS_SCREENING_MATCH_GENERAL",
-        provider: "zk-sanctions",
+        provider: "router",
         params: { name: { type: "string", required: true, description: "Vessel name (name screen only)", sample: "MSC ISABELLA" } },
         responseFields: ["name", "matched", "matches", "lists", "match_score"],
         priceUsdCents: 1,
@@ -1103,7 +1118,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Which legal entity is the named party, and is it active?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Tesla, Inc.", "US"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -1118,7 +1133,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What has the party disclosed in the period?",
         status: "verified",
         intent: "REGULATORY_FILING_MONITOR_GENERAL",
-        provider: "verireceipt",
+        provider: "router",
         params: {
           entity: { type: "string", required: true, description: "Entity", sample: "Tesla, Inc." },
           period: { type: "string", required: true, description: "Period", sample: "last 12 months" },
@@ -1197,7 +1212,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What did power cost at this grid node for the interval?",
         status: "verified",
         intent: "GRID_POWER_PRICE_GENERAL",
-        provider: "pecos-ercot",
+        provider: "router",
         params: {
           node_or_zone: { type: "string", required: true, description: "ERCOT hub or zone", sample: "HB_WEST" },
           interval_start: { type: "datetime", required: true, description: "Settlement interval start", sample: "2026-11-23T00:00:00-06:00" },
@@ -1215,7 +1230,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Is a storm likely to disrupt operations in the next window?",
         status: "verified",
         intent: "STORM_ALERT_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           location: { type: "string", required: true, description: "Location", sample: "Houston, TX" },
           window_hours: { type: "integer", required: false, description: "Window", sample: 48 },
@@ -1232,7 +1247,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What is the current temperature at the site?",
         status: "verified",
         intent: "WEATHER_CHECK_TEMPERATURE",
-        provider: "isobar-weather",
+        provider: "nightshift-weather-live-v2",
         params: { location: { type: "string", required: true, description: "Location", sample: "Houston, TX" } },
         responseFields: ["temperature_c"],
         priceUsdCents: 1,
@@ -1247,7 +1262,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "What was the actual weather on a past date?",
         status: "verified",
         intent: "WEATHER_FORECAST_VERIFY_GENERAL",
-        provider: "a1-preflight",
+        provider: "router",
         params: {
           location: { type: "string", required: true, description: "Location", sample: "Houston, TX" },
           date: { type: "date", required: true, description: "Past date", sample: "2026-11-20" },
@@ -1265,7 +1280,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         requirement: "Which legal entity operates the asset, and is it active?",
         status: "verified",
         intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL",
-        provider: "zk-corp-atlas",
+        provider: "router",
         params: registry("Duke Energy", "US"),
         responseFields: ["legal_name", "registration_id", "active", "jurisdiction", "registered_address", "incorporated"],
         priceUsdCents: 1,
@@ -1317,7 +1332,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Package registry risk",
         requirement: "Does this package exist, what does it publish, and how many known vulnerabilities does it carry?",
         status: "verified",
-        intent: "PACKAGE_SUPPLY_RISK_CHECK",
+        intent: "RESEARCH_QUERY_GENERAL",
         provider: "nightshift-package",
         params: {
           package: { type: "string", required: true, description: "npm or PyPI package name", sample: "left-pad" },
@@ -1343,7 +1358,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Domain registration and blocklists",
         requirement: "Who registered this domain, when, and do the security feeds currently list it?",
         status: "verified",
-        intent: "DOMAIN_IMPERSONATION_CHECK",
+        intent: "URL_SAFE_GENERAL",
         provider: "nightshift-domain",
         params: {
           domain: { type: "string", required: true, description: "Registrable domain", sample: "openai.com" },
@@ -1368,7 +1383,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "OFAC SDN match",
         requirement: "Does this address appear verbatim on OFAC's SDN list, as of a stated snapshot?",
         status: "verified",
-        intent: "WALLET_SANCTIONS_CHECK",
+        intent: "SANCTIONS_SCREENING_MATCH_GENERAL",
         provider: "nightshift-wallet",
         params: {
           address: { type: "string", required: true, description: "EVM address", sample: "0xE00Ecb51e1bA79731E78D443A90e3AD200107c4b" },
@@ -1393,7 +1408,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Mapped structure",
         requirement: "Does the shared map of the built world carry a feature for this site?",
         status: "verified",
-        intent: "SITE_STRUCTURE_VERIFY",
+        intent: "RESEARCH_QUERY_GENERAL",
         provider: "nightshift-site",
         params: {
           site: { type: "string", required: true, description: "Site, address or place", sample: "Empire State Building" },
@@ -1418,7 +1433,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Hazard measurement",
         requirement: "Did a quake, flood, storm or fire hit this place on this date, per the measuring agencies?",
         status: "verified",
-        intent: "EVENT_HAZARD_VERIFY",
+        intent: "EVENT_OUTCOME_RESOLUTION_GENERAL",
         provider: "nightshift-event",
         params: {
           place: { type: "string", required: true, description: "Place name", sample: "Tohoku, Japan" },
@@ -1444,7 +1459,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Aircraft observation",
         requirement: "Where was this aircraft last observed by the community ADS-B network?",
         status: "verified",
-        intent: "AIRCRAFT_MOVEMENT_CHECK",
+        intent: "TRAVEL_DISRUPTION_GENERAL",
         provider: "nightshift-fleet",
         params: {
           icao: { type: "string", required: true, description: "ICAO 24-bit hex or callsign", sample: "UAL123" },
@@ -1469,7 +1484,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Filing timeline",
         requirement: "What has this issuer actually filed with the SEC, and when?",
         status: "partial",
-        intent: "SEC_FILING_TIMELINE_CHECK",
+        intent: "REGULATORY_FILING_MONITOR_GENERAL",
         provider: "nightshift-filing",
         params: {
           ticker: { type: "string", required: true, description: "Ticker or CIK", sample: "AAPL" },
@@ -1494,7 +1509,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Regulator recalls",
         requirement: "Have the regulators published enforcement records for this product or brand?",
         status: "verified",
-        intent: "PRODUCT_RECALL_CHECK",
+        intent: "RESEARCH_QUERY_GENERAL",
         provider: "nightshift-recall",
         params: {
           product: { type: "string", required: true, description: "Product or brand", sample: "romaine lettuce" },
@@ -1519,7 +1534,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Published rating facts",
         requirement: "What does the platform itself publish about this app's ratings?",
         status: "verified",
-        intent: "APP_REVIEW_SIGNAL_CHECK",
+        intent: "RESEARCH_QUERY_GENERAL",
         provider: "nightshift-review",
         params: {
           app: { type: "string", required: true, description: "App name or store id", sample: "Spotify" },
@@ -1544,7 +1559,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Patent status record",
         requirement: "What is the live record for this US patent?",
         status: "verified",
-        intent: "PATENT_STATUS_VERIFY",
+        intent: "RESEARCH_QUERY_GENERAL",
         provider: "nightshift-patent",
         params: {
           patent: { type: "string", required: true, description: "US patent number", sample: "US10108581" },
@@ -1606,7 +1621,7 @@ export const CAPABILITIES: Record<string, MindCapabilities> = {
         label: "Server uptime probe",
         requirement: "Is a public host reachable right now — DNS, TLS and HTTP — and what does the probe say about why not?",
         status: "verified",
-        intent: "SERVER_UPTIME_MONITOR",
+        intent: "SERVER_UPTIME_MONITOR_GENERAL",
         provider: "nightshift-netmonitor",
         params: {
           host: { type: "string", required: true, description: "Public hostname to probe (bare hostname, no scheme or path)", sample: "nightshift-telegraph.vercel.app" },

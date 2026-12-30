@@ -113,7 +113,7 @@ describe("follow-up loop — derive", () => {
     expect(proposals).toHaveLength(0);
     expect(asks).toHaveLength(1);
     expect(asks[0].minerSlug).toBe("nightshift-package");
-    expect(asks[0].intent).toBe("PACKAGE_SUPPLY_RISK_CHECK");
+    expect(asks[0].intent).toBe("RESEARCH_QUERY_GENERAL");
     expect(asks[0].endpoint).toBe("/api/miner/package");
     expect(asks[0].params.package).toBe("left-pad");
     expect(asks[0].params.ecosystem).toBe("npm");
@@ -121,19 +121,19 @@ describe("follow-up loop — derive", () => {
   });
 
   it("proposes (never fires) dims routed to external network providers", () => {
-    // counterparty-intelligence's "registry" dimension is matrix-routed to the
-    // external provider zk-corp-atlas — the matrix is authoritative, so the
+    // minewatch's "adverse_media" dimension is matrix-routed to the external
+    // provider tacitum-adverse-media — the matrix is authoritative, so the
     // fixture uses that mind's own dim id.
     const external = parentTask({
-      goal: "capability run: counterparty-intelligence",
-      dims: [reportDim({ dimension: "registry", label: "Corporate registry record", intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", provider: "zk-corp-atlas" })],
+      goal: "capability run: minewatch",
+      dims: [reportDim({ dimension: "adverse_media", label: "Adverse media and incidents", intent: "NEWS_SEARCH_GENERAL", provider: "tacitum-adverse-media" })],
       inputs: {},
     });
-    (external.plan![0] as { target: string }).target = JSON.stringify({ slug: "counterparty-intelligence", mode: "free", inputs: {} });
+    (external.plan![0] as { target: string }).target = JSON.stringify({ slug: "minewatch", mode: "free", inputs: {} });
     const { asks, proposals } = deriveFollowUps(external);
     expect(asks).toHaveLength(0);
     expect(proposals).toHaveLength(1);
-    expect(proposals[0]).toContain("zk-corp-atlas");
+    expect(proposals[0]).toContain("tacitum-adverse-media");
     expect(proposals[0]).toContain("approval gate");
   });
 
@@ -231,18 +231,20 @@ describe("follow-up loop — fire and run", () => {
   });
 
   it("records only proposals when nothing keyless is open — no child, no spend", async () => {
+    // minewatch's adverse-media dim is matrix-routed to the external provider
+    // tacitum-adverse-media: a proposal for the operator, never a free ask.
     const parent = parentTask({
-      goal: "capability run: counterparty-intelligence",
-      dims: [reportDim({ dimension: "registry", label: "Corporate registry record", intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", provider: "zk-corp-atlas" })],
+      goal: "capability run: minewatch",
+      dims: [reportDim({ dimension: "adverse_media", label: "Adverse media and incidents", intent: "NEWS_SEARCH_GENERAL", provider: "tacitum-adverse-media" })],
       inputs: {},
     });
-    (parent.plan![0] as { target: string }).target = JSON.stringify({ slug: "counterparty-intelligence", mode: "free", inputs: {} });
+    (parent.plan![0] as { target: string }).target = JSON.stringify({ slug: "minewatch", mode: "free", inputs: {} });
     await saveTask(parent);
     const outcome = await fireFollowUpsQuietly(parent, defaultDeps());
     expect(outcome?.childTaskId).toBeNull();
     expect(outcome?.skipped).toBe("no keyless open points");
     const savedParent = await getTask(parent.id);
-    expect(savedParent?.events.some((e) => e.type === "followups_fired" && e.message.includes("zk-corp-atlas"))).toBe(true);
+    expect(savedParent?.events.some((e) => e.type === "followups_fired" && e.message.includes("tacitum-adverse-media"))).toBe(true);
   });
 });
 
