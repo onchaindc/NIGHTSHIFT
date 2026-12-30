@@ -944,14 +944,15 @@ html.dark .cg {
 .cg-pill[aria-pressed="true"] .cg-dot-active { box-shadow: 0 0 0 3px color-mix(in srgb, var(--cg-risk) 35%, transparent); }
 .cg-pill[aria-pressed="true"] .cg-dot-confirmed, .cg-pill[aria-pressed="true"] .cg-dot-resolving { background: var(--cg-amber); box-shadow: none; }
 
-/* Layout — the map is the page: it gets the full remaining width and most of
-   the first screen; the dossier is a slimmer rail beside it on desktop. */
+/* Layout — map and dossier share the screen on wide desktops. The dossier
+   stays a large panel; below 1280px the map takes the full width and the
+   dossier sits under it so neither one gets squeezed. */
 .cg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
-@media (min-width: 1100px) {
-  .cg-grid { grid-template-columns: minmax(0, 1fr) clamp(360px, 27vw, 440px); gap: 18px; position: sticky; top: 60px; height: calc(100dvh - 72px); }
+@media (min-width: 1280px) {
+  .cg-grid { grid-template-columns: minmax(0, 1fr) clamp(460px, 29vw, 540px); gap: 18px; position: sticky; top: 60px; height: calc(100dvh - 72px); }
 }
 .cg-stage { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-@media (min-width: 1100px) {
+@media (min-width: 1280px) {
   /* the panel fills the grid and scrolls inside itself */
   .cg-dossier { height: 100%; max-height: 100%; }
 }
@@ -1237,7 +1238,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   touch-action: pan-y;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 34px 60px -42px rgba(4, 8, 16, 0.65);
 }
-@media (min-width: 1100px) {
+@media (min-width: 1280px) {
   .cg-stage { height: 100%; min-height: 0; overflow-y: auto; }
   .cg-mapwrap {
     flex: 1 1 auto; min-height: clamp(320px, 42vh, 560px);
@@ -1420,7 +1421,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 
 /* Panel tabs ride below the sticky site header while the panel sits under
    the map (small screens and tablet widths) */
-@media (max-width: 1099px) {
+@media (max-width: 1279px) {
   .cg-dossier .cg-seg-tabs { top: 3.5rem; }
 }
 
