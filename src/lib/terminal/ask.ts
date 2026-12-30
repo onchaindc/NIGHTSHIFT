@@ -147,8 +147,15 @@ export function assembleAskBody(spec: AskRequestSpec): { body: unknown; urlPath:
     const b = spec.rawBody as Record<string, unknown>;
     const hasQuery = typeof b.query === "string" && b.query.trim().length > 0;
     const hasCanonical = typeof b.intent === "string" && b.intent.length > 0 && typeof b.params === "object" && b.params !== null;
-    if (!hasQuery && !hasCanonical) {
-      return { error: 'The body must carry a non-empty "query", or "intent" together with "params".' };
+    const hasNative =
+      (b.method === "GET" || b.method === "POST") &&
+      typeof b.endpoint === "string" &&
+      b.endpoint.startsWith("/") &&
+      typeof b.payload === "object" &&
+      b.payload !== null &&
+      !Array.isArray(b.payload);
+    if (!hasQuery && !hasCanonical && !hasNative) {
+      return { error: 'The body must carry a non-empty "query", or "intent" together with "params", or the native pinned form {method, endpoint, payload}.' };
     }
     return validate(b, askPath(spec.minerId));
   }

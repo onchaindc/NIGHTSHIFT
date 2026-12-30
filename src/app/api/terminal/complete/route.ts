@@ -6,6 +6,7 @@ import { normalizeAskPath } from "@/lib/terminal/paths";
 import { userAddressFromRequest } from "@/lib/api/auth";
 import { assembleAskBody, type AskRequestSpec, type ExecuteOutcome } from "@/lib/terminal/ask";
 import { withRefererIntent } from "@/lib/terminal/referer-intent";
+import { asNativeAskBody } from "@/lib/terminal/native";
 import type { TelegraphReceipt } from "@/lib/engine/types";
 
 /** POST /api/terminal/complete — send a signed payment, record activity, return the answer. */
@@ -43,6 +44,8 @@ function specFromPayload(payload: Record<string, unknown>): AskRequestSpec {
   if (typeof payload.query === "string" && payload.query.trim().length > 0) {
     return { query: payload.query.trim(), minerId };
   }
+  const nativeBody = asNativeAskBody(payload);
+  if (nativeBody) return { rawBody: nativeBody, minerId };
   if (payload.rawBody !== undefined) return { rawBody: payload.rawBody, minerId };
   return { rawBody: payload, minerId };
 }
@@ -106,7 +109,8 @@ export async function POST(req: Request) {
   // activity store) must not absorb unbounded request bodies. The chosen
   // intent is recovered from the Referer (the miner page links carry it) so a
   // pinned multi-intent miner is not refused with `intent_required` at payment.
-  const bodyJson = JSON.stringify(withRefererIntent(input.body ?? {}, req));
+  const nativeBody = asNativeAskBody(input.body);
+  const bodyJson = JSON.stringify(nativeBody ?? withRefererIntent(input.body ?? {}, req));
   if (bodyJson.length > 200_000) {
     return NextResponse.json({ error: "request body too large (200 KB limit)" }, { status: 413 });
   }

@@ -4,15 +4,16 @@ import {
   PramanVerifyError,
   verifyOutputWithPraman,
 } from "@/lib/praman";
+import { isCorporateRegistryQuestion, verifyCorporateRegistry } from "@/lib/nightshift-verify";
 
 /**
  * POST /api/agent/verify-output
  *
- * Cross-verify an agent answer's claims with Praman Desk (Telegraph miner
- * #6314, independently operated) — the #55 funded-workflow companion.
- * Keyless, free, and payment-path-free: the bundle is forwarded to the
- * verifier and its verdict is returned VERBATIM plus provenance. Nothing
- * here signs, pays, edits, or re-grades the verdict.
+ * Cross-verify an agent answer's claims. A corporate-registry answer is
+ * re-read live from our own nightshift-registry miner; every other answer is
+ * sent to the live keyless verifier on the Telegraph node (its address is
+ * resolved from the node catalog, never hardcoded). The verdict is returned
+ * verbatim plus provenance. Nothing here signs, pays, edits, or re-grades it.
  *
  * Body: { question?: string; answer?: string; evidence?: unknown[] }
  * At least one of question/answer is required; caps keep the proxy cheap.
@@ -48,6 +49,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: `evidence must be an array of at most ${MAX_EVIDENCE} items.` }, { status: 400 });
     }
     evidence = body.evidence;
+  }
+
+  // Corporate-registry claims are re-read live from our own registry miner.
+  if (isCorporateRegistryQuestion(question) && answer.trim()) {
+    try {
+      const verification = await verifyCorporateRegistry({ question, answer, origin: new URL(req.url).origin });
+      if (verification) return NextResponse.json({ status: verification.verdict, verification });
+    } catch {
+      // Our miner could not be read — fall through to the node verifier.
+    }
   }
 
   try {

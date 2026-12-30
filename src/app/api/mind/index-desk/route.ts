@@ -6,7 +6,15 @@ import { tasksForCaller } from "@/lib/api/public";
 import { listTasks } from "@/lib/engine/store";
 import { createTask, runTask, EngineError, defaultDeps } from "@/lib/engine/engine";
 import { planIndexDesk, MAX_ASKS_PER_ASSET, INDEX_ASK_PRICE_USD_CENTS } from "@/lib/indexdesk/plan";
-import { validateIndexDefinition } from "@/lib/indexdesk/intel";
+import {
+  INDEX_FILINGS_MINER,
+  INDEX_HOLDERS_MINER,
+  INDEX_LIQUIDITY_MINER,
+  INDEX_PRICE_MINER,
+  INDEX_REGISTRY_MINER,
+  INDEX_SUPPLY_MINER,
+  validateIndexDefinition,
+} from "@/lib/indexdesk/intel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -124,6 +132,7 @@ export async function GET(req: Request) {
   }
   const desks = tasks.filter((t) => t.jobType === "index_desk");
   const view = tasksForCaller(req, desks);
+  const routed = (miner: string | undefined) => miner ?? "automatic routing";
   return NextResponse.json({
     investigations: view.tasks,
     redacted: view.redacted,
@@ -134,12 +143,12 @@ export async function GET(req: Request) {
       note: "every intent/miner below was probed live (unpaid) and its schema read from the node before integration; see telegraph_audit_data/index_desk_probes",
       askPriceUsdCents: INDEX_ASK_PRICE_USD_CENTS,
       dimensions: {
-        registry: { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", miner: "router", params: { company: "issuer legal name", jurisdiction: "ISO code (required by the schema)" } },
-        price: { intent: "CRYPTO_PRICE_USD", miner: "cp-coinbase", params: { symbol: "asset symbol" } },
-        supply: { intent: "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", miner: "verifywire-token-total-supply", params: { token: "symbol or contract address" } },
-        liquidity: { intent: "LIQUIDITY_DEPTH_VERIFY_GENERAL", miner: "verifywire-liquidity-depth", params: { pool: "DEX pool address or name", chain: "chain" }, requires: "declared pool" },
-        holders: { intent: "TOKEN_HOLDER_COUNT_GENERAL", miner: "router (no pin)", params: { token: "symbol or contract address", chain: "chain" } },
-        filings: { intent: "REGULATORY_FILING_MONITOR_GENERAL", miner: "verireceipt", params: { entity: "issuer legal name", period: "last 12 months" } },
+        registry: { intent: "CORPORATE_REGISTRY_LOOKUP_GENERAL", miner: routed(INDEX_REGISTRY_MINER), params: { company: "issuer legal name", jurisdiction: "ISO code (required by the schema)" } },
+        price: { intent: "CRYPTO_PRICE_USD", miner: routed(INDEX_PRICE_MINER), params: { symbol: "asset symbol" } },
+        supply: { intent: "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL", miner: routed(INDEX_SUPPLY_MINER), params: { token: "symbol or contract address" } },
+        liquidity: { intent: "LIQUIDITY_DEPTH_VERIFY_GENERAL", miner: routed(INDEX_LIQUIDITY_MINER), params: { pool: "DEX pool address or name", chain: "chain" }, requires: "declared pool" },
+        holders: { intent: "TOKEN_HOLDER_COUNT_GENERAL", miner: routed(INDEX_HOLDERS_MINER), params: { token: "symbol or contract address", chain: "chain" } },
+        filings: { intent: "REGULATORY_FILING_MONITOR_GENERAL", miner: routed(INDEX_FILINGS_MINER), params: { entity: "issuer legal name", period: "last 12 months" } },
       },
       notCovered: [
         "circulating float / locked supply (no network intent; declared-only input)",

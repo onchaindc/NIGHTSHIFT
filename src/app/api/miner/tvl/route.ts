@@ -25,6 +25,8 @@ interface LiteProtocol {
   tvl?: number;
   chains?: string[];
   category?: string;
+  /** Full-catalog only: "parent#aave" marks a version of the Aave protocol. */
+  parentProtocol?: string | null;
 }
 
 interface TvlAnswer {
@@ -123,16 +125,52 @@ function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-function resolveProtocol(name: string, list: LiteProtocol[]): LiteProtocol | null {
+function resolveProtocolName(name: string, list: LiteProtocol[]): LiteProtocol | null {
   const lower = name.toLowerCase().trim();
   const bySlug = (s?: string) => s?.toLowerCase();
   return (
     list.find((p) => p.name?.toLowerCase() === lower) ??
     list.find((p) => bySlug(p.slug) === lower || bySlug(p.slug) === slugify(lower)) ??
-    list.find((p) => p.symbol?.toLowerCase() === lower) ??
+    null
+  );
+}
+
+function resolveProtocolExact(name: string, list: LiteProtocol[]): LiteProtocol | null {
+  const lower = name.toLowerCase().trim();
+  return resolveProtocolName(name, list) ?? list.find((p) => p.symbol?.toLowerCase() === lower) ?? null;
+}
+
+function resolveProtocol(name: string, list: LiteProtocol[]): LiteProtocol | null {
+  const lower = name.toLowerCase().trim();
+  return (
+    resolveProtocolExact(name, list) ??
     list.find((p) => p.name?.toLowerCase().includes(lower) && lower.length >= 4) ??
     null
   );
+}
+
+/** A parent protocol ("Aave") has no row of its own in DefiLlama's catalog —
+ *  only its versions ("Aave V3", parent#aave). Its TVL is the parent sum at
+ *  /tvl/aave, which is the figure the top TVL miners report; matching a
+ *  version by substring instead returned Aave V3 alone. */
+async function resolveParent(name: string): Promise<LiteProtocol | null> {
+  const target = normName(name);
+  if (target.length < 3) return null;
+  try {
+    const list = await fullCatalog();
+    for (const p of list) {
+      const parent = typeof p.parentProtocol === "string" ? p.parentProtocol.replace(/^parent#/, "") : "";
+      if (!parent || normName(parent) !== target) continue;
+      const raw = await getText(`https://api.llama.fi/tvl/${encodeURIComponent(parent)}`);
+      const v = Number(raw.trim());
+      if (Number.isFinite(v) && v > 0) {
+        return { name: name.trim(), slug: parent, tvl: v, category: p.category ?? undefined, chains: p.chains };
+      }
+    }
+  } catch {
+    // parent lookup unavailable — fall through to the catalog ladder
+  }
+  return null;
 }
 
 function normName(s: string): string {
@@ -193,7 +231,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   let proto: LiteProtocol | null = null;
   for (const cand of candidateNames(name)) {
     try {
-      proto = resolveProtocol(cand, await catalog());
+      const lite = await catalog();
+      // Exact match first, then a parent protocol (Aave → the sum of its
+      // versions), then a partial lite match, then the full catalog and the
+      // direct slug probe.
+      proto = resolveProtocolName(cand, lite) ?? (await resolveParent(cand)) ?? resolveProtocolExact(cand, lite) ?? resolveProtocol(cand, lite);
     } catch (err) {
       return NextResponse.json(
         answer({ verdict: "upstream_error", protocol: name, confidence: 0, reason: `DefiLlama catalog read failed (${err instanceof Error ? err.message : String(err)}); no answer is guessed.` }),
@@ -215,7 +257,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   // Fresh number first (/tvl/<slug>); the lite-catalog snapshot is the fallback.
-  const slug = slugify(proto.name);
+  const slug = proto.slug ?? slugify(proto.name);
   let tvl: number | null = null;
   let how = "";
   try {

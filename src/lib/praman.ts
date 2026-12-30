@@ -38,12 +38,44 @@ export const PRAMAN_MINER_NAME = "Praman Desk Sovereign Compliance & Spend Guard
 /** The keyless verification endpoint path on the Praman Desk deployment. */
 export const PRAMAN_VERIFY_PATH = "/api/agent/verify-output";
 
-const DEFAULT_BASE_URL = "https://praman-desk.vercel.app";
+const DEFAULT_BASE_URL = "https://praman-desk-live.vercel.app";
+const NODE = (process.env.TELEGRAPH_NODE_URL || "https://devnode.telegraphprotocol.com").replace(/\/+$/, "");
+
+let resolvedBase: string | null = null;
+let resolvedAt = 0;
 
 /** Base URL of the Praman Desk deployment (override only to repoint it). */
 export function pramanDeskBaseUrl(): string {
   const raw = process.env.PRAMAN_DESK_BASE_URL?.trim();
-  return raw ? raw.replace(/\/+$/, "") : DEFAULT_BASE_URL;
+  return raw ? raw.replace(/\/+$/, "") : (resolvedBase ?? DEFAULT_BASE_URL);
+}
+
+/** Resolve the live verifier address from the node catalog, so a moved
+ *  deployment does not leave a dead hardcoded host behind. */
+async function resolvePramanBaseUrl(fetchImpl: typeof fetch): Promise<string> {
+  const raw = process.env.PRAMAN_DESK_BASE_URL?.trim();
+  if (raw) return raw.replace(/\/+$/, "");
+  if (resolvedBase && Date.now() - resolvedAt < 10 * 60_000) return resolvedBase;
+  try {
+    const res = await fetchImpl(`${NODE}/api/miners`, { signal: AbortSignal.timeout(8_000), cache: "no-store" });
+    if (res.ok) {
+      const parsed = (await res.json()) as unknown;
+      const list = Array.isArray(parsed)
+        ? parsed
+        : ((parsed as { miners?: unknown[]; data?: unknown[] })?.miners ?? (parsed as { data?: unknown[] })?.data ?? []);
+      const match = (Array.isArray(list) ? list : []).find(
+        (m) => typeof m === "object" && m !== null && (m as { slug?: string }).slug === PRAMAN_MINER_SLUG,
+      ) as { base_url?: unknown } | undefined;
+      if (typeof match?.base_url === "string" && match.base_url.trim()) {
+        resolvedBase = match.base_url.trim().replace(/\/+$/, "");
+        resolvedAt = Date.now();
+        return resolvedBase;
+      }
+    }
+  } catch {
+    // catalog unavailable — use the last known live host
+  }
+  return DEFAULT_BASE_URL;
 }
 
 export interface PramanVerifyInput {
@@ -104,7 +136,7 @@ export async function verifyOutputWithPraman(
   fetchImpl: typeof fetch = fetch,
   timeoutMs = 15_000,
 ): Promise<PramanVerification> {
-  const baseUrl = pramanDeskBaseUrl();
+  const baseUrl = await resolvePramanBaseUrl(fetchImpl);
   const payload: Record<string, unknown> = {};
   if (typeof input.question === "string" && input.question.trim()) payload.question = input.question;
   if (typeof input.answer === "string" && input.answer.trim()) payload.answer = input.answer;
@@ -121,19 +153,19 @@ export async function verifyOutputWithPraman(
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new PramanVerifyError(`Praman Desk unreachable at ${baseUrl}: ${msg.slice(0, 200)}`);
+    throw new PramanVerifyError(`Verifier unreachable at ${baseUrl}: ${msg.slice(0, 200)}`);
   }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new PramanVerifyError(`Praman Desk returned HTTP ${res.status}: ${text.slice(0, 200)}`, res.status);
+    throw new PramanVerifyError(`Verifier returned HTTP ${res.status}: ${text.slice(0, 200)}`, res.status);
   }
 
   let raw: Record<string, unknown>;
   try {
     raw = (await res.json()) as Record<string, unknown>;
   } catch {
-    throw new PramanVerifyError(`Praman Desk response was not JSON (HTTP ${res.status}).`, res.status);
+    throw new PramanVerifyError(`Verifier response was not JSON (HTTP ${res.status}).`, res.status);
   }
 
   // Structural validation against the observed contract. Anything outside it
@@ -149,7 +181,7 @@ export async function verifyOutputWithPraman(
     !isFiniteNumber(counts.contradicted) ||
     !isFiniteNumber(counts.missingEvidence)
   ) {
-    throw new PramanVerifyError("Praman Desk response does not match the observed verdict contract.", res.status);
+    throw new PramanVerifyError("Verifier response does not match the observed verdict contract.", res.status);
   }
 
   const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);

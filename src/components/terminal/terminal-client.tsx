@@ -625,8 +625,21 @@ export default function TerminalClient({
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(), 70_000);
     try {
-      const payload: Record<string, unknown> =
-        mode === "advanced" ? { rawBody: JSON.parse(rawJson) } : { ...(buildSpec().body as Record<string, unknown>) };
+      const plannedNative =
+        bodyPlan?.body &&
+        typeof bodyPlan.body === "object" &&
+        !Array.isArray(bodyPlan.body) &&
+        ((bodyPlan.body as Record<string, unknown>).method === "GET" ||
+          (bodyPlan.body as Record<string, unknown>).method === "POST") &&
+        typeof (bodyPlan.body as Record<string, unknown>).endpoint === "string" &&
+        typeof (bodyPlan.body as Record<string, unknown>).payload === "object"
+          ? (bodyPlan.body as Record<string, unknown>)
+          : null;
+      const payload: Record<string, unknown> = plannedNative
+        ? { ...plannedNative }
+        : mode === "advanced"
+          ? { rawBody: JSON.parse(rawJson) }
+          : { ...(buildSpec().body as Record<string, unknown>) };
       if (minerId) payload.miner = minerId;
       payload.approved = true;
       payload.offer = approvedOffer;
@@ -831,7 +844,7 @@ export default function TerminalClient({
       clearTimeout(deadline);
       setExecuting(false);
     }
-  }, [challenge, approvedOffer, mode, rawJson, minerId, buildSpec, pushLog, signerWallet, signMessage, signTypedData, nodeUrl]);
+  }, [challenge, approvedOffer, mode, rawJson, minerId, buildSpec, pushLog, signerWallet, signMessage, signTypedData, nodeUrl, bodyPlan]);
 
   const handleFundEscrow = useCallback(async () => {
     if (!challenge || challenge.payment.scheme !== "escrow" || !signerWallet) return;

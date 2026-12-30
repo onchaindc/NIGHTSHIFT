@@ -55,6 +55,7 @@ interface PramanVerification {
   sha256Seal: string;
   summary: string | null;
   model: string | null;
+  provenance?: { minerId: string; minerSlug: string; baseUrl: string; fetchedAt: string };
 }
 
 const money = (v: number): string => `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
@@ -493,13 +494,13 @@ export default function ReliabilityClient() {
       <section aria-label="Independent verification" className="mt-5 overflow-hidden rounded-xl border border-edge bg-panel">
         <div className="border-b border-edge px-4 py-3 sm:px-5">
           <p className="x-label flex items-center gap-1.5">
-            <ShieldCheck size={13} aria-hidden /> 5 · Verify — independent cross-check (Praman Desk, miner #6314)
+            <ShieldCheck size={13} aria-hidden /> 5 · Verify — independent cross-check
           </p>
         </div>
         <div className="space-y-4 px-4 py-4 sm:px-5">
           <p className="text-[12.5px] text-ink-soft">
-            The quantified claim goes to the independently operated Praman Desk verifier — keyless, free, no wallet —
-            and its verdict is shown verbatim. NIGHTSHIFT never edits or re-grades it.
+            The quantified claim goes to a live keyless verifier on the Telegraph network (resolved from the node
+            catalog) — no wallet, no payment — and its verdict is shown verbatim. NIGHTSHIFT never edits or re-grades it.
           </p>
           <button
             type="button"
@@ -513,7 +514,7 @@ export default function ReliabilityClient() {
               </>
             ) : (
               <>
-                <ShieldCheck size={13} aria-hidden /> Cross-check with Praman Desk
+                <ShieldCheck size={13} aria-hidden /> Run the cross-check
               </>
             )}
           </button>
@@ -528,8 +529,13 @@ export default function ReliabilityClient() {
           {verifyState === "done" && verification && (
             <div className={`rounded-lg border p-3 text-[12.5px] leading-relaxed ${verification.approved ? "border-teal/40 bg-teal-soft/40" : "border-amber/40 bg-amber-soft/50"}`}>
               <p className={`flex items-center gap-1.5 font-medium ${verification.approved ? "text-teal" : "text-amber-deep"}`}>
-                {verification.approved ? <BadgeCheck size={13} aria-hidden /> : <CircleAlert size={13} aria-hidden />} Praman Desk verdict: {verification.verdict}
+                {verification.approved ? <BadgeCheck size={13} aria-hidden /> : <CircleAlert size={13} aria-hidden />} Verifier verdict: {verification.verdict}
               </p>
+              {verification.provenance && (
+                <p className="mt-1 text-ink-soft">
+                  Verifier: miner #{verification.provenance.minerId} ({verification.provenance.minerSlug}) · {verification.provenance.baseUrl}
+                </p>
+              )}
               <p className="mt-1 text-ink-soft">
                 verified {verification.counts.verified} · contradicted {verification.counts.contradicted} · missing evidence {verification.counts.missingEvidence}
               </p>

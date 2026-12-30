@@ -7,7 +7,8 @@ import { probeCounterparty } from "@/lib/counterparty/intel";
  *
  * The UNPAID pre-flight for the Counterparty Intel flow. Takes
  * { company, jurisdiction? }, assembles the canonical
- * CORPORATE_REGISTRY_LOOKUP_GENERAL body pinned to zk-corp-atlas, and returns
+ * CORPORATE_REGISTRY_LOOKUP_GENERAL body (pinned only when a provider is set,
+ * otherwise routed by the node), and returns
  * what the node answers before any payment exists: either its validation
  * verdict or the live x402 challenge (the offer the user would approve).
  *
