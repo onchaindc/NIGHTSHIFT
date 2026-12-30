@@ -1,154 +1,149 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-tgn
-protocol: "generic"
+protocol: generic
 name: Nightshift Telegraph Knowledge (live node catalogs + curated base, keyless)
-description: >-
-    Answers questions about Telegraph, its products and its ecosystem from two receipted kinds of
-    evidence: the node's own live catalogs (GET /engine/v1/miners and /engine/v1/intents, cached 10
-    minutes) so live counts — miners, intents, nightshift fleet slugs, least-covered intents — are
-    answered from the network's current state rather than a memorized number, and a curated
-    knowledge base of the network's stable facts (the protocol's intent-settled model, Alexandria,
-    the Explorer, YAML descriptor registration conventions, the intent board, escrow settlement).
-    Anything outside the catalogs and the curated base is telegraph_unknown — the network's facts
-    are never invented. Sources: devnode public catalogs (keyless). Every answer carries verified,
-    label, confidence, reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Answers questions about Telegraph, its products and its ecosystem from two receipted kinds of evidence: the node''s own live catalogs (GET /engine/v1/miners and /engine/v1/intents, cached 10 minutes) so live counts — miners, intents, nightshift fleet slugs, least-covered intents — are answered from the network''s current state rather than a memorized number, and a curated knowledge base of the network''s stable facts (the protocol''s intent-settled model, Alexandria, the Explorer, YAML descriptor registration conventions, the intent board, escrow settlement). Anything outside the catalogs and the curated base is telegraph_unknown — the network''s facts are never invented. Sources: devnode public catalogs (keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/tgn"
-    external_path: "/api/miner/tgn"
-    method: "GET"
-    description: "Answer one question about Telegraph from live node catalogs and a curated knowledge base."
-    intents:
-      - "TELEGRAPH_KNOWLEDGE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "question"
-            type: "string"
-            intents: ['*']
-            description: "The question about Telegraph, its products or its ecosystem"
-        optional:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "Compatibility alias for the question"
-          - name: "topic"
-            type: "string"
-            intents: ['*']
-            description: "Curated topic name (telegraph protocol overview, alexandria, explorer, miner registration, intents board, escrow)"
-          - name: "question"
-            type: "string"
-            intents: ['*']
-            description: "The question about Telegraph (canonical intent param)"
-
+- path: /api/miner/tgn
+  external_path: /api/miner/tgn
+  method: GET
+  description: Answer one question about Telegraph from live node catalogs and a curated knowledge base.
+  intents:
+  - TELEGRAPH_KNOWLEDGE_GENERAL
+  params:
+    query:
+      optional:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: Compatibility alias for the question
+      - name: topic
+        type: string
+        intents:
+        - '*'
+        description: Curated topic name (telegraph protocol overview, alexandria, explorer, miner registration, intents board, escrow)
+      - name: question
+        type: string
+        intents:
+        - '*'
+        description: The question about Telegraph (canonical intent param)
+      - name: question
+        type: string
+        intents:
+        - '*'
+        description: The question about Telegraph, its products or its ecosystem
 input_schema:
   type: object
-  required:
-  - question
   properties:
     question:
       type: string
-      description: "The question about Telegraph"
+      description: The question about Telegraph
     query:
       type: string
-      description: "Compatibility alias for the question"
+      description: Compatibility alias for the question
     topic:
       type: string
-      description: "Curated topic name"
-
+      description: Curated topic name
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
-
+  - available
+  - verified
   properties:
     verified:
-      type: "boolean"
+      type: boolean
     topic:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     facts:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     live_counts:
       type:
-        - "object"
-        - "null"
+      - object
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "answered"
-        - "telegraph_unknown"
-        - "upstream_error"
+      - answered
+      - telegraph_unknown
+      - upstream_error
     label:
-      type: "string"
+      type: string
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     knowledge_topic:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     sources:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     brief:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   TELEGRAPH_KNOWLEDGE_GENERAL:
-    endpoint: "/api/miner/tgn"
+    endpoint: /api/miner/tgn
     input:
-      question: { from: question }
+      question:
+        from: question
     output:
-      answer: { path: answer }
-      knowledge_topic: { path: knowledge_topic }
-      sources: { path: sources }
-      brief: { path: brief }
+      answer:
+        path: answer
+      knowledge_topic:
+        path: knowledge_topic
+      sources:
+        path: sources
+      brief:
+        path: brief
 semantics:
   supported_intents:
-      - "TELEGRAPH_KNOWLEDGE_GENERAL"
+  - TELEGRAPH_KNOWLEDGE_GENERAL

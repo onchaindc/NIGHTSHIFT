@@ -1,202 +1,198 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-registry
-protocol: "generic"
+protocol: generic
 name: Nightshift Corporate Registry Lookup (SEC EDGAR -> Wikidata, keyless)
-description: >-
-  Answers "is this company registered, and where?" with a receipted keyless read
-  of SEC EDGAR's company-tickers file and Wikidata's entity search: the canonical
-  match carries the registry name, the registry id, the jurisdiction and the
-  registry URL, and up to five alternative registry matches ride along ranked by
-  name similarity. A company that resolves nowhere is answered no_registry_match
-  (an honest negative, not an error); a question without any company name is
-  registry_not_identified — nothing is looked up or guessed. Sources: SEC EDGAR
-  company tickers, Wikidata wbsearchentities (both keyless). Every answer carries
-  verified, label, confidence, reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Answers "is this company registered, and where?" with a receipted keyless read of SEC EDGAR''s company-tickers file and Wikidata''s entity search: the canonical match carries the registry name, the registry id, the jurisdiction and the registry URL, and up to five alternative registry matches ride along ranked by name similarity. A company that resolves nowhere is answered no_registry_match (an honest negative, not an error); a question without any company name is registry_not_identified — nothing is looked up or guessed. Sources: SEC EDGAR company tickers, Wikidata wbsearchentities (both keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/registry"
-    external_path: "/api/miner/registry"
-    method: "GET"
-    description: "Corporate registry lookup for one named company."
-    intents:
-      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the company name is also read from here"
-        optional:
-          - name: "name"
-            type: "string"
-            intents: ['*']
-            description: "The company name to look up; overrides the question"
-
+- path: /api/miner/registry
+  external_path: /api/miner/registry
+  method: GET
+  description: Corporate registry lookup for one named company.
+  intents:
+  - CORPORATE_REGISTRY_LOOKUP_GENERAL
+  params:
+    query:
+      optional:
+      - name: name
+        type: string
+        intents:
+        - '*'
+        description: The company name to look up; overrides the question
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the company name is also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language"
+      description: The question in plain language
     name:
       type: string
-      description: "Company name to look up (overrides the question)"
-
+      description: Company name to look up (overrides the question)
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
+  - available
+  - verified
   properties:
     available:
-      type: "boolean"
+      type: boolean
     verified:
-      type: "boolean"
+      type: boolean
     query_name:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     registry_match:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     matches:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     matches_count:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     entity_name:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     registry_source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     registry_id:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     jurisdiction:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     status:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     registry_url:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     sources:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     as_of:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     summary:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "found"
-        - "no_registry_match"
-        - "registry_not_identified"
-        - "upstream_error"
+      - found
+      - no_registry_match
+      - registry_not_identified
+      - upstream_error
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     legal_name:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     registration_id:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     requested_jurisdiction:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     active:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     active_basis:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     registered_address:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
 intent_mapping:
   CORPORATE_REGISTRY_LOOKUP_GENERAL:
-    endpoint: "/api/miner/registry"
+    endpoint: /api/miner/registry
     input:
-      query: { from: query }
-      name: { from: name }
+      query:
+        from: query
+      name:
+        from: name
     output:
-      entity_name: { path: entity_name }
-      registry_id: { path: registry_id }
-      jurisdiction: { path: jurisdiction }
-      registry_url: { path: registry_url }
-      matches_count: { path: matches_count }
+      entity_name:
+        path: entity_name
+      registry_id:
+        path: registry_id
+      jurisdiction:
+        path: jurisdiction
+      registry_url:
+        path: registry_url
+      matches_count:
+        path: matches_count
 semantics:
   supported_intents:
-      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
+  - CORPORATE_REGISTRY_LOOKUP_GENERAL

@@ -1,420 +1,510 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-preflight
-protocol: "generic"
+protocol: generic
 name: Nightshift Preflight Pack
-description: >-
-  Infra before an agent acts: uptime, TLS, DNS, email auth, URL safety, IP geo.
-  Dispatches to live Nightshift specialists.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Infra before an agent acts: uptime, TLS, DNS, email auth, URL safety, IP geo. Dispatches to live Nightshift specialists.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
 circuit_threshold: 8
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/netmonitor"
-    external_path: "/api/miner/netmonitor"
-    method: "GET"
-    description: "Uptime probe of a site or host: DNS, TLS, HTTPS status and latency, with root-cause hints."
-    intents:
-      - "SERVER_UPTIME_MONITOR_GENERAL"
-    params:
-      query:
-        required:
-          - name: "url"
-            type: "string"
-            intents: ['*']
-            description: "Site URL or host to probe"
-  - path: "/api/miner/netmonitor"
-    external_path: "/api/miner/netmonitor"
-    method: "GET"
-    description: "Health check of an API endpoint: reachability, status code and latency."
-    intents:
-      - "API_HEALTH_CHECK_GENERAL"
-    params:
-      query:
-        required:
-          - name: "url"
-            type: "string"
-            intents: ['*']
-            description: "API URL or host to check"
-  - path: "/api/miner/ssl"
-    external_path: "/api/miner/ssl"
-    method: "GET"
-    description: "TLS certificate verification for a host: validity, issuer, dates."
-    intents:
-      - "SSL_VERIFICATION_CERT"
-    params:
-      query:
-        required:
-          - name: "host"
-            type: "string"
-            intents: ['*']
-            description: "Hostname"
-  - path: "/api/miner/dns"
-    external_path: "/api/miner/dns"
-    method: "GET"
-    description: "DNS record lookup for a domain: whether the requested record type exists, and the records."
-    intents:
-      - "DNS_RECORD_LOOKUP_GENERAL"
-    params:
-      query:
-        required:
-          - name: "name"
-            type: "string"
-            intents: ['*']
-            description: "Domain name"
-          - name: "record_type"
-            type: "string"
-            intents: ['*']
-            description: "DNS record type, e.g. MX or TXT"
-  - path: "/api/miner/emailsec"
-    external_path: "/api/miner/emailsec"
-    method: "GET"
-    description: "Email-security posture of a domain: the requested DNS lookup's status, SPF, DKIM and DMARC."
-    intents:
-      - "EMAIL_SECURITY_GENERAL"
-    params:
-      query:
-        required:
-          - name: "domain"
-            type: "string"
-            intents: ['*']
-            description: "Email domain"
-          - name: "record_type"
-            type: "string"
-            intents: ['*']
-            description: "DNS record type to look up, e.g. MX or TXT"
-  - path: "/api/miner/domain"
-    external_path: "/api/miner/domain"
-    method: "GET"
-    description: "URL safety check against threat feeds and blocklists, with detection count."
-    intents:
-      - "URL_SAFE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "url"
-            type: "string"
-            intents: ['*']
-            description: "The URL"
-  - path: "/api/miner/domain"
-    external_path: "/api/miner/domain"
-    method: "GET"
-    description: "Single safe/unsafe verdict for a URL, from live threat feeds."
-    intents:
-      - "URL_SCAN_VERDICT"
-    params:
-      query:
-        required:
-          - name: "url"
-            type: "string"
-            intents: ['*']
-            description: "The URL"
-  - path: "/api/miner/ipgeo"
-    external_path: "/api/miner/ipgeo"
-    method: "GET"
-    description: "Geolocation of an IP address: country, city, coordinates, ISP."
-    intents:
-      - "IP_GEOLOCATION_GENERAL"
-    params:
-      query:
-        required:
-          - name: "ip"
-            type: "string"
-            intents: ['*']
-            description: "IP address"
+- path: /api/miner/netmonitor
+  external_path: /api/miner/netmonitor
+  method: GET
+  description: 'Uptime probe of a site or host: DNS, TLS, HTTPS status and latency, with root-cause hints.'
+  intents:
+  - SERVER_UPTIME_MONITOR_GENERAL
+  params:
+    query:
+      optional:
+      - name: url
+        type: string
+        intents:
+        - '*'
+        description: Site URL or host to probe
+- path: /api/miner/netmonitor
+  external_path: /api/miner/netmonitor
+  method: GET
+  description: 'Health check of an API endpoint: reachability, status code and latency.'
+  intents:
+  - API_HEALTH_CHECK_GENERAL
+  params:
+    query:
+      optional:
+      - name: url
+        type: string
+        intents:
+        - '*'
+        description: API URL or host to check
+- path: /api/miner/ssl
+  external_path: /api/miner/ssl
+  method: GET
+  description: 'TLS certificate verification for a host: validity, issuer, dates.'
+  intents:
+  - SSL_VERIFICATION_CERT
+  params:
+    query:
+      optional:
+      - name: host
+        type: string
+        intents:
+        - '*'
+        description: Hostname
+- path: /api/miner/dns
+  external_path: /api/miner/dns
+  method: GET
+  description: 'DNS record lookup for a domain: whether the requested record type exists, and the records.'
+  intents:
+  - DNS_RECORD_LOOKUP_GENERAL
+  params:
+    query:
+      optional:
+      - name: name
+        type: string
+        intents:
+        - '*'
+        description: Domain name
+      - name: record_type
+        type: string
+        intents:
+        - '*'
+        description: DNS record type, e.g. MX or TXT
+- path: /api/miner/emailsec
+  external_path: /api/miner/emailsec
+  method: GET
+  description: 'Email-security posture of a domain: the requested DNS lookup''s status, SPF, DKIM and DMARC.'
+  intents:
+  - EMAIL_SECURITY_GENERAL
+  params:
+    query:
+      optional:
+      - name: domain
+        type: string
+        intents:
+        - '*'
+        description: Email domain
+      - name: record_type
+        type: string
+        intents:
+        - '*'
+        description: DNS record type to look up, e.g. MX or TXT
+- path: /api/miner/domain
+  external_path: /api/miner/domain
+  method: GET
+  description: URL safety check against threat feeds and blocklists, with detection count.
+  intents:
+  - URL_SAFE_GENERAL
+  params:
+    query:
+      optional:
+      - name: url
+        type: string
+        intents:
+        - '*'
+        description: The URL
+- path: /api/miner/domain
+  external_path: /api/miner/domain
+  method: GET
+  description: Single safe/unsafe verdict for a URL, from live threat feeds.
+  intents:
+  - URL_SCAN_VERDICT
+  params:
+    query:
+      optional:
+      - name: url
+        type: string
+        intents:
+        - '*'
+        description: The URL
+- path: /api/miner/ipgeo
+  external_path: /api/miner/ipgeo
+  method: GET
+  description: 'Geolocation of an IP address: country, city, coordinates, ISP.'
+  intents:
+  - IP_GEOLOCATION_GENERAL
+  params:
+    query:
+      optional:
+      - name: ip
+        type: string
+        intents:
+        - '*'
+        description: IP address
 input_schema:
   type: object
   properties:
-    query: { type: string }
-    intent: { type: string }
+    query:
+      type: string
+    intent:
+      type: string
   additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
   type: object
-  required: [available]
+  required:
+  - available
   properties:
     record_type:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     lookup_ok:
-      type: [boolean, "null"]
+      type:
+      - boolean
+      - 'null'
     has_record:
-      type: [boolean, "null"]
+      type:
+      - boolean
+      - 'null'
     certificate_valid:
-      type: [boolean, "null"]
+      type:
+      - boolean
+      - 'null'
     safe:
-      type: [boolean, "null"]
+      type:
+      - boolean
+      - 'null'
     detections:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     url:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     ip:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     country:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     city:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     latitude:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     longitude:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     isp:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     summary:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     topic:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     headlines:
       type: array
     window:
-      type: [string, "null"]
-    available: { type: boolean }
-    verified: { type: [boolean, "null"] }
-    verdict: { type: [string, "null"] }
-    answer: { type: [string, "null"] }
+      type:
+      - string
+      - 'null'
+    available:
+      type: boolean
+    verified:
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      type:
+      - string
+      - 'null'
+    answer:
+      type:
+      - string
+      - 'null'
     intent_served:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     supported_intents:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     pack:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     host:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     url_checked:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     http_status:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     status_code:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     latency_ms:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     response_time_ms:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     dns_ms:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     tls_ms:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     cert_valid:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     tls_ok:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     cert_days_remaining:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     cert_not_after:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     uptime_status:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     root_cause_hint:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     openphish_listed:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     phishstats_listed:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     heuristics:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   SERVER_UPTIME_MONITOR_GENERAL:
-    endpoint: "/api/miner/netmonitor"
+    endpoint: /api/miner/netmonitor
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      query:
+        from: query
+      host:
+        from: host
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      http_status: { path: http_status }
-      latency_ms: { path: latency_ms }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
+      http_status:
+        path: http_status
+      latency_ms:
+        path: latency_ms
   API_HEALTH_CHECK_GENERAL:
-    endpoint: "/api/miner/netmonitor"
+    endpoint: /api/miner/netmonitor
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      query:
+        from: query
+      host:
+        from: host
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
-      http_status: { path: http_status }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
+      http_status:
+        path: http_status
   SSL_VERIFICATION_CERT:
-    endpoint: "/api/miner/ssl"
+    endpoint: /api/miner/ssl
     input:
-      host: { from: host }
+      host:
+        from: host
     output:
-      certificate_valid: { path: certificate_valid }
+      certificate_valid:
+        path: certificate_valid
   DNS_RECORD_LOOKUP_GENERAL:
-    endpoint: "/api/miner/dns"
+    endpoint: /api/miner/dns
     input:
-      name: { from: name }
-      record_type: { from: record_type }
+      name:
+        from: name
+      record_type:
+        from: record_type
     output:
-      has_record: { path: has_record }
+      has_record:
+        path: has_record
   EMAIL_SECURITY_GENERAL:
-    endpoint: "/api/miner/emailsec"
+    endpoint: /api/miner/emailsec
     input:
-      domain: { from: domain }
-      record_type: { from: record_type }
+      domain:
+        from: domain
+      record_type:
+        from: record_type
     output:
-      lookup_ok: { path: lookup_ok }
+      lookup_ok:
+        path: lookup_ok
   URL_SAFE_GENERAL:
-    endpoint: "/api/miner/domain"
+    endpoint: /api/miner/domain
     input:
-      url: { from: url }
+      url:
+        from: url
     output:
-      url: { path: url }
-      verdict: { path: url_verdict }
-      detections: { path: detections }
-      summary: { path: summary }
+      url:
+        path: url
+      verdict:
+        path: url_verdict
+      detections:
+        path: detections
+      summary:
+        path: summary
   URL_SCAN_VERDICT:
-    endpoint: "/api/miner/domain"
+    endpoint: /api/miner/domain
     input:
-      url: { from: url }
+      url:
+        from: url
     output:
-      safe: { path: safe }
+      safe:
+        path: safe
   IP_GEOLOCATION_GENERAL:
-    endpoint: "/api/miner/ipgeo"
+    endpoint: /api/miner/ipgeo
     input:
-      ip: { from: ip }
+      ip:
+        from: ip
     output:
-      ip: { path: ip }
-      country: { path: country }
-      city: { path: city }
-      latitude: { path: latitude }
-      longitude: { path: longitude }
-      isp: { path: isp }
+      ip:
+        path: ip
+      country:
+        path: country
+      city:
+        path: city
+      latitude:
+        path: latitude
+      longitude:
+        path: longitude
+      isp:
+        path: isp
 semantics:
   supported_intents:
-      - "SERVER_UPTIME_MONITOR_GENERAL"
-      - "API_HEALTH_CHECK_GENERAL"
-      - "SSL_VERIFICATION_CERT"
-      - "DNS_RECORD_LOOKUP_GENERAL"
-      - "EMAIL_SECURITY_GENERAL"
-      - "URL_SAFE_GENERAL"
-      - "URL_SCAN_VERDICT"
-      - "IP_GEOLOCATION_GENERAL"
+  - SERVER_UPTIME_MONITOR_GENERAL
+  - API_HEALTH_CHECK_GENERAL
+  - SSL_VERIFICATION_CERT
+  - DNS_RECORD_LOOKUP_GENERAL
+  - EMAIL_SECURITY_GENERAL
+  - URL_SAFE_GENERAL
+  - URL_SCAN_VERDICT
+  - IP_GEOLOCATION_GENERAL
   signal_mapping:
-    label_field: "verdict"
-    confidence_field: "confidence"
-    reason_field: "reason"
+    label_field: verdict
+    confidence_field: confidence
+    reason_field: reason

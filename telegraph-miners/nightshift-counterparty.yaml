@@ -4,20 +4,7 @@ id: 0
 slug: nightshift-counterparty
 protocol: generic
 name: Nightshift Disclosed Counterparties (annual reports, ASX, AusTender)
-description: >-
-  Disclosed supplier and customer counterparties for one organisation, answered from the
-  organisation's own published documents: annual reports, ASX announcements and AusTender federal
-  contract notices. A partial business record - an organisation name, brand or domain - is filled
-  out with the counterparties the sources themselves name; each link carries its verbatim quote,
-  the source URL and the document date, and direction is stated as sells_to_it or buys_from_it
-  exactly as the document says it. b2b_match and the label (counterparty_documented /
-  no_counterparty_found) carry the canonical signals. An organisation enters the miner's verified
-  index only after its document quotes are checked word for word against the primary documents
-  (the index grows one verified document at a time); an organisation outside the index is answered
-  entity_not_identified - a stated coverage limit, never a guess - and nothing is inferred:
-  nothing documented is answered no_counterparty_found, where an absent link is a finding, not an
-  error. This speciality fills the counterparty fields of B2B_IDENTITY_ENRICHMENT_GENERAL; it does
-  not answer tax IDs, headcounts or executives.
+description: 'Disclosed supplier and customer counterparties for one organisation, answered from the organisation''s own published documents: annual reports, ASX announcements and AusTender federal contract notices. A partial business record - an organisation name, brand or domain - is filled out with the counterparties the sources themselves name; each link carries its verbatim quote, the source URL and the document date, and direction is stated as sells_to_it or buys_from_it exactly as the document says it. b2b_match and the label (counterparty_documented / no_counterparty_found) carry the canonical signals. An organisation enters the miner''s verified index only after its document quotes are checked word for word against the primary documents (the index grows one verified document at a time); an organisation outside the index is answered entity_not_identified - a stated coverage limit, never a guess - and nothing is inferred: nothing documented is answered no_counterparty_found, where an absent link is a finding, not an error. This speciality fills the counterparty fields of B2B_IDENTITY_ENRICHMENT_GENERAL; it does not answer tax IDs, headcounts or executives.'
 base_url: https://nightshift-telegraph.vercel.app
 docs:
   repository: https://github.com/onchaindc/NIGHTSHIFT
@@ -27,59 +14,49 @@ endpoints:
 - path: /api/miner/counterparty
   external_path: /api/miner/counterparty
   method: GET
-  description: >-
-    B2B_IDENTITY_ENRICHMENT_GENERAL: disclosed counterparties for one organisation, from annual
-    reports, ASX announcements and AusTender contract notices held in the verified index.
-    b2b_match and label carry the canonical signals; entity_name, counterparties (each with
-    quote, url, publisher, publishedAt and sourceType) and disclosed_in keep the document-side
-    facts.
+  description: 'B2B_IDENTITY_ENRICHMENT_GENERAL: disclosed counterparties for one organisation, from annual reports, ASX announcements and AusTender contract notices held in the verified index. b2b_match and label carry the canonical signals; entity_name, counterparties (each with quote, url, publisher, publishedAt and sourceType) and disclosed_in keep the document-side facts.'
   intents:
   - B2B_IDENTITY_ENRICHMENT_GENERAL
   params:
     query:
-      required:
-      - name: company
-        type: string
-        intents:
-        - '*'
-        description: >-
-          The organisation asked about (a company name, brand or domain - a name in a longer
-          question is recovered from it). The B2B enrichment fields and the disclosed
-          counterparties are read from the organisation's own annual reports, ASX
-          announcements and AusTender contract notices in the verified index.
       optional:
       - name: name
         type: string
         intents:
         - '*'
-        description: 'The organisation asked about (alias of company).'
+        description: The organisation asked about (alias of company).
       - name: domain
         type: string
         intents:
         - '*'
-        description: 'A domain for the organisation, used to confirm the entity when the name is ambiguous.'
+        description: A domain for the organisation, used to confirm the entity when the name is ambiguous.
       - name: query
         type: string
         intents:
         - '*'
-        description: 'The full question, kept verbatim; an organisation in it is recovered from it.'
+        description: The full question, kept verbatim; an organisation in it is recovered from it.
+      - name: company
+        type: string
+        intents:
+        - '*'
+        description: The organisation asked about (a company name, brand or domain - a name in a longer question is recovered from it). The B2B enrichment fields and the disclosed counterparties are read from the organisation's own annual reports, ASX announcements and AusTender contract notices in the verified index.
 input_schema:
   type: object
-  required:
-  - company
   properties:
     company:
       type: string
-      description: 'The organisation asked about.'
+      description: The organisation asked about.
     name:
       type: string
-      description: 'The organisation asked about (alias of company).'
+      description: The organisation asked about (alias of company).
     domain:
       type: string
-      description: 'A domain for the organisation, used to confirm the entity.'
+      description: A domain for the organisation, used to confirm the entity.
     query:
       type: string
-      description: 'The full question, kept verbatim.'
+      description: The full question, kept verbatim.
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 semantics:
   signal_mapping:
     confidence_field: confidence
@@ -109,12 +86,12 @@ output_schema:
       - boolean
       - 'null'
     verdict:
-      description: 'answered | no_counterparty_found | entity_not_identified | upstream_error'
+      description: answered | no_counterparty_found | entity_not_identified | upstream_error
       type:
       - string
       - 'null'
     entity_name:
-      description: 'The organisation as the sources name it.'
+      description: The organisation as the sources name it.
       type:
       - string
       - 'null'
@@ -134,7 +111,7 @@ output_schema:
       - number
       - 'null'
     employee_count_basis:
-      description: 'The document''s own words behind employee_count.'
+      description: The document's own words behind employee_count.
       type:
       - string
       - 'null'
@@ -154,7 +131,7 @@ output_schema:
       - array
       - 'null'
     counterparties_count:
-      description: 'Number of disclosed counterparty links returned.'
+      description: Number of disclosed counterparty links returned.
       type:
       - number
       - 'null'
@@ -164,46 +141,46 @@ output_schema:
       - array
       - 'null'
     label:
-      description: 'counterparty_documented | no_counterparty_found.'
+      description: counterparty_documented | no_counterparty_found.
       type:
       - string
       - 'null'
     b2b_match:
-      description: 'True when at least one disclosed counterparty link was found for the organisation.'
+      description: True when at least one disclosed counterparty link was found for the organisation.
       type:
       - boolean
       - 'null'
     source:
-      description: 'The documents the answer came from.'
+      description: The documents the answer came from.
       type:
       - string
       - 'null'
     sources:
-      description: 'Names of the documents consulted.'
+      description: Names of the documents consulted.
       type:
       - array
     summary:
-      description: 'One-sentence counterparty answer with the evidence behind it.'
+      description: One-sentence counterparty answer with the evidence behind it.
       type:
       - string
       - 'null'
     answer:
-      description: 'One-sentence natural-language answer (same text as summary).'
+      description: One-sentence natural-language answer (same text as summary).
       type:
       - string
       - 'null'
     as_of:
-      description: 'ISO timestamp of the answer.'
+      description: ISO timestamp of the answer.
       type:
       - string
       - 'null'
     confidence:
-      description: 'Fleet-side confidence in the read, 0-1.'
+      description: Fleet-side confidence in the read, 0-1.
       type:
       - number
       - 'null'
     reason:
-      description: 'Factual explanation citing the documents behind the answer or the coverage limit.'
+      description: Factual explanation citing the documents behind the answer or the coverage limit.
       type:
       - string
       - 'null'
@@ -211,13 +188,19 @@ intent_mapping:
   B2B_IDENTITY_ENRICHMENT_GENERAL:
     endpoint: /api/miner/counterparty
     input:
-      company: { from: company }
+      company:
+        from: company
     output:
-      company: { path: company }
-      domain: { path: domain }
-      employee_count: { path: employee_count }
-      industry: { path: industry }
-      headquarters: { path: headquarters }
+      company:
+        path: company
+      domain:
+        path: domain
+      employee_count:
+        path: employee_count
+      industry:
+        path: industry
+      headquarters:
+        path: headquarters
 limitations:
 - code: MAX_PARAM_VALUE
   message: The organisation name to look up; over 200 characters is rejected.

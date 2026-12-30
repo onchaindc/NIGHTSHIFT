@@ -1,171 +1,175 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-gridpower
-protocol: "generic"
+protocol: generic
 name: Nightshift Grid Power Price (Elering NPS + aWATTar, keyless)
-description: >-
-    Wholesale day-ahead electricity prices for one European bidding zone, answered from receipted
-    keyless reads of the operators' own public APIs, sources verified to carry current data at
-    registration time: Elering NPS (the Estonian TSO's own Nord Pool publication — FI, EE, LV, LT at
-    15-minute granularity) and aWATTar's German and Austrian market feeds (DE, AT, hourly, today
-    plus tomorrow). The answer carries the latest price, the previous price and the day average with
-    the hour stamped, all EUR/MWh. Coverage honesty: zones outside the six served ones (including
-    Danish/Swedish/Norwegian/Dutch/Belgian/French zones and Australian AEMO/NEM) are answered
-    coverage_gap with the served list — Energinet's public Elspotprices copy was probed at
-    registration time and dropped for carrying no rows past late 2025, because stale data is worse
-    than a declared gap. A failed read is upstream_error with every scored field null. Sources:
-    dashboard.elering.ee, api.awattar.de, api.awattar.at (all keyless). Every answer carries
-    verified, label, confidence, reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Wholesale day-ahead electricity prices for one European bidding zone, answered from receipted keyless reads of the operators'' own public APIs, sources verified to carry current data at registration time: Elering NPS (the Estonian TSO''s own Nord Pool publication — FI, EE, LV, LT at 15-minute granularity) and aWATTar''s German and Austrian market feeds (DE, AT, hourly, today plus tomorrow). The answer carries the latest price, the previous price and the day average with the hour stamped, all EUR/MWh. Coverage honesty: zones outside the six served ones (including Danish/Swedish/Norwegian/Dutch/Belgian/French zones and Australian AEMO/NEM) are answered coverage_gap with the served list — Energinet''s public Elspotprices copy was probed at registration time and dropped for carrying no rows past late 2025, because stale data is worse than a declared gap. A failed read is upstream_error with every scored field null. Sources: dashboard.elering.ee, api.awattar.de, api.awattar.at (all keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/gridpower"
-    external_path: "/api/miner/gridpower"
-    method: "GET"
-    description: "Latest day-ahead wholesale electricity price for one served bidding zone (FI/EE/LV/LT/DE/AT)."
-    intents:
-      - "GRID_POWER_PRICE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the bidding zone is also read from here"
-        optional:
-          - name: "area"
-            type: "string"
-            intents: ['*']
-            description: "Bidding zone code (FI, EE, LV, LT, DE, AT); overrides the question"
-          - name: "node_or_zone"
-            type: "string"
-            intents: ['*']
-            description: "Pricing node or bidding zone, e.g. DE or AT"
-          - name: "interval_start"
-            type: "string"
-            intents: ['*']
-            description: "Start of the settlement interval (ISO datetime)"
-
+- path: /api/miner/gridpower
+  external_path: /api/miner/gridpower
+  method: GET
+  description: Latest day-ahead wholesale electricity price for one served bidding zone (FI/EE/LV/LT/DE/AT).
+  intents:
+  - GRID_POWER_PRICE_GENERAL
+  params:
+    query:
+      optional:
+      - name: area
+        type: string
+        intents:
+        - '*'
+        description: Bidding zone code (FI, EE, LV, LT, DE, AT); overrides the question
+      - name: node_or_zone
+        type: string
+        intents:
+        - '*'
+        description: Pricing node or bidding zone, e.g. DE or AT
+      - name: interval_start
+        type: string
+        intents:
+        - '*'
+        description: Start of the settlement interval (ISO datetime)
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the bidding zone is also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language"
+      description: The question in plain language
     area:
       type: string
-      description: "Bidding zone code"
-
+      description: Bidding zone code
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
-
+  - available
+  - verified
   properties:
     node_or_zone:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     market:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     interval_start:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     currency:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     lmp_usd_per_mwh:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     verified:
-      type: "boolean"
+      type: boolean
     price_eur_mwh:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     hour_utc:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     previous_price_eur_mwh:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     day_average_eur:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     area:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     area_label:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     currency_note:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "quoted"
-        - "area_not_resolved"
-        - "coverage_gap"
-        - "upstream_error"
+      - quoted
+      - area_not_resolved
+      - coverage_gap
+      - upstream_error
     label:
-      type: "string"
+      type: string
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   GRID_POWER_PRICE_GENERAL:
-    endpoint: "/api/miner/gridpower"
+    endpoint: /api/miner/gridpower
     input:
-      node_or_zone: { from: node_or_zone }
-      interval_start: { from: interval_start }
+      node_or_zone:
+        from: node_or_zone
+      interval_start:
+        from: interval_start
     output:
-      lmp_usd_per_mwh: { path: lmp_usd_per_mwh }
-      node_or_zone: { path: node_or_zone }
-      market: { path: market }
-      interval_start: { path: interval_start }
-      currency: { path: currency }
+      lmp_usd_per_mwh:
+        path: lmp_usd_per_mwh
+      node_or_zone:
+        path: node_or_zone
+      market:
+        path: market
+      interval_start:
+        path: interval_start
+      currency:
+        path: currency
 semantics:
   supported_intents:
-      - "GRID_POWER_PRICE_GENERAL"
+  - GRID_POWER_PRICE_GENERAL

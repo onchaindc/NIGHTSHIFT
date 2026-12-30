@@ -1,90 +1,91 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-wide
-protocol: "generic"
+protocol: generic
 name: Nightshift Wide Pack
-description: >-
-  One miner, many catalog intents. Dispatches to live Nightshift specialists.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: One miner, many catalog intents. Dispatches to live Nightshift specialists.
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
 circuit_threshold: 8
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/pack/wide"
-    external_path: "/api/miner/pack/wide"
-    method: "GET"
-    description: "Multi-intent pack. Pass intent= catalog name plus query fields."
-    intents:
-      - "SERVER_UPTIME_MONITOR_GENERAL"
-      - "API_HEALTH_CHECK_GENERAL"
-      - "SSL_VERIFICATION_CERT"
-      - "DNS_RECORD_LOOKUP_GENERAL"
-      - "EMAIL_SECURITY_GENERAL"
-      - "URL_SAFE_GENERAL"
-      - "URL_SCAN_VERDICT"
-      - "IP_GEOLOCATION_GENERAL"
-      - "THREAT_INTELLIGENCE_INDICATOR"
-      - "THREAT_IP_REPUTATION_GENERAL"
-      - "CVE_LOOKUP_CVSS"
-      - "VULNERABILITY_TRIAGE_GENERAL"
-      - "ONCHAIN_METRIC_VERIFY_GENERAL"
-      - "ONCHAIN_TX_LOOKUP_GENERAL"
-      - "WALLET_BALANCE_CHECK_GENERAL"
-      - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
-      - "TOKEN_HOLDER_COUNT_GENERAL"
-      - "CRYPTO_TRANSFER_VERIFY_GENERAL"
-      - "GAS_PRICE_GENERAL"
-      - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
-      - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
-      - "CRYPTO_PRICE_USD"
-      - "CRYPTO_YIELD_RATE_GENERAL"
-      - "TVL_LOOKUP_GENERAL"
-      - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
-      - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
-      - "STOCK_PRICE_US_EQUITY"
-      - "STOCK_PRICE_ASX_EQUITY"
-      - "FX_NOW_EUR"
-      - "FX_NOW_CAD"
-      - "FX_NOW_SEK"
-      - "CURRENCY_EXCHANGE_CONVERT"
-      - "MACRO_ECONOMIC_INDICATOR_GENERAL"
-      - "GRID_POWER_PRICE_GENERAL"
-      - "MINING_HASHPRICE_VERIFY_GENERAL"
-      - "FINANCIAL_DATA_GENERAL"
-      - "WEATHER_CHECK_TEMPERATURE"
-      - "WEATHER_FORECAST_GENERAL"
-      - "WEATHER_FORECAST_VERIFY_GENERAL"
-      - "STORM_ALERT_GENERAL"
-      - "AIR_QUALITY_INDEX_GENERAL"
-      - "NEWS_HEADLINES_GENERAL"
-      - "NEWS_SEARCH_GENERAL"
-      - "SENTIMENT_ANALYSIS_GENERAL"
-      - "GRAMMAR_SPELL_CHECK_GENERAL"
-      - "ACADEMIC_SEARCH_GENERAL"
-      - "RESEARCH_QUERY_GENERAL"
-      - "RESEARCH_SYNTHESIS_GENERAL"
-      - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
-      - "REGULATORY_FILING_MONITOR_GENERAL"
-      - "SPORTS_SCORE_GENERAL"
-      - "PACKAGE_STATUS_GENERAL"
-      - "TELEGRAPH_KNOWLEDGE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "intent"
-            type: "string"
-            intents: ['*']
-            description: "Catalog intent name"
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "Plain-language question or primary subject"
+- path: /api/miner/pack/wide
+  external_path: /api/miner/pack/wide
+  method: GET
+  description: Multi-intent pack. Pass intent= catalog name plus query fields.
+  intents:
+  - SERVER_UPTIME_MONITOR_GENERAL
+  - API_HEALTH_CHECK_GENERAL
+  - SSL_VERIFICATION_CERT
+  - DNS_RECORD_LOOKUP_GENERAL
+  - EMAIL_SECURITY_GENERAL
+  - URL_SAFE_GENERAL
+  - URL_SCAN_VERDICT
+  - IP_GEOLOCATION_GENERAL
+  - THREAT_INTELLIGENCE_INDICATOR
+  - THREAT_IP_REPUTATION_GENERAL
+  - CVE_LOOKUP_CVSS
+  - VULNERABILITY_TRIAGE_GENERAL
+  - ONCHAIN_METRIC_VERIFY_GENERAL
+  - ONCHAIN_TX_LOOKUP_GENERAL
+  - WALLET_BALANCE_CHECK_GENERAL
+  - TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL
+  - TOKEN_HOLDER_COUNT_GENERAL
+  - CRYPTO_TRANSFER_VERIFY_GENERAL
+  - GAS_PRICE_GENERAL
+  - CROSS_CHAIN_STATE_VERIFY_GENERAL
+  - VALIDATOR_PERFORMANCE_VERIFY_GENERAL
+  - CRYPTO_PRICE_USD
+  - CRYPTO_YIELD_RATE_GENERAL
+  - TVL_LOOKUP_GENERAL
+  - LIQUIDITY_DEPTH_VERIFY_GENERAL
+  - LOAN_INTEREST_RATE_QUOTE_GENERAL
+  - STOCK_PRICE_US_EQUITY
+  - STOCK_PRICE_ASX_EQUITY
+  - FX_NOW_EUR
+  - FX_NOW_CAD
+  - FX_NOW_SEK
+  - CURRENCY_EXCHANGE_CONVERT
+  - MACRO_ECONOMIC_INDICATOR_GENERAL
+  - GRID_POWER_PRICE_GENERAL
+  - MINING_HASHPRICE_VERIFY_GENERAL
+  - FINANCIAL_DATA_GENERAL
+  - WEATHER_CHECK_TEMPERATURE
+  - WEATHER_FORECAST_GENERAL
+  - WEATHER_FORECAST_VERIFY_GENERAL
+  - STORM_ALERT_GENERAL
+  - AIR_QUALITY_INDEX_GENERAL
+  - NEWS_HEADLINES_GENERAL
+  - NEWS_SEARCH_GENERAL
+  - SENTIMENT_ANALYSIS_GENERAL
+  - GRAMMAR_SPELL_CHECK_GENERAL
+  - ACADEMIC_SEARCH_GENERAL
+  - RESEARCH_QUERY_GENERAL
+  - RESEARCH_SYNTHESIS_GENERAL
+  - CORPORATE_REGISTRY_LOOKUP_GENERAL
+  - REGULATORY_FILING_MONITOR_GENERAL
+  - SPORTS_SCORE_GENERAL
+  - PACKAGE_STATUS_GENERAL
+  - TELEGRAPH_KNOWLEDGE_GENERAL
+  params:
+    query:
+      optional:
+      - name: intent
+        type: string
+        intents:
+        - '*'
+        description: Catalog intent name
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: Plain-language question or primary subject
 input_schema:
   type: object
   properties:
@@ -93,601 +94,887 @@ input_schema:
     intent:
       type: string
   additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
   type: object
   required:
-    - available
+  - available
   properties:
     available:
       type: boolean
     verified:
       type:
-        - boolean
-        - "null"
+      - boolean
+      - 'null'
     verdict:
       type:
-        - string
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - string
-        - "null"
+      - string
+      - 'null'
     intent_served:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     supported_intents:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     confidence:
       type:
-        - "number"
-        - "null"
-
+      - number
+      - 'null'
 intent_mapping:
   SERVER_UPTIME_MONITOR_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      query:
+        from: query
+      host:
+        from: host
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      http_status: { path: http_status }
-      latency_ms: { path: latency_ms }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      http_status:
+        path: http_status
+      latency_ms:
+        path: latency_ms
   API_HEALTH_CHECK_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      query:
+        from: query
+      host:
+        from: host
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      http_status: { path: http_status }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      http_status:
+        path: http_status
   SSL_VERIFICATION_CERT:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      query:
+        from: query
+      host:
+        from: host
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   DNS_RECORD_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      query:
+        from: query
+      host:
+        from: host
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   EMAIL_SECURITY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      host: { from: host }
-      intent: { from: intent }
+      query:
+        from: query
+      host:
+        from: host
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   URL_SAFE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      url: { from: url }
-      intent: { from: intent }
+      query:
+        from: query
+      url:
+        from: url
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   URL_SCAN_VERDICT:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      url: { from: url }
-      intent: { from: intent }
+      query:
+        from: query
+      url:
+        from: url
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   IP_GEOLOCATION_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      ip: { from: ip }
-      intent: { from: intent }
+      query:
+        from: query
+      ip:
+        from: ip
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   THREAT_INTELLIGENCE_INDICATOR:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      indicator: { from: indicator }
-      intent: { from: intent }
+      query:
+        from: query
+      indicator:
+        from: indicator
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   THREAT_IP_REPUTATION_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      indicator: { from: indicator }
-      intent: { from: intent }
+      query:
+        from: query
+      indicator:
+        from: indicator
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   CVE_LOOKUP_CVSS:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      cve: { from: cve }
-      intent: { from: intent }
+      query:
+        from: query
+      cve:
+        from: cve
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   VULNERABILITY_TRIAGE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      cve: { from: cve }
-      intent: { from: intent }
+      query:
+        from: query
+      cve:
+        from: cve
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   ONCHAIN_METRIC_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      address: { from: address }
-      intent: { from: intent }
+      query:
+        from: query
+      address:
+        from: address
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   ONCHAIN_TX_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      tx_hash: { from: tx_hash }
-      intent: { from: intent }
+      query:
+        from: query
+      tx_hash:
+        from: tx_hash
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   WALLET_BALANCE_CHECK_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      address: { from: address }
-      intent: { from: intent }
+      query:
+        from: query
+      address:
+        from: address
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      token: { from: token }
-      intent: { from: intent }
+      query:
+        from: query
+      token:
+        from: token
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   TOKEN_HOLDER_COUNT_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      token: { from: token }
-      intent: { from: intent }
+      query:
+        from: query
+      token:
+        from: token
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   CRYPTO_TRANSFER_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      tx_hash: { from: tx_hash }
-      intent: { from: intent }
+      query:
+        from: query
+      tx_hash:
+        from: tx_hash
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   GAS_PRICE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   CROSS_CHAIN_STATE_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   CRYPTO_PRICE_USD:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   CRYPTO_YIELD_RATE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   TVL_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   LIQUIDITY_DEPTH_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   LOAN_INTEREST_RATE_QUOTE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   STOCK_PRICE_US_EQUITY:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      ticker: { from: ticker }
-      intent: { from: intent }
+      query:
+        from: query
+      ticker:
+        from: ticker
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   STOCK_PRICE_ASX_EQUITY:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      ticker: { from: ticker }
-      intent: { from: intent }
+      query:
+        from: query
+      ticker:
+        from: ticker
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   FX_NOW_EUR:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   FX_NOW_CAD:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   FX_NOW_SEK:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   CURRENCY_EXCHANGE_CONVERT:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   MACRO_ECONOMIC_INDICATOR_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   GRID_POWER_PRICE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   MINING_HASHPRICE_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   FINANCIAL_DATA_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   WEATHER_CHECK_TEMPERATURE:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   WEATHER_FORECAST_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   WEATHER_FORECAST_VERIFY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   STORM_ALERT_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   AIR_QUALITY_INDEX_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   NEWS_HEADLINES_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   NEWS_SEARCH_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   SENTIMENT_ANALYSIS_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   GRAMMAR_SPELL_CHECK_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   ACADEMIC_SEARCH_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   RESEARCH_QUERY_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   RESEARCH_SYNTHESIS_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   CORPORATE_REGISTRY_LOOKUP_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   REGULATORY_FILING_MONITOR_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   SPORTS_SCORE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   PACKAGE_STATUS_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
   TELEGRAPH_KNOWLEDGE_GENERAL:
-    endpoint: "/api/miner/pack/wide"
+    endpoint: /api/miner/pack/wide
     input:
-      query: { from: query }
-      intent: { from: intent }
+      query:
+        from: query
+      intent:
+        from: intent
     output:
-      available: { path: available }
-      verdict: { path: verdict }
-      answer: { path: answer }
+      available:
+        path: available
+      verdict:
+        path: verdict
+      answer:
+        path: answer
 semantics:
   supported_intents:
-    - "SERVER_UPTIME_MONITOR_GENERAL"
-    - "API_HEALTH_CHECK_GENERAL"
-    - "SSL_VERIFICATION_CERT"
-    - "DNS_RECORD_LOOKUP_GENERAL"
-    - "EMAIL_SECURITY_GENERAL"
-    - "URL_SAFE_GENERAL"
-    - "URL_SCAN_VERDICT"
-    - "IP_GEOLOCATION_GENERAL"
-    - "THREAT_INTELLIGENCE_INDICATOR"
-    - "THREAT_IP_REPUTATION_GENERAL"
-    - "CVE_LOOKUP_CVSS"
-    - "VULNERABILITY_TRIAGE_GENERAL"
-    - "ONCHAIN_METRIC_VERIFY_GENERAL"
-    - "ONCHAIN_TX_LOOKUP_GENERAL"
-    - "WALLET_BALANCE_CHECK_GENERAL"
-    - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
-    - "TOKEN_HOLDER_COUNT_GENERAL"
-    - "CRYPTO_TRANSFER_VERIFY_GENERAL"
-    - "GAS_PRICE_GENERAL"
-    - "CROSS_CHAIN_STATE_VERIFY_GENERAL"
-    - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
-    - "CRYPTO_PRICE_USD"
-    - "CRYPTO_YIELD_RATE_GENERAL"
-    - "TVL_LOOKUP_GENERAL"
-    - "LIQUIDITY_DEPTH_VERIFY_GENERAL"
-    - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
-    - "STOCK_PRICE_US_EQUITY"
-    - "STOCK_PRICE_ASX_EQUITY"
-    - "FX_NOW_EUR"
-    - "FX_NOW_CAD"
-    - "FX_NOW_SEK"
-    - "CURRENCY_EXCHANGE_CONVERT"
-    - "MACRO_ECONOMIC_INDICATOR_GENERAL"
-    - "GRID_POWER_PRICE_GENERAL"
-    - "MINING_HASHPRICE_VERIFY_GENERAL"
-    - "FINANCIAL_DATA_GENERAL"
-    - "WEATHER_CHECK_TEMPERATURE"
-    - "WEATHER_FORECAST_GENERAL"
-    - "WEATHER_FORECAST_VERIFY_GENERAL"
-    - "STORM_ALERT_GENERAL"
-    - "AIR_QUALITY_INDEX_GENERAL"
-    - "NEWS_HEADLINES_GENERAL"
-    - "NEWS_SEARCH_GENERAL"
-    - "SENTIMENT_ANALYSIS_GENERAL"
-    - "GRAMMAR_SPELL_CHECK_GENERAL"
-    - "ACADEMIC_SEARCH_GENERAL"
-    - "RESEARCH_QUERY_GENERAL"
-    - "RESEARCH_SYNTHESIS_GENERAL"
-    - "CORPORATE_REGISTRY_LOOKUP_GENERAL"
-    - "REGULATORY_FILING_MONITOR_GENERAL"
-    - "SPORTS_SCORE_GENERAL"
-    - "PACKAGE_STATUS_GENERAL"
-    - "TELEGRAPH_KNOWLEDGE_GENERAL"
+  - SERVER_UPTIME_MONITOR_GENERAL
+  - API_HEALTH_CHECK_GENERAL
+  - SSL_VERIFICATION_CERT
+  - DNS_RECORD_LOOKUP_GENERAL
+  - EMAIL_SECURITY_GENERAL
+  - URL_SAFE_GENERAL
+  - URL_SCAN_VERDICT
+  - IP_GEOLOCATION_GENERAL
+  - THREAT_INTELLIGENCE_INDICATOR
+  - THREAT_IP_REPUTATION_GENERAL
+  - CVE_LOOKUP_CVSS
+  - VULNERABILITY_TRIAGE_GENERAL
+  - ONCHAIN_METRIC_VERIFY_GENERAL
+  - ONCHAIN_TX_LOOKUP_GENERAL
+  - WALLET_BALANCE_CHECK_GENERAL
+  - TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL
+  - TOKEN_HOLDER_COUNT_GENERAL
+  - CRYPTO_TRANSFER_VERIFY_GENERAL
+  - GAS_PRICE_GENERAL
+  - CROSS_CHAIN_STATE_VERIFY_GENERAL
+  - VALIDATOR_PERFORMANCE_VERIFY_GENERAL
+  - CRYPTO_PRICE_USD
+  - CRYPTO_YIELD_RATE_GENERAL
+  - TVL_LOOKUP_GENERAL
+  - LIQUIDITY_DEPTH_VERIFY_GENERAL
+  - LOAN_INTEREST_RATE_QUOTE_GENERAL
+  - STOCK_PRICE_US_EQUITY
+  - STOCK_PRICE_ASX_EQUITY
+  - FX_NOW_EUR
+  - FX_NOW_CAD
+  - FX_NOW_SEK
+  - CURRENCY_EXCHANGE_CONVERT
+  - MACRO_ECONOMIC_INDICATOR_GENERAL
+  - GRID_POWER_PRICE_GENERAL
+  - MINING_HASHPRICE_VERIFY_GENERAL
+  - FINANCIAL_DATA_GENERAL
+  - WEATHER_CHECK_TEMPERATURE
+  - WEATHER_FORECAST_GENERAL
+  - WEATHER_FORECAST_VERIFY_GENERAL
+  - STORM_ALERT_GENERAL
+  - AIR_QUALITY_INDEX_GENERAL
+  - NEWS_HEADLINES_GENERAL
+  - NEWS_SEARCH_GENERAL
+  - SENTIMENT_ANALYSIS_GENERAL
+  - GRAMMAR_SPELL_CHECK_GENERAL
+  - ACADEMIC_SEARCH_GENERAL
+  - RESEARCH_QUERY_GENERAL
+  - RESEARCH_SYNTHESIS_GENERAL
+  - CORPORATE_REGISTRY_LOOKUP_GENERAL
+  - REGULATORY_FILING_MONITOR_GENERAL
+  - SPORTS_SCORE_GENERAL
+  - PACKAGE_STATUS_GENERAL
+  - TELEGRAPH_KNOWLEDGE_GENERAL
   signal_mapping:
-    label_field: "verdict"
-    confidence_field: "confidence"
-    reason_field: "reason"
+    label_field: verdict
+    confidence_field: confidence
+    reason_field: reason

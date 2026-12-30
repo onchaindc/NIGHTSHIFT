@@ -57,7 +57,13 @@ function providerRecord(status: AcpJobRecord["status"], over: Partial<AcpJobReco
 }
 
 const OFFERING = ACP_OFFERINGS[0];
-const REQUIRED = Object.fromEntries(OFFERING.inputs.filter((i) => i.required).map((i) => [i.name, "test subject"]));
+// The jurisdiction input is validated (ISO 3166 alpha-2) — the fixture must
+  // carry a real value, like a buyer would enter.
+  const REQUIRED = Object.fromEntries(
+    OFFERING.inputs
+      .filter((i) => i.required)
+      .map((i) => [i.name, /jurisdiction/i.test(i.name) ? "AU" : "Test Subject Ltd"]),
+  );
 
 describe("buyer job registration", () => {
   it("registers a job against a published offering and starts at 'submitted' with a send action", async () => {
