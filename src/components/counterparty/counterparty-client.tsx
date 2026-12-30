@@ -40,7 +40,8 @@ import PramanVerifyCard from "@/components/counterparty/praman-verify-card";
 
 export interface CounterpartyGuarantees {
   intent: string;
-  miner: string;
+  /** Set only when a specific provider is pinned; otherwise the node routes the ask. */
+  miner?: string;
   nodeUrl: string;
 }
 
@@ -335,7 +336,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       const body = {
         intent: guarantees.intent,
         params: requestParams,
-        miner: guarantees.miner,
+        ...(guarantees.miner ? { miner: guarantees.miner } : {}),
         approved: true,
         offer: offer.approvedOffer,
       };
@@ -639,10 +640,10 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       return {
         tone: "attention" as const,
         title: approvedBox ? "Approved — send the ask when ready" : "Waiting for your approval",
-        sub: `The pinned specialist prices this ask at $${probe.offer.priceUsd.toFixed(2)}. Nothing is charged until you approve exactly this offer.`,
+        sub: `The ${guarantees.miner ? "pinned specialist" : "network"} prices this ask at $${probe.offer.priceUsd.toFixed(2)}. Nothing is charged until you approve exactly this offer.`,
       };
     if (probe.kind === "probing")
-      return { tone: "working" as const, title: "Pricing the ask…", sub: "An unpaid probe validates the request against the pinned specialist and returns the live price. Nothing is signed." };
+      return { tone: "working" as const, title: "Pricing the ask…", sub: `An unpaid probe validates the request against ${guarantees.miner ? "the pinned specialist" : "the node's routing"} and returns the live price. Nothing is signed.` };
     // Idle is NOT a working state: a spinning loader here made the whole page
     // look permanently stuck before the user typed anything.
     return { tone: "idle" as const, title: "Start with a free price check", sub: "Name the company, check the price, approve the exact offer — only then does your wallet pay." };
@@ -656,13 +657,13 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       <p className="x-tag mt-4">MINDS · COUNTERPARTY</p>
       <h1 className="x-display-1 mt-3 text-ink">Counterparty intelligence</h1>
       <p className="mt-4 max-w-[62ch] text-[14px] leading-relaxed text-ink-soft">
-        Name a company; a pinned corporate-registry specialist answers, paid per request through your
+        Name a company; a corporate-registry specialist answers, paid per request through your
         wallet. What you see is the hash-committed answer — verified against the signal registry and
         split into facts, gaps, and conflicts.
       </p>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-ink-faint">
         <span className="inline-flex items-center gap-1.5">
-          <Building2 size={12} aria-hidden /> provider pinned: <span className="text-ink-soft">{guarantees.miner}</span>
+          <Building2 size={12} aria-hidden /> {guarantees.miner ? <>provider pinned: <span className="text-ink-soft">{guarantees.miner}</span></> : <>provider: <span className="text-ink-soft">automatic routing</span></>}
         </span>
         <span className="inline-flex items-center gap-1.5">
           intent: <span className="text-ink-soft">{guarantees.intent}</span>
@@ -858,7 +859,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
                 <dt className="text-ink-faint">Jurisdiction</dt>
                 <dd className="break-words text-ink">{probe.offer.request.jurisdiction ?? "Not specified"}</dd>
                 <dt className="text-ink-faint">Provider</dt>
-                <dd className="text-ink">{guarantees.miner} <span className="text-ink-faint">(pinned)</span></dd>
+                <dd className="text-ink">{guarantees.miner ? <>{guarantees.miner} <span className="text-ink-faint">(pinned)</span></> : <>automatic routing</>}</dd>
                 <dt className="text-ink-faint">Network</dt>
                 <dd className="tabular text-ink">{probe.offer.approvedOffer.network}</dd>
                 <dt className="text-ink-faint">Asset</dt>
