@@ -1058,6 +1058,36 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   const openQuestions = incident ? incident.nodes.flatMap((n) => (n.openQuestions ?? []).map((q) => `${n.label}: ${q}`)) : [];
   const sourceCount = incident ? new Set(incident.nodes.flatMap((n) => n.evidence.filter((e) => e.source.url).map((e) => e.source.url))).size : 0;
 
+  /* Dossier filter: works on the Happening and Affected tabs, across places,
+     links, open questions, timeline items and source names. */
+  const dossierSearch = dossierQuery.trim().toLowerCase();
+  const matchesSearch = (...parts: Array<string | undefined>) =>
+    !dossierSearch || parts.some((p) => (p ?? "").toLowerCase().includes(dossierSearch));
+  const nodeMatchesSearch = (n: { label: string; kind: string; status: string; evidence: Array<{ statement: string; source: { name: string } }> }) =>
+    matchesSearch(n.label, n.kind, n.status, ...n.evidence.map((e) => `${e.statement} ${e.source.name}`));
+  const edgesForDisplay = incident
+    ? incident.edges.filter((e) =>
+        matchesSearch(
+          incident.nodes.find((n) => n.id === e.from)?.label,
+          incident.nodes.find((n) => n.id === e.to)?.label,
+          e.basis,
+          e.status,
+          e.source?.name,
+        ),
+      )
+    : [];
+  const questionsForDisplay = openQuestions.filter((question) => matchesSearch(question));
+  const timelineForDisplay = incident
+    ? incident.timeline.slice(-3).reverse().filter((t) => matchesSearch(t.at, t.headline, t.detail))
+    : [];
+  const simNodesForDisplay = sim
+    ? [...sim.nodes].filter((n) => matchesSearch(n.label, n.status)).sort((a, b) => b.probability - a.probability)
+    : [];
+  const incidentNodesForDisplay = incident ? incident.nodes.filter(nodeMatchesSearch) : [];
+  const selectedEvidenceForDisplay = selectedNode
+    ? selectedNode.evidence.filter((e) => matchesSearch(e.statement, e.source.name, e.source.date))
+    : [];
+
   const pickIncident = (id: string) => {
     setIncidentId(id);
     setSelectedNodeId(null);
@@ -1066,6 +1096,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
     setSim(null);
     setDisc(null);
     setShowAllQuestions(false);
+    setDossierQuery("");
     setFocusNonce((n) => n + 1);
   };
 
@@ -1098,6 +1129,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
   }, []);
 
   useEffect(() => {
+    if (tab === "ask" || tab === "footprint") setDossierQuery("");
     scrollDossierTop();
   }, [tab, scrollDossierTop]);
 
@@ -1367,16 +1399,24 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
               ))}
             </div>
             <div ref={dossierBodyRef} className="cg-dossier-body cg-scroll flex-1 overflow-y-auto p-5">
-              <div className="cg-dossier-search mb-3">
-                <input
-                  type="search"
-                  className="cg-input"
-                  placeholder="Filter places, links, sources…"
-                  value={dossierQuery}
-                  onChange={(e) => setDossierQuery(e.target.value)}
-                  aria-label="Filter dossier"
-                />
-              </div>
+              {(tab === "happening" || tab === "affected") && (
+                <div className="cg-dossier-search mb-3">
+                  <input
+                    type="search"
+                    className="cg-input"
+                    placeholder="Filter places, links, sources…"
+                    value={dossierQuery}
+                    onChange={(e) => setDossierQuery(e.target.value)}
+                    aria-label="Filter dossier"
+                  />
+                  {dossierSearch && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="cg-meta">Showing matches for “{dossierQuery.trim()}”</span>
+                      <button type="button" className="cg-textbtn" onClick={() => setDossierQuery("")}>Clear</button>
+                    </div>
+                  )}
+                </div>
+              )}
 
             {/* ── Happening ───────────────────────────────────────── */}
             {tab === "happening" && incident && (
@@ -1430,15 +1470,12 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 </div>
 
                 <div>
-                  <h3 className="cg-section">How it spreads</h3>
+                  <h3 className="cg-section">
+                    How it spreads
+                    <span className="cg-count">{edgesForDisplay.length}</span>
+                  </h3>
                   <div className="mt-2.5 flex flex-col gap-2">
-                    {incident.edges.filter((e) => {
-                      if (!dossierQuery.trim()) return true;
-                      const q = dossierQuery.toLowerCase();
-                      const from = incident.nodes.find((n) => n.id === e.from)?.label ?? "";
-                      const to = incident.nodes.find((n) => n.id === e.to)?.label ?? "";
-                      return `${from} ${to} ${e.basis} ${e.status}`.toLowerCase().includes(q);
-                    }).map((e) => {
+                    {edgesForDisplay.map((e) => {
                       const from = incident.nodes.find((n) => n.id === e.from);
                       const to = incident.nodes.find((n) => n.id === e.to);
                       return (
@@ -1460,6 +1497,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                         </div>
                       );
                     })}
+                    {edgesForDisplay.length === 0 && dossierSearch && (
+                      <p className="cg-prose">No links match “{dossierQuery.trim()}”.</p>
+                    )}
                   </div>
                 </div>
 
@@ -1467,17 +1507,17 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                   <div>
                     <h3 className="cg-section">
                       What we still don&apos;t know
-                      <span className="cg-count">{openQuestions.length}</span>
+                      <span className="cg-count">{dossierSearch ? questionsForDisplay.length : openQuestions.length}</span>
                     </h3>
                     <ul className="cg-list mt-2.5">
-                      {(showAllQuestions ? openQuestions : openQuestions.slice(0, 3)).filter((q) => {
-                        if (!dossierQuery.trim()) return true;
-                        return q.toLowerCase().includes(dossierQuery.toLowerCase());
-                      }).map((q) => (
-                        <li key={q}>{q}</li>
+                      {(dossierSearch ? questionsForDisplay : showAllQuestions ? openQuestions : openQuestions.slice(0, 3)).map((question) => (
+                        <li key={question}>{question}</li>
                       ))}
                     </ul>
-                    {openQuestions.length > 3 && (
+                    {dossierSearch && questionsForDisplay.length === 0 && (
+                      <p className="cg-prose">No open questions match “{dossierQuery.trim()}”.</p>
+                    )}
+                    {!dossierSearch && openQuestions.length > 3 && (
                       <button type="button" className="cg-textbtn mt-2" onClick={() => setShowAllQuestions((v) => !v)}>
                         {showAllQuestions ? "Show fewer" : `Show all ${openQuestions.length} questions`}
                       </button>
@@ -1486,15 +1526,21 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                 )}
 
                 <div>
-                  <h3 className="cg-section">Latest developments</h3>
+                  <h3 className="cg-section">
+                    Latest developments
+                    <span className="cg-count">{timelineForDisplay.length}</span>
+                  </h3>
                   <div className="mt-2.5 flex flex-col gap-2">
-                    {incident.timeline.slice(-3).reverse().map((t) => (
+                    {timelineForDisplay.map((t) => (
                       <div key={t.at + t.headline} className="cg-card">
                         <div className="cg-date">{t.at}</div>
                         <div className="mt-0.5 text-[13.5px] font-semibold leading-snug">{t.headline}</div>
                         <p className="cg-prose mt-1">{t.detail}</p>
                       </div>
                     ))}
+                    {timelineForDisplay.length === 0 && dossierSearch && (
+                      <p className="cg-prose">No developments match “{dossierQuery.trim()}”.</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1557,7 +1603,7 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                     <div>
                       <h3 className="cg-section">What is known</h3>
                       <div className="mt-2.5 flex flex-col gap-2">
-                        {selectedNode.evidence.map((e, idx) => (
+                        {selectedEvidenceForDisplay.map((e, idx) => (
                           <div key={`${e.statement}-${idx}`} className="cg-card">
                             <div className="flex flex-wrap gap-1.5">{statusChip(e.kind === "open-question" ? "open" : e.kind)}</div>
                             <p className="cg-prose mt-2 text-ink">{e.statement}</p>
@@ -1584,6 +1630,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                             </div>
                           </div>
                         ))}
+                        {selectedEvidenceForDisplay.length === 0 && dossierSearch && (
+                          <p className="cg-prose">No evidence here matches “{dossierQuery.trim()}”.</p>
+                        )}
                       </div>
                     </div>
 
@@ -1602,17 +1651,13 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                       <div>
                         <h3 className="cg-section">
                           If this happened
-                          <span className="cg-count">{sim.nodes.length}</span>
+                          <span className="cg-count">{simNodesForDisplay.length}</span>
                         </h3>
                         <p className="cg-prose mt-2">
                           Places that could be affected. Estimates, not facts.
                         </p>
                         <div className="mt-2.5 flex flex-col gap-1.5">
-                          {[...sim.nodes].filter((n) => {
-                            if (!dossierQuery.trim()) return true;
-                            const q = dossierQuery.toLowerCase();
-                            return `${n.label} ${n.status}`.toLowerCase().includes(q);
-                          }).sort((a, b) => b.probability - a.probability).map((n) => (
+                          {simNodesForDisplay.map((n) => (
                             <button key={n.id} type="button" className="cg-row" onClick={() => selectNode(n.id)} onMouseEnter={() => setDossierHoverId(n.id)} onMouseLeave={() => setDossierHoverId(null)}>
                               <span aria-hidden className="cg-dot cg-dot-estimate" />
                               <span className="min-w-0 flex-1">
@@ -1624,20 +1669,22 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                             </button>
                           ))}
                         </div>
+                        {simNodesForDisplay.length === 0 && dossierSearch && (
+                          <p className="cg-prose mt-2">No simulated places match “{dossierQuery.trim()}”.</p>
+                        )}
                       </div>
                     )}
                     <div>
-                      <h3 className="cg-section">Who&apos;s affected</h3>
+                      <h3 className="cg-section">
+                        Who&apos;s affected
+                        <span className="cg-count">{incidentNodesForDisplay.length}</span>
+                      </h3>
                       <p className="cg-prose mt-2">
                         Pick a place to see what is known.
                       </p>
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      {incident.nodes.filter((n) => {
-                        if (!dossierQuery.trim()) return true;
-                        const q = dossierQuery.toLowerCase();
-                        return `${n.label} ${n.kind} ${n.status}`.toLowerCase().includes(q);
-                      }).map((n) => (
+                      {incidentNodesForDisplay.map((n) => (
                         <button key={n.id} type="button" className="cg-row" onClick={() => setSelectedNodeId(n.id)} onMouseEnter={() => setDossierHoverId(n.id)} onMouseLeave={() => setDossierHoverId(null)}>
                           <span aria-hidden className={`cg-dot cg-dot-${n.status}`} />
                           <span className="min-w-0 flex-1">
@@ -1649,6 +1696,9 @@ export function CascadeClient({ seed }: { seed: CascadeSeed }) {
                           </span>
                         </button>
                       ))}
+                      {incidentNodesForDisplay.length === 0 && dossierSearch && (
+                        <p className="cg-prose">No places or sources match “{dossierQuery.trim()}”.</p>
+                      )}
                     </div>
                   </>
                 )}

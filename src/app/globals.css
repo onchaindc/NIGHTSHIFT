@@ -948,7 +948,7 @@ html.dark .cg {
    the first screen; the dossier is a slimmer rail beside it on desktop. */
 .cg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: start; }
 @media (min-width: 1100px) {
-  .cg-grid { grid-template-columns: minmax(0, 1fr) 480px; gap: 18px; position: sticky; top: 60px; height: calc(100dvh - 72px); }
+  .cg-grid { grid-template-columns: minmax(0, 1fr) clamp(360px, 27vw, 440px); gap: 18px; position: sticky; top: 60px; height: calc(100dvh - 72px); }
 }
 .cg-stage { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 @media (min-width: 1100px) {
@@ -1229,7 +1229,7 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   --cg-panel: rgba(7, 12, 22, 0.78);
   --cg-panel-2: rgba(245, 242, 235, 0.07);
   position: relative; overflow: hidden; border-radius: 22px; border: 1px solid rgba(245, 242, 235, 0.13);
-  height: clamp(400px, 60vh, 620px);
+  height: clamp(440px, 68vh, 720px);
   background:
     radial-gradient(55% 60% at 16% 88%, rgba(83, 211, 193, 0.10) 0%, rgba(83, 211, 193, 0) 100%),
     radial-gradient(42% 52% at 88% 8%, rgba(242, 179, 95, 0.06) 0%, rgba(242, 179, 95, 0) 100%),
@@ -1433,8 +1433,12 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
   .cg-picker-select { display: block; flex: 1 1 auto; min-width: 0; min-height: 38px; padding: 7px 32px 7px 11px; font-size: 13px; }
   .cg-picker-scroll { display: none; }
   .cg-seg-tabs button { font-size: 12px; padding: 7px 4px; }
-  .cg-stat { flex: 1 1 30%; padding: 9px 11px 10px; border-left: 0; }
-  .cg-legend { padding: 6px 9px; font-size: 10.5px; gap: 3px 9px; border-radius: 14px; max-width: calc(100% - 66px); }
+  .cg-legend { padding: 6px 9px; font-size: 10.5px; gap: 3px 9px; border-radius: 14px; max-width: calc(100% - 66px); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .cg-legend::-webkit-scrollbar { display: none; }
+  .cg-legend-row { white-space: nowrap; flex: none; }
+  .cg-stats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .cg-stats::-webkit-scrollbar { display: none; }
+  .cg-stat { flex: 0 0 auto; padding: 7px 12px 8px; }
   .cg-title { font-size: 1.6rem; }
   .cg-examples > div { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0 4px; margin: -2px 0 -4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .cg-examples > div::-webkit-scrollbar { display: none; }

@@ -331,22 +331,44 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
       const h = Math.max(1, Math.round(rect.height));
       clone.setAttribute("width", String(w));
       clone.setAttribute("height", String(h));
+      clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
       clone.removeAttribute("class");
       const ns = "http://www.w3.org/2000/svg";
       const wrap = wrapRef.current;
       const cs = wrap ? getComputedStyle(wrap) : null;
-      const vars = [
-        "--cg-ocean-0", "--cg-ocean-1", "--cg-ocean-2", "--cg-land-0", "--cg-land-1", "--cg-land-2",
-        "--cg-coast", "--cg-grid", "--cg-amber", "--cg-teal", "--cg-risk", "--cg-violet",
-        "--cg-ink", "--cg-ink-soft", "--cg-ink-faint", "--cg-edge", "--cg-edge-strong", "--cg-panel", "--cg-panel-2",
-      ];
-      const varCss = vars.map((name) => `${name}: ${cs?.getPropertyValue(name).trim() || ""};`).join(" ");
-      const css = document.createElementNS(ns, "style");
-      css.textContent = `svg{${varCss}}`;
-      clone.insertBefore(css, clone.firstChild);
-      // Recreate the wrapper's sea gradient, since it lives in CSS outside the SVG.
+      // Resolve every CSS variable into a literal colour inside the clone.
+      // An SVG loaded as an image has no page stylesheet, so `var(--…)`
+      // would otherwise fall back to black and the map would be unreadable.
+      const literal = (value: string) =>
+        value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)/g, (_, name: string, fallback?: string) =>
+          cs?.getPropertyValue(name).trim() || fallback?.trim() || "",
+        );
+      clone.querySelectorAll("animate").forEach((el) => el.remove());
+      for (const el of [clone, ...Array.from(clone.querySelectorAll("*"))]) {
+        for (const attr of Array.from(el.attributes)) {
+          if (attr.name === "class") { el.removeAttribute(attr.name); continue; }
+          if (attr.value.includes("var(")) el.setAttribute(attr.name, literal(attr.value));
+        }
+      }
+      const ocean1 = cs?.getPropertyValue("--cg-ocean-1").trim() || "#15305a";
+      const ocean0 = cs?.getPropertyValue("--cg-ocean-0").trim() || "#0b1a33";
+      const ocean2 = cs?.getPropertyValue("--cg-ocean-2").trim() || "#04070e";
+      // Expand the viewBox to the element's exact aspect ratio so the saved
+      // image fills edge to edge with no black bands and no stretched land.
       const vb = (clone.getAttribute("viewBox") ?? "").split(/\s+/).map(Number);
       if (vb.length === 4 && vb.every((n) => Number.isFinite(n))) {
+        let [vx, vy, vw, vh] = vb;
+        const want = w / h;
+        if (vw / vh > want) {
+          const nh = vw / want;
+          vy -= (nh - vh) / 2;
+          vh = nh;
+        } else {
+          const nw = vh * want;
+          vx -= (nw - vw) / 2;
+          vw = nw;
+        }
+        clone.setAttribute("viewBox", `${vx} ${vy} ${vw} ${vh}`);
         const defs = clone.querySelector("defs") ?? clone.insertBefore(document.createElementNS(ns, "defs"), clone.firstChild);
         const sea = document.createElementNS(ns, "radialGradient");
         sea.setAttribute("id", "cg-sea");
@@ -354,9 +376,9 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
         sea.setAttribute("cy", "22%");
         sea.setAttribute("r", "120%");
         const stops: Array<[string, string]> = [
-          ["0%", cs?.getPropertyValue("--cg-ocean-1").trim() || "#15305a"],
-          ["48%", cs?.getPropertyValue("--cg-ocean-0").trim() || "#0b1a33"],
-          ["100%", cs?.getPropertyValue("--cg-ocean-2").trim() || "#04070e"],
+          ["0%", ocean1],
+          ["48%", ocean0],
+          ["100%", ocean2],
         ];
         for (const [off, color] of stops) {
           const s = document.createElementNS(ns, "stop");
@@ -366,10 +388,10 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
         }
         defs.appendChild(sea);
         const bg = document.createElementNS(ns, "rect");
-        bg.setAttribute("x", String(vb[0]));
-        bg.setAttribute("y", String(vb[1]));
-        bg.setAttribute("width", String(vb[2]));
-        bg.setAttribute("height", String(vb[3]));
+        bg.setAttribute("x", String(vx));
+        bg.setAttribute("y", String(vy));
+        bg.setAttribute("width", String(vw));
+        bg.setAttribute("height", String(vh));
         bg.setAttribute("fill", "url(#cg-sea)");
         clone.insertBefore(bg, clone.firstChild);
       }
@@ -386,7 +408,7 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
         if (ctx) {
           ctx.scale(2, 2);
           // Fill the letterbox area too, so the saved image has no white bands.
-          ctx.fillStyle = getComputedStyle(wrapRef.current ?? document.documentElement).getPropertyValue("--cg-ocean-2").trim() || "#04070e";
+          ctx.fillStyle = ocean2;
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
         }
@@ -398,7 +420,8 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
           a.href = u;
           a.download = "cascade-map.png";
           a.click();
-          URL.revokeObjectURL(u);
+          // Keep the URL alive long enough for the browser to start the save.
+          window.setTimeout(() => URL.revokeObjectURL(u), 10000);
         }, "image/png");
       };
       img.src = url;
@@ -662,8 +685,11 @@ export const CascadeMap = forwardRef<CascadeMapHandle, CascadeMapProps>(function
   const labelPill = (text: string, x: number, y: number, strong: boolean, approx?: boolean) => {
     const t = `${trim(text, 26)}${approx ? " (approx.)" : ""}`;
     const w = Math.min(280, 16 + t.length * 6.3);
+    // Keep the label inside the visible map so it is never cut off at the right edge.
+    const cur = vbRef.current;
+    const tx = Math.max(cur.x + 4, Math.min(x, cur.x + cur.width - w - 4));
     return (
-      <g transform={`translate(${x}, ${y - 11})`} style={{ pointerEvents: "none" }}>
+      <g transform={`translate(${tx}, ${y - 11})`} style={{ pointerEvents: "none" }}>
         <rect
           width={w} height={21} rx={10.5}
           fill="rgba(6,11,20,0.84)"
