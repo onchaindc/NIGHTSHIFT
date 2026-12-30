@@ -78,18 +78,18 @@ export default function PramanVerifyCard({ question, answer }: { question: strin
   };
 
   return (
-    <section aria-label="Praman Desk cross-verification" className="mt-5 overflow-hidden rounded-xl border border-edge bg-panel">
+    <section aria-label="Cross-verification" className="mt-5 overflow-hidden rounded-xl border border-edge bg-panel">
       <div className="border-b border-edge px-4 py-3 sm:px-5">
         <p className="x-label flex items-center gap-1.5">
-          <ShieldCheck size={13} aria-hidden /> 4 · Praman Desk cross-verification
+          <ShieldCheck size={13} aria-hidden /> 4 · Cross-verification
         </p>
       </div>
       <div className="space-y-4 px-4 py-4 sm:px-5">
         <p className="text-[12.5px] leading-relaxed text-ink-soft">
-          A second, independent specialist opines on the same answer before you act on it. The claims below are
-          forwarded to the keyless deterministic verifier operated by Praman Desk (Telegraph miner{" "}
-          <span className="tabular">#{state.kind === "result" ? state.verification.provenance.minerId : "6314"}</span>
-          ). No wallet, no signature, no payment — and the verdict is never edited here.
+          A second specialist opines on the same answer before you act on it. The claims below are forwarded to a
+          live keyless verifier on the Telegraph network (a registry lookup is re-read by our own registry miner; other
+          answers use the live verifier resolved from the node catalog). No wallet, no signature, no payment — and the
+          verdict is never edited here.
         </p>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -123,11 +123,11 @@ export default function PramanVerifyCard({ question, answer }: { question: strin
         >
           {state.kind === "verifying" ? (
             <>
-              <Loader2 size={13} className="animate-spin" aria-hidden /> Verifying with Praman Desk…
+              <Loader2 size={13} className="animate-spin" aria-hidden /> Verifying…
             </>
           ) : (
             <>
-              <ShieldCheck size={13} aria-hidden /> Verify with Praman Desk
+              <ShieldCheck size={13} aria-hidden /> Run cross-check
             </>
           )}
         </button>
@@ -149,7 +149,7 @@ export default function PramanVerifyCard({ question, answer }: { question: strin
               ) : (
                 <CircleAlert size={13} aria-hidden />
               )}
-              Praman Desk verdict: {state.verification.verdict}
+              Verifier verdict: {state.verification.verdict}
             </p>
             <p className="mt-1 text-ink-soft">
               Verified {state.verification.counts.verified} · contradicted {state.verification.counts.contradicted} ·

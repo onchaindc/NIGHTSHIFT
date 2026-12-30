@@ -278,7 +278,7 @@ describe("report builder", () => {
     expect(md).toContain("Service assurance report — Coinbase");
     expect(md).toContain("SIMULATED");
     expect(md).toContain("$250");
-    expect(md).toContain("Praman Desk");
+    expect(md).toContain("live Telegraph cross-check miner");
     expect(md).toContain("0x57cfbeb7");
     expect(md).toContain("nightshift-netmonitor");
     expect(md).toContain("EXAMPLE SLA terms");

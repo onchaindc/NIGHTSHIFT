@@ -8,6 +8,7 @@ import {
   type AskRequestSpec,
 } from "@/lib/terminal/ask";
 import { refererIntent } from "@/lib/terminal/referer-intent";
+import { resolvePinnedNativeBody } from "@/lib/terminal/native";
 
 /**
  * POST /api/terminal/preview — the UNPAID pre-flight of the terminal.
@@ -71,12 +72,32 @@ export async function POST(req: Request) {
     // Local input validation failed: nothing is sent to the node.
     return NextResponse.json({ status: "invalid", detail: assembled.error, request: { error: assembled.error } }, { status: 400 });
   }
-  const requestPreview = { path: assembled.urlPath, body: assembled.body };
+  let requestPreview: { path: string; body: unknown } = { path: assembled.urlPath, body: assembled.body };
 
   // The Terminal pays from the user's wallet. Prefer the escrow rail when the
   // node offers it so Ethereum Sepolia test USDC can pay without requiring a
   // separate Base Sepolia balance.
-  const probe = await probeAsk(spec, { preferEscrow: true });
+  let probe = await probeAsk(spec, { preferEscrow: true });
+
+  // A pinned canonical ask can be refused by the node with 503 "could not
+  // route" even when the miner's native form is accepted. Retry once in the
+  // native pinned form (the miner's own endpoint + payload) when the catalog
+  // names a single endpoint for that intent; the paid request then uses the
+  // same native body.
+  if (
+    spec.minerId &&
+    probe.kind === "rejected" &&
+    (probe.status === 503 || /could not route this question now/i.test(probe.text))
+  ) {
+    const native = await resolvePinnedNativeBody(spec.minerId, spec);
+    if (native) {
+      const nativeProbe = await probeAsk({ rawBody: native.body, minerId: native.minerId }, { preferEscrow: true });
+      if (nativeProbe.kind === "challenge") {
+        probe = nativeProbe;
+        requestPreview = { path: `/engine/v1/ask/${encodeURIComponent(native.minerId)}`, body: native.body };
+      }
+    }
+  }
 
   switch (probe.kind) {
     case "challenge": {

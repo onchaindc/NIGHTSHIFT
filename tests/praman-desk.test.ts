@@ -79,11 +79,11 @@ describe("praman client", () => {
     expect(result.provenance.minerId).toBe(PRAMAN_MINER_ID);
     expect(result.provenance.minerId).toBe("6314");
     expect(result.provenance.minerSlug).toBe(PRAMAN_MINER_SLUG);
-    expect(result.provenance.baseUrl).toBe("https://praman-desk.vercel.app");
+    expect(result.provenance.baseUrl).toBe("https://praman-desk-live.vercel.app");
 
-    const [url, reqInit] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("https://praman-desk.vercel.app/api/agent/verify-output");
-    expect(JSON.parse(reqInit?.body as string)).toEqual({ question: "q", answer: "a" });
+    const verifyCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/api/agent/verify-output"))!;
+    expect(String(verifyCall[0])).toBe("https://praman-desk-live.vercel.app/api/agent/verify-output");
+    expect(JSON.parse(verifyCall[1]?.body as string)).toEqual({ question: "q", answer: "a" });
   });
 
   it("honours the PRAMAN_DESK_BASE_URL override", async () => {
@@ -121,8 +121,8 @@ describe("praman client", () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => jsonResponse(LIVE_PAYLOAD));
     vi.stubGlobal("fetch", fetchMock);
     await verifyOutputWithPraman({ question: "  ", answer: "" });
-    const reqInit = fetchMock.mock.calls[0]![1];
-    expect(JSON.parse(reqInit?.body as string)).toEqual({});
+    const verifyCall = fetchMock.mock.calls.find(([u]) => String(u).includes("/api/agent/verify-output"))!;
+    expect(JSON.parse(verifyCall[1]?.body as string)).toEqual({});
   });
 });
 
@@ -170,6 +170,6 @@ describe("verify-output route", () => {
     const res = await verifyPOST(routeRequest({ question: "q", answer: "a" }));
     expect(res.status).toBe(502);
     const body = (await res.json()) as { error: string };
-    expect(body.error).toMatch(/Praman Desk unreachable/);
+    expect(body.error).toMatch(/Verifier unreachable/);
   });
 });

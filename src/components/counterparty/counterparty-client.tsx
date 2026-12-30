@@ -5,10 +5,10 @@
  * Terminal's payment rail without re-building any of it:
  *
  *   compose (company + jurisdiction) → probe (the node's UNPAID verdict:
- *   validation error or the live x402 challenge for the pinned
- *   zk-corp-atlas ask) → approval (the exact challenged offer) → pay (the
- *   wallet signs; /api/terminal/challenge + /api/terminal/complete are the
- *   same routes the Terminal uses) → result (the hash-committed answer,
+ *   validation error or the live x402 challenge routed by the node) → approval
+ *   (the exact challenged offer) → pay (the wallet signs;
+ *   /api/terminal/challenge + /api/terminal/complete are the same routes the
+ *   Terminal uses) → result (the hash-committed answer,
  *   classified into verified facts / missing fields / disagreements, with
  *   the receipt and signal verification shown as they actually are).
  *
@@ -649,6 +649,14 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
     return { tone: "idle" as const, title: "Start with a free price check", sub: "Name the company, check the price, approve the exact offer — only then does your wallet pay." };
   })();
 
+  const answeredBy =
+    answer?.receipt?.miner ??
+    (typeof answer?.body?.miner === "string"
+      ? answer.body.miner
+      : typeof answer?.body?.miner_id === "string"
+        ? answer.body.miner_id
+        : null);
+
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
       <Link href="/minds" className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-faint transition-colors hover:text-ink">
@@ -663,7 +671,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       </p>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-ink-faint">
         <span className="inline-flex items-center gap-1.5">
-          <Building2 size={12} aria-hidden /> {guarantees.miner ? <>provider pinned: <span className="text-ink-soft">{guarantees.miner}</span></> : <>provider: <span className="text-ink-soft">automatic routing</span></>}
+          <Building2 size={12} aria-hidden /> {answeredBy ? <>answered by: <span className="text-ink-soft">{answeredBy}</span></> : guarantees.miner ? <>provider pinned: <span className="text-ink-soft">{guarantees.miner}</span></> : <>provider: <span className="text-ink-soft">automatic routing</span></>}
         </span>
         <span className="inline-flex items-center gap-1.5">
           intent: <span className="text-ink-soft">{guarantees.intent}</span>
@@ -911,6 +919,10 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
               <p className="x-label">3 · Answer &amp; verification</p>
             </div>
             <div className="space-y-4 px-4 py-4 sm:px-5">
+              <p className="text-[12.5px] text-ink-soft">
+                Answered by <span className="text-ink">{answeredBy ?? "the network"}</span>
+                {answer.receipt?.intent ? <> for <span className="tabular text-ink">{answer.receipt.intent}</span></> : null}.
+              </p>
               {/* verification banner — exactly as checked, never assumed */}
               {analysis?.kind === "analyzed" ? (
                 <div
@@ -1040,6 +1052,8 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
               {/* receipt + signal — the payment's paper trail, one tap away */}
               <ReportDisclosure title="Receipt &amp; signal">
                 <dl className="grid gap-x-6 gap-y-1 text-[12px] sm:grid-cols-[150px_1fr]">
+                  <dt className="text-ink-faint">Answered by</dt>
+                  <dd className="break-all text-ink">{answer.receipt?.miner ?? answeredBy ?? "—"}</dd>
                   <dt className="text-ink-faint">Receipt hash</dt>
                   <dd className="break-all tabular text-ink">{answer.receipt?.receipt_hash ? shortHash(answer.receipt.receipt_hash) : "—"}</dd>
                   <dt className="text-ink-faint">Settlement</dt>

@@ -19,6 +19,7 @@ export interface ReportVerification {
   sha256Seal: string;
   summary: string | null;
   model: string | null;
+  provenance?: { minerId: string; minerSlug: string; baseUrl: string; fetchedAt: string };
 }
 
 export interface ReportInvestigation {
@@ -112,10 +113,13 @@ export function buildServiceReport(input: ServiceReportInput): string {
   lines.push("## 4 · Verify — independent cross-check (#55 companion)");
   lines.push("");
   if (input.verification) {
-    lines.push(`- Verifier: Praman Desk (Telegraph miner #6314, independently operated)${input.verification.model ? ` · model ${input.verification.model}` : ""}.`);
+    const provider = input.verification.provenance
+      ? `miner #${input.verification.provenance.minerId} (${input.verification.provenance.minerSlug}) at ${input.verification.provenance.baseUrl}`
+      : "live Telegraph cross-check miner";
+    lines.push(`- Verifier: ${provider}${input.verification.model ? ` · model ${input.verification.model}` : ""}.`);
     lines.push(`- Verdict: **${input.verification.verdict}** (approved: ${input.verification.approved}) · verified ${input.verification.counts.verified} / contradicted ${input.verification.counts.contradicted} / missing evidence ${input.verification.counts.missingEvidence}.`);
     if (input.verification.summary) lines.push(`- Verifier summary: "${input.verification.summary}".`);
-    lines.push(`- Bundle seal: ${input.verification.sha256Seal} (the verifier's bundle seal, not a hash of this report).`);
+    lines.push(`- Verifier seal: ${input.verification.sha256Seal} (the verifier's seal, not a hash of this report).`);
     lines.push("- The verdict is shown verbatim; NIGHTSHIFT never edits or re-grades it.");
   } else {
     lines.push("- Independent verification not run. Run it from the workflow before acting on the quantified claim.");
