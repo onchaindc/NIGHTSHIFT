@@ -2,7 +2,7 @@
 
 import { usePrivy, useWallets, useConnectWallet, useCreateWallet, useSendTransaction } from "@privy-io/react-auth";
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Check, Wallet, Plus, LogOut, ArrowDownToLine, ArrowUpFromLine, X, Coins, RefreshCw } from "lucide-react";
+import { Copy, Check, Wallet, Plus, LogOut, ArrowDownToLine, ArrowUpFromLine, X, Coins, RefreshCw, ArrowRight, Terminal, ShoppingBag, History } from "lucide-react";
 
 import { ModalShell } from "@/components/overlay/modal";
 import { SpendAllowance } from "@/components/wallet/spend-allowance";
@@ -129,7 +129,7 @@ function WalletCard({
           ? `${syncedAgo}s ago`
           : `${Math.round(syncedAgo / 60)}m ago`;
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-edge bg-panel p-6 shadow-sm">
+    <div className="relative overflow-hidden rounded-2xl border border-edge bg-gradient-to-br from-panel via-panel to-teal/[0.04] p-6 shadow-sm">
       <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -156,7 +156,7 @@ function WalletCard({
 
       <div className="mt-5 flex flex-wrap items-baseline gap-x-6 gap-y-3">
         <div>
-          <p className="text-[28px] font-semibold tabular leading-none tracking-tight text-ink">
+          <p className="text-[34px] font-semibold tabular leading-none tracking-tight text-ink">
             {telegraphUsdc === null ? "…" : telegraphUsdc}
           </p>
           <p className="mt-1 text-[11px] font-medium uppercase tracking-wider text-ink-faint">
@@ -605,6 +605,14 @@ export default function FundsPage() {
   const [syncing, setSyncing] = useState(false);
   const [lastSynced, setLastSynced] = useState<number | null>(null);
   const [syncStalled, setSyncStalled] = useState(false);
+  // Privy may never become ready when no app id is configured on this
+  // deployment. Say so instead of holding a skeleton forever.
+  const [readyTimedOut, setReadyTimedOut] = useState(false);
+  useEffect(() => {
+    if (ready) return;
+    const t = setTimeout(() => setReadyTimedOut(true), 6000);
+    return () => clearTimeout(t);
+  }, [ready]);
 
   const embedded = wallets.find((w) => w.walletClientType === "privy");
   const external = wallets.find((w) => w.walletClientType !== "privy");
@@ -760,8 +768,26 @@ export default function FundsPage() {
 
   if (!ready) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-16">
-        <p aria-live="polite" className="text-[13px] text-ink-faint">Loading wallet…</p>
+      <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+        {readyTimedOut ? (
+          <div className="rounded-2xl border border-edge bg-panel px-5 py-6 sm:px-6">
+            <p className="x-tag !mt-0 border border-edge bg-panel-2">WALLET</p>
+            <h1 className="x-display-1 mt-3 text-ink">Wallet</h1>
+            <p role="status" className="mt-3 max-w-[56ch] text-[13px] leading-relaxed text-ink-soft">
+              Wallet sign-in is not ready yet. This deployment may be missing its wallet app id, or the wallet
+              service is slow. Reload the page to try again.
+            </p>
+            <button type="button" onClick={() => window.location.reload()} className="btn-quiet mt-4 !min-h-9 !px-4 !text-[12.5px]">
+              <RefreshCw size={12} aria-hidden /> Reload
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="h-[168px] rounded-3xl border border-edge bg-panel motion-safe:animate-pulse" />
+            <div className="mt-5 h-[260px] rounded-2xl border border-edge bg-panel motion-safe:animate-pulse" />
+            <p aria-live="polite" className="sr-only">Loading wallet…</p>
+          </>
+        )}
       </div>
     );
   }
@@ -774,24 +800,35 @@ export default function FundsPage() {
   const secondaryKind = secondary === embedded ? "in-app" : "connected";
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <p className="x-tag">WALLET</p>
-          <h1 className="x-display-1 mt-3 text-ink">Wallet</h1>
+    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+      {/* Hero — same voice as the Overview: a real title, a quiet wash, and
+          the one action that belongs to this page (log out). */}
+      <header className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-8 sm:px-8 sm:py-10">
+        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-teal/10 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-20 -left-16 size-64 rounded-full bg-amber/10 blur-3xl" />
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
+        <div className="relative flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          <div className="max-w-[56ch]">
+            <p className="x-tag !mt-0 border border-edge bg-panel-2">WALLET</p>
+            <h1 className="x-display-1 mt-3 text-ink">Wallet</h1>
+            <p className="mt-3 max-w-[50ch] text-[13.5px] leading-relaxed text-ink-soft">
+              The token your asks spend, the credit they draw from, and the allowance that caps them. One summary,
+              the enforced limits, and nothing you do not need.
+            </p>
+          </div>
+          {(embedded || external) && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-edge bg-panel px-3.5 py-2 text-[13px] text-ink-soft transition-colors hover:border-ink-faint hover:text-ink disabled:opacity-50"
+            >
+              <LogOut size={14} strokeWidth={1.8} />
+              {loggingOut ? "…" : "Log out"}
+            </button>
+          )}
         </div>
-        {(embedded || external) && (
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-edge bg-panel px-3.5 py-2 text-[13px] text-ink-soft transition-colors hover:border-ink-faint hover:text-ink disabled:opacity-50"
-          >
-            <LogOut size={14} strokeWidth={1.8} />
-            {loggingOut ? "…" : "Log out"}
-          </button>
-        )}
-      </div>
+      </header>
 
       {/* ONE wallet summary card. A second wallet, when present, is a compact
           row — never a second card repeating the same presentation. */}
@@ -823,21 +860,38 @@ export default function FundsPage() {
             )}
           </>
         ) : (
-          <div className="rounded-2xl border border-dashed border-edge bg-panel px-6 py-8">
-            <p className="text-[14px] font-medium text-ink">No wallet connected yet.</p>
-            <p className="mt-1.5 max-w-[52ch] text-[12.5px] leading-relaxed text-ink-soft">
-              Create an in-app wallet that stays with your account, or connect MetaMask, WalletConnect or another
-              external wallet. Balances appear here once one exists.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button type="button" onClick={handleCreateInApp} disabled={creating} className="btn-primary !min-h-9 !px-4 disabled:opacity-60">
-                <Plus size={13} aria-hidden />
-                {creating ? "Creating…" : "Create in-app wallet"}
-              </button>
-              <button type="button" onClick={handleConnectExternal} className="btn-quiet !min-h-9 !px-4">
-                <Wallet size={13} aria-hidden />
-                Connect wallet
-              </button>
+          <div className="relative overflow-hidden rounded-2xl border border-dashed border-edge bg-panel px-6 py-8">
+            <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 size-48 rounded-full bg-teal/10 blur-3xl" />
+            <div className="relative">
+              <span className="grid size-10 place-items-center rounded-xl border border-edge bg-panel-2 text-teal">
+                <Wallet size={18} strokeWidth={1.8} aria-hidden />
+              </span>
+              <p className="mt-4 text-[16px] font-medium text-ink">No wallet connected yet.</p>
+              <p className="mt-1.5 max-w-[56ch] text-[12.5px] leading-relaxed text-ink-soft">
+                Create an in-app wallet that stays with your account, or connect MetaMask, WalletConnect or another
+                external wallet. Balances, spend credit and the allowance appear here once one exists.
+              </p>
+              <ol className="mt-4 grid gap-2 text-[11.5px] text-ink-faint sm:grid-cols-3">
+                <li className="rounded-lg border border-edge bg-panel-2/60 px-3 py-2">
+                  <span className="tabular mr-1.5 text-teal">01</span>Create or connect a wallet
+                </li>
+                <li className="rounded-lg border border-edge bg-panel-2/60 px-3 py-2">
+                  <span className="tabular mr-1.5 text-teal">02</span>Mint free test USDC
+                </li>
+                <li className="rounded-lg border border-edge bg-panel-2/60 px-3 py-2">
+                  <span className="tabular mr-1.5 text-teal">03</span>Ask the network and pay from it
+                </li>
+              </ol>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={handleCreateInApp} disabled={creating} className="btn-primary !min-h-9 !px-4 disabled:opacity-60">
+                  <Plus size={13} aria-hidden />
+                  {creating ? "Creating…" : "Create in-app wallet"}
+                </button>
+                <button type="button" onClick={handleConnectExternal} className="btn-quiet !min-h-9 !px-4">
+                  <Wallet size={13} aria-hidden />
+                  Connect wallet
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -865,11 +919,63 @@ export default function FundsPage() {
       {/* Spending: what pays (your credit) and the enforced allowance. The
           deployment's own wallet and the transaction history are NOT the
           user's business here — they were noise this page kept repeating. */}
-      <section aria-label="Spending controls" className="mt-8 space-y-3">
-        <h2 className="x-label !mt-0">SPENDING</h2>
-        <CreditCard sessionSignedIn={!!primary} />
-        <EscrowCard sessionSignedIn={!!primary} address={primary?.address ?? null} />
-        <SpendAllowance />
+      <section aria-label="Spending controls" className="mt-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="x-label !mt-0">SPENDING</h2>
+          <span className="text-[11px] text-ink-faint">Read live from the node&apos;s ledger and the spend gates</span>
+        </div>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <CreditCard sessionSignedIn={!!primary} />
+          <SpendAllowance />
+          <div className="lg:col-span-2">
+            <EscrowCard sessionSignedIn={!!primary} address={primary?.address ?? null} />
+          </div>
+        </div>
+      </section>
+
+      {/* Put it to work — the three places a funded wallet is spent. */}
+      <section aria-label="Where to spend" className="mt-8">
+        <h2 className="x-label !mt-0">PUT IT TO WORK</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          {[
+            {
+              href: "/terminal",
+              icon: Terminal,
+              title: "Ask the network",
+              copy: "Pay per answer from your spend credit. Free modes stay open regardless.",
+            },
+            {
+              href: "/buyer",
+              icon: ShoppingBag,
+              title: "Buyer Desk",
+              copy: "Buy calls from other teams' miners. Every purchase lands in the ledger.",
+            },
+            {
+              href: "/activity",
+              icon: History,
+              title: "Your activity",
+              copy: "Every ask you ran, what it cost and the receipts behind it.",
+            },
+          ].map((l) => {
+            const Icon = l.icon;
+            return (
+              <a
+                key={l.href}
+                href={l.href}
+                className="x-card x-card-link group flex h-full flex-col px-4 py-4"
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="grid size-8 place-items-center rounded-lg bg-panel-2 text-ink-faint transition-colors group-hover:bg-teal/10 group-hover:text-teal">
+                    <Icon size={14} strokeWidth={1.8} aria-hidden />
+                  </span>
+                  <ArrowRight size={13} aria-hidden className="text-ink-faint transition-transform group-hover:translate-x-0.5" />
+                </span>
+                <span className="mt-3 text-[13px] font-medium text-ink transition-colors group-hover:text-teal">{l.title}</span>
+                <span className="mt-1 text-[11.5px] leading-relaxed text-ink-faint">{l.copy}</span>
+              </a>
+            );
+          })}
+        </div>
       </section>
 
       {showDeposit && (
