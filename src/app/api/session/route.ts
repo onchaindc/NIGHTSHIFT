@@ -16,6 +16,8 @@ import {
   userSessionsAvailable,
   userSignInMessageValid,
 } from "@/lib/api/auth";
+import { isVercelRuntime } from "@/lib/storage";
+import { newVisitorId, paymentMode, visitorIdFromRequest, visitorSetCookie } from "@/lib/payments/treasury";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,8 +37,9 @@ export const dynamic = "force-dynamic";
  *    before.
  *
  * GET /api/session - the CURRENT session from the cookies themselves (never
- * any secret): { mode: "operator" | "user" | "anonymous" | "unavailable",
- * address? }.
+ * any secret): { mode: "operator" | "user" | "visitor" | "anonymous" |
+ * "unavailable", address? }. "visitor" is a Treasury Mode caller with no
+ * wallet: sponsored by the treasury, owned by its random visitor cookie.
  *
  * DELETE /api/session - sign out (clears both cookies).
  *
@@ -50,14 +53,33 @@ export async function GET(req: NextRequest) {
   const operatorAvailable = !!expectedOperatorCookieValue();
   const operatorCookie = operatorCookieFromHeader(req.headers.get("cookie"));
   const operatorOk = requestAuthorizedFromParts("", operatorCookie);
-  if (operatorOk) return NextResponse.json({ mode: "operator" });
+  // Every response says which payment mode is active, so a page can word
+  // its paid buttons honestly (sponsored now, or wallet-funded).
+  const payments = await paymentMode();
+  if (operatorOk) return NextResponse.json({ mode: "operator", payments });
   const userAddress = userAddressFromRequest(req);
-  if (userAddress && isPayerAddress(userAddress)) return NextResponse.json({ mode: "operator" });
-  if (userAddress) return NextResponse.json({ mode: "user", address: userAddress });
-  if (!operatorAvailable && !userSessionsAvailable()) {
-    return NextResponse.json({ mode: "unavailable" });
+  if (userAddress && isPayerAddress(userAddress)) return NextResponse.json({ mode: "operator", payments });
+  if (userAddress) return NextResponse.json({ mode: "user", address: userAddress, payments });
+
+  // Treasury Mode: a visitor with no wallet is a first-class caller of paid
+  // runs — the treasury pays. It gets a random HttpOnly visitor cookie that
+  // owns the runs it starts (never a wallet, never any key material). The
+  // cookie is issued here, on the session check every page makes on load, so
+  // it exists before the first paid request.
+  if (payments === "treasury" && userSessionsAvailable()) {
+    const existing = visitorIdFromRequest(req);
+    if (existing) return NextResponse.json({ mode: "visitor", address: existing, payments });
+    const id = newVisitorId();
+    const res = NextResponse.json({ mode: "visitor", address: `visitor:${id}`, payments });
+    const secure = isVercelRuntime() || req.headers.get("x-forwarded-proto") === "https" || req.nextUrl.protocol === "https:";
+    res.headers.append("set-cookie", visitorSetCookie(id, secure));
+    return res;
   }
-  return NextResponse.json({ mode: "anonymous" });
+
+  if (!operatorAvailable && !userSessionsAvailable()) {
+    return NextResponse.json({ mode: "unavailable", payments });
+  }
+  return NextResponse.json({ mode: "anonymous", payments });
 }
 
 export async function POST(req: NextRequest) {

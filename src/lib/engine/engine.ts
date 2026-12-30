@@ -197,12 +197,24 @@ export interface CreateTaskInput {
   /** Marks the result public by construction (see TaskRecord.publicResult):
    * unpaid preflight evidence that anonymous callers may read in full. */
   publicResult?: boolean;
+  /**
+   * Treasury Mode grant from paidRunGate: the deployment's treasury wallet
+   * sponsors this run. The engine then (1) caps the run at the grant's
+   * per-run limit whatever ceiling the caller asked for, (2) never parks it
+   * for approval — a visitor cannot approve anything — and (3) marks the
+   * task `funding: "treasury"` so no in-app credit is debited for it.
+   */
+  treasury?: { reservationId: string; runLimitCents: number };
 }
 
 export async function createTask(input: CreateTaskInput, deps: EngineDeps = defaultDeps()): Promise<TaskRecord> {
   const goal = (input.goal || "").trim();
   if (!goal) throw new EngineError("goal is required");
-  const limitUsdCents = Math.round(input.spendLimitUsdCents ?? defaultSpendLimit());
+  const requestedLimitCents = Math.round(input.spendLimitUsdCents ?? defaultSpendLimit());
+  const limitUsdCents =
+    input.treasury && Number.isFinite(input.treasury.runLimitCents) && input.treasury.runLimitCents > 0
+      ? Math.min(requestedLimitCents, Math.round(input.treasury.runLimitCents))
+      : requestedLimitCents;
   if (!Number.isFinite(limitUsdCents) || limitUsdCents <= 0) {
     throw new EngineError("spend limit must be greater than zero");
   }
@@ -234,7 +246,7 @@ export async function createTask(input: CreateTaskInput, deps: EngineDeps = defa
     spend: { limitUsdCents, spentUsdCents: 0, entries: [] },
     permissions: {
       allowedActions: ["telegraph.ask", "telegram.notify", "chain.read"],
-      requiresApproval: input.requiresApproval ?? false,
+      requiresApproval: (input.requiresApproval ?? false) && !input.treasury,
       maxRetries: 2,
     },
     criteria,
@@ -242,6 +254,9 @@ export async function createTask(input: CreateTaskInput, deps: EngineDeps = defa
     error: null,
     origin: input.origin,
     ...(input.owner ? { owner: input.owner.toLowerCase() } : {}),
+    ...(input.treasury
+      ? { funding: "treasury" as const, treasury: { reservationId: input.treasury.reservationId } }
+      : {}),
     ...(input.jobType ? { jobType: input.jobType } : {}),
     ...(input.publicResult ? { publicResult: true } : {}),
     ...(input.watch ? { watch: input.watch } : {}),

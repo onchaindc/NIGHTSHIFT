@@ -17,7 +17,7 @@ import {
 import type { TaskRecord } from "@/lib/engine/types";
 import { useRunWatchdog } from "@/components/minds/run-watchdog";
 import RunFlow from "@/components/minds/run-flow";
-import { WalletSignIn, type SessionState } from "@/components/wallet-sign-in";
+import { WalletSignIn, paidRunsOpen, sessionOwnsRun, type SessionState } from "@/components/wallet-sign-in";
 import type { CapabilityReport } from "@/lib/minds/capability-runner";
 import type { BitcoinMiningReport } from "@/lib/bitcoinmining/report";
 import { openTaskStream } from "@/components/minds/task-stream";
@@ -42,7 +42,7 @@ export interface BitcoinMiningGuarantees {
   probedAt?: string;
 }
 
-type Session = "loading" | "anonymous" | "user" | "operator" | "unavailable";
+type Session = "loading" | "anonymous" | "user" | "visitor" | "operator" | "unavailable";
 
 const ZONES = ["HB_WEST", "HB_NORTH", "HB_SOUTH", "HB_HOUSTON", "LZ_WEST", "LZ_NORTH", "LZ_SOUTH", "LZ_HOUSTON"];
 
@@ -122,13 +122,17 @@ export default function BitcoinMiningClient({ guarantees }: { guarantees: Bitcoi
   const [redacted, setRedacted] = useState(false);
   const [acting, setActing] = useState<"approve" | "reject" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const signedIn = session === "operator" || session === "user";
-  // Approval authority: the operator, or the wallet that owns THIS run. The
-  // server enforces the same rule; this keeps the UI honest up front instead
-  // of letting a wallet session click a button the run will refuse.
-  const canAct =
-    session === "operator" ||
-    (session === "user" && !!sessionAddress && !!task?.owner && task.owner.toLowerCase() === sessionAddress);
+  // Paid runs are open to the operator, a signed-in wallet, or — under
+  // Treasury Mode — a visitor with no wallet (the treasury sponsors it).
+  const signedIn = paidRunsOpen(session);
+  const [payments, setPayments] = useState<SessionState["payments"]>(undefined);
+  // Sponsored = the treasury pays and no approval step follows (the operator
+  // keeps the approval gate for its own runs).
+  const sponsored = session !== "operator" && payments === "treasury";
+  // Approval authority: the operator, or the wallet / visitor that owns THIS
+  // run. The server enforces the same rule; this keeps the UI honest up front
+  // instead of letting a session click a button the run will refuse.
+  const canAct = sessionOwnsRun(session, sessionAddress, task?.owner);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const approveGraceUntil = useRef(0);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -145,8 +149,21 @@ export default function BitcoinMiningClient({ guarantees }: { guarantees: Bitcoi
   // WalletSignIn reports the session it loads; both wallet users and the
   // operator unlock the paid path, anonymous keeps the public view.
   const handleSession = useCallback((next: SessionState) => {
-    setSession(next.mode === "operator" ? "operator" : next.mode === "user" ? "user" : next.mode === "unavailable" ? "unavailable" : next.mode === "loading" ? "loading" : "anonymous");
+    setSession(
+      next.mode === "operator"
+        ? "operator"
+        : next.mode === "user"
+          ? "user"
+          : next.mode === "visitor"
+            ? "visitor"
+            : next.mode === "unavailable"
+              ? "unavailable"
+              : next.mode === "loading"
+                ? "loading"
+                : "anonymous",
+    );
     setSessionAddress(next.address ?? null);
+    setPayments(next.payments);
   }, []);
 
   const stopPolling = useCallback(() => {
@@ -472,8 +489,13 @@ export default function BitcoinMiningClient({ guarantees }: { guarantees: Bitcoi
               className="btn-primary !min-h-10"
             >
               {starting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArrowRight size={14} aria-hidden />}
-              {mode === "free" ? "Run free preflight" : "Build plan & request approval"}
+              {mode === "free" ? "Run free preflight" : sponsored ? "Run paid intel" : "Build plan & request approval"}
             </button>
+            {mode === "intel" && sponsored && (
+              <p className="text-[11.5px] leading-relaxed text-ink-soft" data-testid="sponsored-note">
+                Sponsored by the NIGHTSHIFT treasury — no wallet needed, up to 10 paid runs a day.
+              </p>
+            )}
             <p className="text-[11.5px] text-ink-faint">
               {mode === "intel" && !signedIn ? (
                 <button
@@ -568,7 +590,8 @@ export default function BitcoinMiningClient({ guarantees }: { guarantees: Bitcoi
           <span className="x-label !mt-0">Operator access</span>
           {signedIn ? (
             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-teal">
-              <span aria-hidden className="size-1.5 rounded-full bg-teal" /> {session === "operator" ? "Signed in" : "Wallet linked"}
+              <span aria-hidden className="size-1.5 rounded-full bg-teal" />{" "}
+              {session === "operator" ? "Signed in" : session === "visitor" ? "Treasury Mode" : "Wallet linked"}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-faint">
@@ -651,7 +674,9 @@ export default function BitcoinMiningClient({ guarantees }: { guarantees: Bitcoi
           ) : (
             <>
               <p className="text-[12px] leading-relaxed text-ink-soft">
-                Free preflights are open. Sign in with your wallet to approve a paid run and read its full report.
+                {sponsored
+                  ? "Treasury Mode: paid runs are sponsored by the NIGHTSHIFT treasury and start right away — no wallet needed. Link one to keep your runs under your own history."
+                  : "Free preflights are open. Sign in with your wallet to approve a paid run and read its full report."}
               </p>
               <div className="mt-2.5">
                 <WalletSignIn onSession={handleSession} />

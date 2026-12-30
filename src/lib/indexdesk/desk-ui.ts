@@ -257,7 +257,7 @@ export function deskSnapshot(body: unknown): DeskTaskSnapshot {
 /* Session + restricted view                                           */
 /* ------------------------------------------------------------------ */
 
-export type DeskSession = "loading" | "anonymous" | "user" | "operator" | "unavailable";
+export type DeskSession = "loading" | "anonymous" | "user" | "visitor" | "operator" | "unavailable";
 
 /**
  * Read the operator session from GET /api/status. "anonymous" is a valid,

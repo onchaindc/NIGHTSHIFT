@@ -18,7 +18,7 @@ import { openTaskStream } from "@/components/minds/task-stream";
 import { REPORT_STATUS_DOT } from "@/components/minds/status-chip";
 import RunFlow, { fmtUsd } from "@/components/minds/run-flow";
 import { SampleFill } from "@/components/sample-fill";
-import { WalletSignIn, type SessionState } from "@/components/wallet-sign-in";
+import { WalletSignIn, paidRunsOpen, sessionOwnsRun, type SessionState } from "@/components/wallet-sign-in";
 import type { CapabilityReport } from "@/lib/minds/capability-runner";
 
 /**
@@ -65,7 +65,7 @@ export interface CapabilityConsoleProps {
   probedAt?: string;
 }
 
-type Session = "loading" | "anonymous" | "user" | "operator" | "unavailable";
+type Session = "loading" | "anonymous" | "user" | "visitor" | "operator" | "unavailable";
 
 const TERMINAL = new Set(["completed", "failed", "rejected", "blocked"]);
 
@@ -146,12 +146,16 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
   const [sessionAddress, setSessionAddress] = useState<string | null>(null);
   const [acting, setActing] = useState<"approve" | "reject" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const signedIn = session === "operator" || session === "user";
-  // Approval authority: the operator, or the wallet that owns THIS run. The
-  // server enforces the same rule; this keeps the UI honest up front.
-  const canAct =
-    session === "operator" ||
-    (session === "user" && !!sessionAddress && !!task?.owner && task.owner.toLowerCase() === sessionAddress);
+  // Paid runs are open to the operator, a signed-in wallet, or — under
+  // Treasury Mode — a visitor with no wallet (the treasury sponsors it).
+  const signedIn = paidRunsOpen(session);
+  const [payments, setPayments] = useState<SessionState["payments"]>(undefined);
+  // Sponsored = the treasury pays and no approval step follows (the operator
+  // keeps the approval gate for its own runs).
+  const sponsored = session !== "operator" && payments === "treasury";
+  // Approval authority: the operator, or the wallet / visitor that owns THIS
+  // run. The server enforces the same rule; this keeps the UI honest up front.
+  const canAct = sessionOwnsRun(session, sessionAddress, task?.owner);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const approveGraceUntil = useRef(0);
   const topRef = useRef<HTMLDivElement>(null);
@@ -162,8 +166,21 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
   // WalletSignIn reports the session it loads (wallet user, operator, or
   // anonymous); both unlock the paid path, anonymous keeps the public view.
   const handleSession = useCallback((next: SessionState) => {
-    setSession(next.mode === "operator" ? "operator" : next.mode === "user" ? "user" : next.mode === "unavailable" ? "unavailable" : next.mode === "loading" ? "loading" : "anonymous");
+    setSession(
+      next.mode === "operator"
+        ? "operator"
+        : next.mode === "user"
+          ? "user"
+          : next.mode === "visitor"
+            ? "visitor"
+            : next.mode === "unavailable"
+              ? "unavailable"
+              : next.mode === "loading"
+                ? "loading"
+                : "anonymous",
+    );
     setSessionAddress(next.address ?? null);
+    setPayments(next.payments);
   }, []);
 
   useEffect(() => {
@@ -458,7 +475,9 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
               {
                 value: "intel" as const,
                 title: `Paid answers — up to ${fmtUsd(ceilingUsdCents / 100)}`,
-                body: "Waits for your approval; a failed route is re-routed once automatically.",
+                body: sponsored
+                  ? "Sponsored by the treasury, starts right away; a failed route is re-routed once automatically."
+                  : "Waits for your approval; a failed route is re-routed once automatically.",
               },
             ].map((opt) => {
               const on = mode === opt.value;
@@ -503,8 +522,13 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
               className="btn-primary !min-h-10"
             >
               {starting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArrowRight size={14} aria-hidden />}
-              {mode === "free" ? "Run free preflight" : "Build plan & request approval"}
+              {mode === "free" ? "Run free preflight" : sponsored ? "Run paid intel" : "Build plan & request approval"}
             </button>
+            {mode === "intel" && sponsored && (
+              <p className="text-[11.5px] leading-relaxed text-ink-soft" data-testid="sponsored-note">
+                Sponsored by the NIGHTSHIFT treasury — no wallet needed, up to 10 paid runs a day.
+              </p>
+            )}
             {mode === "intel" && !signedIn && (
               <button
                 type="button"
@@ -647,7 +671,8 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
           <span className="x-label !mt-0">Operator access</span>
           {signedIn ? (
             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-teal">
-              <span aria-hidden className="size-1.5 rounded-full bg-teal" /> {session === "operator" ? "Signed in" : "Wallet linked"}
+              <span aria-hidden className="size-1.5 rounded-full bg-teal" />{" "}
+              {session === "operator" ? "Signed in" : session === "visitor" ? "Treasury Mode" : "Wallet linked"}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-faint">
@@ -658,8 +683,10 @@ export default function CapabilityConsole({ slug, name, mindStatus, ceilingUsdCe
         <div className="border-t border-edge px-4 py-3 sm:px-5">
           <WalletSignIn onSession={handleSession} />
           <p className="mt-3 border-t border-edge pt-3 text-[11px] leading-relaxed text-ink-faint">
-            Paid runs sign exact x402 offers after the approval gate; every committed answer is re-derived against its node
-            signal before the report is written.{probedAt ? ` Capability matrix probed unpaid ${probedAt.slice(0, 10)}.` : ""}{" "}
+            {sponsored
+              ? "Under Treasury Mode paid runs are sponsored by the NIGHTSHIFT treasury and start right away, capped per run and per day; every committed answer is re-derived against its node signal before the report is written."
+              : "Paid runs sign exact x402 offers after the approval gate; every committed answer is re-derived against its node signal before the report is written."}
+            {probedAt ? ` Capability matrix probed unpaid ${probedAt.slice(0, 10)}.` : ""}{" "}
             <Link href="/minds" className="text-teal hover:underline">
               All Minds
             </Link>

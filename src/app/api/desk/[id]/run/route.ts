@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { callerIdentity } from "@/lib/api/auth";
-import { paidRunGate } from "@/lib/api/userSpend";
+import { paidRunGate, type TreasuryGrant } from "@/lib/api/userSpend";
 import { EngineError } from "@/lib/engine/engine";
 import { auditDesk, getDeskInvestigation, saveDeskInvestigation } from "@/lib/desk/store";
 import { createDeskRun, planDeskCapabilities, reportDeskInvestigation, syncDeskInvestigation } from "@/lib/desk/orchestrate";
@@ -78,6 +78,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // Paid runs draw on the shared payer wallet, so they pass the same
     // per-user daily cap as every Mind; free runs cost nothing and skip it.
     let owner: string | null = null;
+    let treasury: TreasuryGrant | undefined;
     if (mode === "intel") {
       const ceilingCents =
         typeof body.spendLimitUsdCents === "number" && body.spendLimitUsdCents > 0
@@ -86,6 +87,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const gate = await paidRunGate(req, `${DESK_TYPE_LABEL[inv.type].toLowerCase()} intelligence`, ceilingCents);
       if (gate.kind === "deny") return NextResponse.json({ error: gate.error }, { status: gate.status });
       owner = gate.userAddress ?? inv.owner;
+      treasury = gate.treasury;
     } else {
       owner = inv.owner;
     }
@@ -95,7 +97,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         ? Math.round(body.spendLimitUsdCents)
         : inv.spendLimitUsdCents;
 
-    const { task } = await createDeskRun(inv, mode, { spendLimitUsdCents, actor, owner });
+    const { task } = await createDeskRun(inv, mode, { spendLimitUsdCents, actor, owner, treasury });
     return NextResponse.json(
       {
         task,
@@ -103,7 +105,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         note:
           task.state === "awaiting_approval"
             ? "awaiting_approval: approve the exact plan below (or on Approvals) before any ask is signed"
-            : "free run accepted: probes only, nothing is signed",
+            : mode === "intel"
+              ? "paid run accepted: sponsored by the treasury, executing now"
+              : "free run accepted: probes only, nothing is signed",
       },
       { status: 202 },
     );

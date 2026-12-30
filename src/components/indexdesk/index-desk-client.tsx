@@ -37,7 +37,7 @@ import { openTaskStream } from "@/components/minds/task-stream";
 import { useRunWatchdog } from "@/components/minds/run-watchdog";
 import RunFlow from "@/components/minds/run-flow";
 import type { TaskRecord } from "@/lib/engine/types";
-import { WalletSignIn, type SessionState } from "@/components/wallet-sign-in";
+import { WalletSignIn, paidRunsOpen, sessionOwnsRun, type SessionState } from "@/components/wallet-sign-in";
 import { SampleFill } from "@/components/sample-fill";
 import {
   deskHrefWithTask,
@@ -127,12 +127,16 @@ export default function IndexDeskClient({ guarantees }: { guarantees: IndexDeskG
   const [rawTask, setRawTask] = useState<TaskRecord | null>(null);
   const [acting, setActing] = useState<"approve" | "reject" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const signedIn = session === "operator" || session === "user";
-  // Approval authority: the operator, or the wallet that owns THIS run. The
-  // server enforces the same rule; this keeps the UI honest up front.
-  const canAct =
-    session === "operator" ||
-    (session === "user" && !!sessionAddress && !!snap?.owner && snap.owner.toLowerCase() === sessionAddress);
+  // Paid runs are open to the operator, a signed-in wallet, or — under
+  // Treasury Mode — a visitor with no wallet (the treasury sponsors it).
+  const signedIn = paidRunsOpen(session);
+  const [payments, setPayments] = useState<SessionState["payments"]>(undefined);
+  // Sponsored = the treasury pays and no approval step follows (the operator
+  // keeps the approval gate for its own runs).
+  const sponsored = session !== "operator" && payments === "treasury";
+  // Approval authority: the operator, or the wallet / visitor that owns THIS
+  // run. The server enforces the same rule; this keeps the UI honest up front.
+  const canAct = sessionOwnsRun(session, sessionAddress, snap?.owner);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   // The approval gate IS the payment confirmation. Planning can take tens of
@@ -158,8 +162,21 @@ export default function IndexDeskClient({ guarantees }: { guarantees: IndexDeskG
   // WalletSignIn reports the session it loads; both wallet users and the
   // operator unlock the paid path, anonymous keeps the public view.
   const handleSession = useCallback((next: SessionState) => {
-    setSession(next.mode === "operator" ? "operator" : next.mode === "user" ? "user" : next.mode === "unavailable" ? "unavailable" : next.mode === "loading" ? "loading" : "anonymous");
+    setSession(
+      next.mode === "operator"
+        ? "operator"
+        : next.mode === "user"
+          ? "user"
+          : next.mode === "visitor"
+            ? "visitor"
+            : next.mode === "unavailable"
+              ? "unavailable"
+              : next.mode === "loading"
+                ? "loading"
+                : "anonymous",
+    );
     setSessionAddress(next.address ?? null);
+    setPayments(next.payments);
   }, []);
 
   const stopPolling = useCallback(() => {
@@ -677,9 +694,11 @@ export default function IndexDeskClient({ guarantees }: { guarantees: IndexDeskG
               <p className="mt-1.5 text-[11px] text-ink-faint">
                 {mode === "intel" && !signedIn
                   ? "Paid intel needs the operator session above; running it anonymously is refused."
-                  : mode === "intel"
-                    ? "Plans one paid ask per verified dimension and waits for approval."
-                    : "Probes and declared inputs only; nothing is purchased."}
+                  : mode === "intel" && sponsored
+                    ? "Sponsored by the NIGHTSHIFT treasury: one paid ask per verified dimension, started right away — no wallet needed, up to 10 paid runs a day."
+                    : mode === "intel"
+                      ? "Plans one paid ask per verified dimension and waits for approval."
+                      : "Probes and declared inputs only; nothing is purchased."}
               </p>
             </div>
             {mode === "intel" && (

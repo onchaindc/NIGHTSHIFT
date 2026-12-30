@@ -7,8 +7,26 @@ import { LogIn, LogOut, ShieldCheck, Wallet } from "lucide-react";
 import { buildUserSignInMessage } from "@/lib/api/signInMessage";
 
 export interface SessionState {
-  mode: "operator" | "user" | "anonymous" | "unavailable" | "loading";
+  /** "visitor": a Treasury Mode caller with no wallet — paid runs are
+   * sponsored for it and it owns the runs it starts (see paidRunsOpen). */
+  mode: "operator" | "user" | "visitor" | "anonymous" | "unavailable" | "loading";
   address?: string;
+  /** Which payment mode the server is in: "treasury" (sponsored) or "user" (wallet-funded). */
+  payments?: "treasury" | "user";
+}
+
+export type SessionMode = SessionState["mode"];
+
+/** True when paid runs are open to this session: the operator, a signed-in wallet, or a Treasury Mode visitor. */
+export function paidRunsOpen(mode: SessionMode): boolean {
+  return mode === "operator" || mode === "user" || mode === "visitor";
+}
+
+/** True when this session may act on a run it owns (approve, resume): the wallet or visitor that started it, or the operator. */
+export function sessionOwnsRun(mode: SessionMode, address: string | null | undefined, owner: string | null | undefined): boolean {
+  if (mode === "operator") return true;
+  if (mode !== "user" && mode !== "visitor") return false;
+  return !!address && !!owner && owner.toLowerCase() === address.toLowerCase();
 }
 
 /**
@@ -28,8 +46,8 @@ export function WalletSignIn({ onSession, compact = false }: { onSession?: (s: S
   const refresh = useCallback(async () => {
     try {
       const res = await fetch("/api/session", { cache: "no-store" });
-      const body = (await res.json()) as { mode?: SessionState["mode"]; address?: string };
-      const next: SessionState = { mode: body.mode ?? "anonymous", address: body.address };
+      const body = (await res.json()) as { mode?: SessionState["mode"]; address?: string; payments?: SessionState["payments"] };
+      const next: SessionState = { mode: body.mode ?? "anonymous", address: body.address, payments: body.payments };
       setSession(next);
       onSession?.(next);
     } catch {
@@ -141,7 +159,13 @@ export function WalletSignIn({ onSession, compact = false }: { onSession?: (s: S
           </>
         )}
       </div>
-      {!label && session.mode !== "unavailable" && (
+      {!label && session.mode === "visitor" && (
+        <p className="text-[11.5px] leading-relaxed text-ink-soft" data-testid="treasury-notice">
+          Treasury Mode: paid runs are sponsored by the NIGHTSHIFT treasury — no wallet needed. Linking a wallet is
+          optional and keeps your runs under your own history. One signature, once per device; not a transaction.
+        </p>
+      )}
+      {!label && session.mode !== "unavailable" && session.mode !== "visitor" && (
         <p className="text-[11.5px] leading-relaxed text-ink-soft">
           One signature, once per device: it proves this wallet is yours. Not a transaction — no funds move, no gas.
         </p>

@@ -6,6 +6,7 @@ import { Copy, Check, Wallet, Plus, LogOut, ArrowDownToLine, ArrowUpFromLine, X,
 
 import { ModalShell } from "@/components/overlay/modal";
 import { SpendAllowance } from "@/components/wallet/spend-allowance";
+import { TreasuryModeCard } from "@/components/wallet/treasury-mode";
 import { formatMicroUsd } from "@/lib/telegraph/ledger";
 
 const SEPOLIA_RPCS = [
@@ -788,6 +789,8 @@ export default function FundsPage() {
             <p aria-live="polite" className="sr-only">Loading wallet…</p>
           </>
         )}
+        {/* Sponsored payments are worth saying even while wallet sign-in is unavailable. */}
+        <TreasuryModeCard />
       </div>
     );
   }
@@ -829,6 +832,10 @@ export default function FundsPage() {
           )}
         </div>
       </header>
+
+      {/* Treasury Mode: paid requests are sponsored — said here first, before
+          any wallet is asked for. Renders nothing once payments are user-funded again. */}
+      <TreasuryModeCard />
 
       {/* ONE wallet summary card. A second wallet, when present, is a compact
           row — never a second card repeating the same presentation. */}

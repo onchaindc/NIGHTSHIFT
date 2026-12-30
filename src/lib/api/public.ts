@@ -8,6 +8,7 @@ import {
   requestAuthorizedFromParts,
   type CallerIdentity,
 } from "@/lib/api/auth";
+import { treasuryVisitorAddresses } from "@/lib/payments/treasury";
 
 /**
  * Public read projection for task and investigation records.
@@ -99,12 +100,22 @@ export function taskOwnedBy(task: TaskRecord, address: string): boolean {
   return (payerOf(task) ?? "").toLowerCase() === want;
 }
 
+/**
+ * True when a Treasury Mode visitor on this request owns the task. Visitors
+ * run without a wallet, so their ownership is the visitor identity the gate
+ * stamped as owner (see treasuryVisitorAddresses). Nothing when the mode is off.
+ */
+function visitorOwns(req: Request, task: TaskRecord): boolean {
+  return treasuryVisitorAddresses(req).some((address) => taskOwnedBy(task, address));
+}
+
 /** Present tasks with the right fidelity for the caller's authorization.
  *
  * Identity-aware since multi-user: the operator sees everything; a signed-in
  * wallet user sees their OWN tasks in full (owner matches their session
  * address) and everyone else's tasks only as the public projection; an
- * anonymous caller sees only public projections, as before. */
+ * anonymous caller sees only public projections, as before — except that a
+ * Treasury Mode visitor sees the runs it sponsored for itself in full. */
 export function tasksForCaller(req: Request, tasks: TaskRecord[]): { tasks: TaskRecord[]; redacted: boolean } {
   const identity = callerIdentity(req);
   if (identity.kind === "operator") return { tasks, redacted: false };
@@ -122,9 +133,10 @@ export function tasksForCaller(req: Request, tasks: TaskRecord[]): { tasks: Task
   // crosses the gate in full. The marker stays fail-closed for the whole
   // anonymous list — it says "you are seeing the public projection scope",
   // even when every record happened to be public (or the list is empty).
+  const visitor = treasuryVisitorAddresses(req).length > 0;
   return {
-    tasks: tasks.map((t) => (t.publicResult ? t : publicTaskView(t))),
-    redacted: true,
+    tasks: tasks.map((t) => (t.publicResult || (visitor && visitorOwns(req, t)) ? t : publicTaskView(t))),
+    redacted: !visitor,
   };
 }
 
@@ -135,6 +147,7 @@ export function taskForCaller(req: Request, task: TaskRecord): { task: TaskRecor
   if (identity.kind === "user" && taskOwnedBy(task, identity.address)) {
     return { task, redacted: false };
   }
+  if (identity.kind === "anonymous" && visitorOwns(req, task)) return { task, redacted: false };
   if (task.publicResult) return { task, redacted: false };
   return { task: publicTaskView(task), redacted: true };
 }

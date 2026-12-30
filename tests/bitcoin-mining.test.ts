@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { CAPABILITIES } from "@/lib/minds/capabilities";
@@ -177,9 +177,17 @@ describe("Bitcoin Mining Intelligence report", () => {
 
 describe("Bitcoin Mining Intelligence API boundary", () => {
   const originalToken = process.env.NIGHTSHIFT_API_TOKEN;
+  const originalTreasury = process.env.NIGHTSHIFT_TREASURY_MODE;
+  // User-funded payments (the mode we switch back to): Treasury Mode is
+  // the deployment default and has its own suite (treasury-mode.test.ts).
+  beforeEach(() => {
+    process.env.NIGHTSHIFT_TREASURY_MODE = "0";
+  });
   afterEach(() => {
     if (originalToken === undefined) delete process.env.NIGHTSHIFT_API_TOKEN;
     else process.env.NIGHTSHIFT_API_TOKEN = originalToken;
+    if (originalTreasury === undefined) delete process.env.NIGHTSHIFT_TREASURY_MODE;
+    else process.env.NIGHTSHIFT_TREASURY_MODE = originalTreasury;
   });
 
   const req = (body: unknown) =>

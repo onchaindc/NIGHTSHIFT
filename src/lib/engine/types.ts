@@ -483,7 +483,14 @@ export interface TaskRecord {
    * approve its plan, since the owner IS the human in the loop for that task.
    */
   owner?: string;
-  /** Set when jobType is protocol_watch; carries the watch run context. */
+  /**
+   * "treasury" when the deployment's treasury wallet sponsored this run
+   * (Treasury Mode): the caller's in-app credit is never debited for it and
+   * the run counts towards the treasury's daily spending cap instead.
+   */
+  funding?: "treasury";
+  /** Treasury Mode bookkeeping: the daily-ledger reservation this run consumed. */
+  treasury?: { reservationId: string };
   watch?: WatchRef;
   /**
    * Set when jobType is terminal_request: the facts of the interactive paid

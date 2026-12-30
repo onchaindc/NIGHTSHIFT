@@ -1,5 +1,6 @@
 import { persistence } from "@/lib/storage";
 import { isPayerAddress } from "@/lib/api/auth";
+import { getTask } from "@/lib/engine/store";
 
 /**
  * The per-user in-app spend credit — the wallet the user actually pays with.
@@ -98,6 +99,13 @@ export async function debitCreditsForRun(
 ): Promise<CreditLedger | null> {
   const ownerAddr = (owner ?? "").trim();
   if (!ownerAddr || isPayerAddress(ownerAddr)) return null;
+  // Treasury Mode: a sponsored run is paid by the deployment wallet, so it
+  // never debits the caller's credit — whatever the payment mode is NOW (a
+  // run started under Treasury Mode and finished after the operator switched
+  // back must still not be charged). Visitors are not wallets at all.
+  if (!/^0x[0-9a-fA-F]{40}$/.test(ownerAddr)) return null;
+  const funded = await getTask(taskId).catch(() => null);
+  if (funded?.funding === "treasury") return null;
   const amount = Math.round(amountUsdCents);
   if (!Number.isFinite(amount) || amount === 0) return null;
   return persistence().updateNamed<CreditLedger>(kvName(ownerAddr), (current) => {

@@ -20,9 +20,14 @@ const payerAccount = privateKeyToAccount(payerKey);
 const otherKey = generatePrivateKey();
 const otherAccount = privateKeyToAccount(otherKey);
 
+const ORIGINAL_TREASURY = process.env.NIGHTSHIFT_TREASURY_MODE;
+
+// User-funded payments (the mode we switch back to): Treasury Mode is the
+// deployment default and has its own suite (treasury-mode.test.ts).
 beforeEach(() => {
   process.env.NIGHTSHIFT_API_TOKEN = "test-session-secret";
   process.env.TELEGRAPH_EVM_PRIVATE_KEY = payerKey;
+  process.env.NIGHTSHIFT_TREASURY_MODE = "0";
 });
 
 afterEach(() => {
@@ -30,6 +35,8 @@ afterEach(() => {
   else process.env.NIGHTSHIFT_API_TOKEN = ORIGINAL_TOKEN;
   if (ORIGINAL_KEY === undefined) delete process.env.TELEGRAPH_EVM_PRIVATE_KEY;
   else process.env.TELEGRAPH_EVM_PRIVATE_KEY = ORIGINAL_KEY;
+  if (ORIGINAL_TREASURY === undefined) delete process.env.NIGHTSHIFT_TREASURY_MODE;
+  else process.env.NIGHTSHIFT_TREASURY_MODE = ORIGINAL_TREASURY;
 });
 
 function walletRequest(address: string): NextRequest {

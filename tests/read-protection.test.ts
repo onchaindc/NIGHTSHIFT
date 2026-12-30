@@ -102,8 +102,11 @@ const withCookie = (url: string) => req(url, { cookie: `${OPERATOR_COOKIE}=${exp
 
 let dataRoot: string | null = null;
 
+// User-funded payments (the mode we switch back to): Treasury Mode is the
+// deployment default and has its own suite (treasury-mode.test.ts).
 beforeEach(async () => {
   process.env.NIGHTSHIFT_API_TOKEN = TOKEN;
+  process.env.NIGHTSHIFT_TREASURY_MODE = "0";
   // Isolated per-test data directory: the store persists to disk, so each
   // test starts from a genuinely empty store.
   const dir = await mkdtemp(path.join(os.tmpdir(), "ns-read-protection-"));
@@ -115,6 +118,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.NIGHTSHIFT_API_TOKEN;
+  delete process.env.NIGHTSHIFT_TREASURY_MODE;
   delete process.env.NIGHTSHIFT_DATA_DIR;
   resetStore();
   if (dataRoot) await rm(dataRoot, { recursive: true, force: true });

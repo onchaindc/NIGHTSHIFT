@@ -35,32 +35,38 @@ describe("operator token comparison", () => {
 });
 
 describe("GET /api/session", () => {
+  const originalTreasury = process.env.NIGHTSHIFT_TREASURY_MODE;
+  // User-funded payments (the mode we switch back to): Treasury Mode is
+  // the deployment default and has its own suite (treasury-mode.test.ts).
   beforeEach(() => {
     process.env.NIGHTSHIFT_API_TOKEN = "session-test-token";
+    process.env.NIGHTSHIFT_TREASURY_MODE = "0";
   });
   afterEach(() => {
     if (ORIGINAL === undefined) delete process.env.NIGHTSHIFT_API_TOKEN;
     else process.env.NIGHTSHIFT_API_TOKEN = ORIGINAL;
+    if (originalTreasury === undefined) delete process.env.NIGHTSHIFT_TREASURY_MODE;
+    else process.env.NIGHTSHIFT_TREASURY_MODE = originalTreasury;
   });
 
   it("reports anonymous without a cookie", async () => {
     const res = await GET(sessionRequest());
-    expect(await res.json()).toEqual({ mode: "anonymous" });
+    expect(await res.json()).toEqual({ mode: "anonymous", payments: "user" });
   });
 
   it("reports operator for the derived cookie and anonymous for a forged one", async () => {
     const cookie = expectedOperatorCookieValue();
     const ok = await GET(sessionRequest({ cookie: `ns_operator=${cookie}` }));
-    expect(await ok.json()).toEqual({ mode: "operator" });
+    expect(await ok.json()).toEqual({ mode: "operator", payments: "user" });
 
     const forged = await GET(sessionRequest({ cookie: "ns_operator=deadbeef" }));
-    expect(await forged.json()).toEqual({ mode: "anonymous" });
+    expect(await forged.json()).toEqual({ mode: "anonymous", payments: "user" });
   });
 
   it("reports unavailable when no operator token is configured", async () => {
     delete process.env.NIGHTSHIFT_API_TOKEN;
     const res = await GET(sessionRequest());
-    expect(await res.json()).toEqual({ mode: "unavailable" });
+    expect(await res.json()).toEqual({ mode: "unavailable", payments: "user" });
   });
 });
 

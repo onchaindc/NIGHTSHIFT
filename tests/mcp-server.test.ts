@@ -28,17 +28,24 @@ const ACCESS_ADDR = "0xdddddddddddddddddddddddddddddddddddddddd4";
 
 let savedToken: string | undefined;
 let savedPrivKey: string | undefined;
+let savedTreasury: string | undefined;
 
 beforeAll(() => {
   savedToken = process.env.NIGHTSHIFT_API_TOKEN;
   savedPrivKey = process.env.TELEGRAPH_EVM_PRIVATE_KEY;
   process.env.NIGHTSHIFT_API_TOKEN = TOKEN;
   delete process.env.TELEGRAPH_EVM_PRIVATE_KEY;
+  // User-funded payments (the mode we switch back to): Treasury Mode is
+  // the deployment default and has its own suite (treasury-mode.test.ts).
+  savedTreasury = process.env.NIGHTSHIFT_TREASURY_MODE;
+  process.env.NIGHTSHIFT_TREASURY_MODE = "0";
 });
 
 afterAll(() => {
   if (savedToken === undefined) delete process.env.NIGHTSHIFT_API_TOKEN;
   else process.env.NIGHTSHIFT_API_TOKEN = savedToken;
+  if (savedTreasury === undefined) delete process.env.NIGHTSHIFT_TREASURY_MODE;
+  else process.env.NIGHTSHIFT_TREASURY_MODE = savedTreasury;
   if (savedPrivKey !== undefined) process.env.TELEGRAPH_EVM_PRIVATE_KEY = savedPrivKey;
 });
 

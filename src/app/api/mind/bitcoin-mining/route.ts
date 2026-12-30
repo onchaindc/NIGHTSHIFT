@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 
 import { paidRunGate, type PaidRunGate, requestedSpendCeilingCents } from "@/lib/api/userSpend";
+import { releaseTreasuryUse } from "@/lib/payments/treasury";
 import { tasksForCaller } from "@/lib/api/public";
 import { listTasks } from "@/lib/engine/store";
 import { createTask, defaultDeps, reapIfStalled, runTask } from "@/lib/engine/engine";
@@ -78,6 +79,8 @@ export async function POST(req: NextRequest) {
     try {
       blockHeight = await fetchLatestBlockHeight();
     } catch (err) {
+      // Nothing was created, so the sponsored use goes back.
+      if (gate.treasury) void releaseTreasuryUse(gate.treasury.reservationId);
       return NextResponse.json(
         {
           error: `${err instanceof Error ? err.message : "latest block lookup failed"}; supply blockHeight explicitly`,
@@ -97,7 +100,11 @@ export async function POST(req: NextRequest) {
     });
     planned = planBitcoinMining(objective, mode);
   } catch (err) {
-    if (err instanceof BitcoinInputError) return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof BitcoinInputError) {
+      // Nothing was created, so the sponsored use goes back.
+      if (gate.treasury) void releaseTreasuryUse(gate.treasury.reservationId);
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     throw err;
   }
 
@@ -112,6 +119,7 @@ export async function POST(req: NextRequest) {
       publicResult: mode === "free",
       origin: { source: "web" },
       ...(gate.operator ? {} : gate.userAddress ? { owner: gate.userAddress } : {}),
+      ...(gate.treasury ? { treasury: gate.treasury } : {}),
       jobType: "capability_run",
       plan: planned.steps,
       criteria: planned.criteria,
@@ -119,9 +127,11 @@ export async function POST(req: NextRequest) {
         `the objective is block ${objective.blockHeight}, ${objective.zone}, settlement interval ${objective.intervalStart}`,
         "exactly three verified dimensions are planned: hashprice/hashrate, BTC spot price and ERCOT LMP; pool concentration and fleet uptime are excluded gaps",
         "the hashprice provider returns sats but no USD rate; the report derives USD from the separately committed BTC price and labels the derivation",
-        mode === "intel"
-          ? "no ask is signed before the operator approves this exact plan; one attempt per dimension under a $0.03 ceiling"
-          : "free mode plans no purchase and can spend nothing by construction",
+        mode !== "intel"
+          ? "free mode plans no purchase and can spend nothing by construction"
+          : gate.treasury
+            ? "sponsored by the NIGHTSHIFT treasury: the run starts right away inside a hard per-run limit; one attempt per dimension under a $0.03 ceiling"
+            : "no ask is signed before the operator approves this exact plan; one attempt per dimension under a $0.03 ceiling",
       ],
     });
 
@@ -146,6 +156,8 @@ export async function POST(req: NextRequest) {
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    // No task was created, so the sponsored use goes back.
+    if (gate.treasury) void releaseTreasuryUse(gate.treasury.reservationId);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
