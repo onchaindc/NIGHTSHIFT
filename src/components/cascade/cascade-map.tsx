@@ -25,6 +25,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Minimize2, Minus, Plus, Scan, X } from "lucide-react";
 
 import { AU_STATES, OCEAN_VIEWBOX } from "@/lib/cascade/australia-geo";
+import { WORLD_LAND } from "@/lib/cascade/world-land";
+import { WORLD_PLACES } from "@/lib/cascade/world-places";
 import { orderLabel, project } from "@/lib/cascade/cascade-ui";
 import type { CascadeEdge, CascadeNode } from "@/lib/cascade/incidents";
 import type { Detonation } from "@/lib/cascade/cascade-ui";
@@ -403,7 +405,9 @@ export function CascadeMap({
     const x1 = Math.max(seed.x, OCEAN_VIEWBOX.width);
     const y0 = Math.min(seed.y, 0);
     const y1 = Math.max(seed.y, OCEAN_VIEWBOX.height);
-    const w = clampW((x1 - x0) * 1.12);
+    // 1.35 keeps the anchor and its chip comfortably inside the frame — a
+    // 1.12 fit put Singapore at the very edge with its label clipped.
+    const w = clampW((x1 - x0) * 1.35);
     const h = w * RATIO;
     flyTo({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, width: w, height: h }, 700);
   }, [discoveryNodes, flyTo]);
@@ -890,7 +894,7 @@ export function CascadeMap({
         viewBox={`${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.width.toFixed(2)} ${vb.height.toFixed(2)}`}
         className={grabbing ? "cg-grabbing" : undefined}
         role="application"
-        aria-label="Interactive map of Australia showing an incident and how its consequences spread. Hover or click a place to preview it. Zoom with the mouse wheel, pinch or the plus and minus controls; drag to pan."
+        aria-label="Interactive map centred on Australia, reaching the wider world: an incident and how its consequences spread, with places beyond Australia plotted at their real positions. Hover or click a place to preview it. Zoom with the mouse wheel, pinch or the plus and minus controls; drag to pan."
         tabIndex={0}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -916,6 +920,13 @@ export function CascadeMap({
           {GRATICULE.map((d) => <path key={d} d={d} vectorEffect="non-scaling-stroke" />)}
         </g>
 
+        {/* the world beyond Australia: every country's real coastline through
+            the same projection as the AU layer, so the two register exactly.
+            Faint on purpose — the incident's continent stays the subject. */}
+        <g data-testid="world-land" fill="var(--cg-land-1)" fillOpacity={0.22} stroke="var(--cg-coast)" strokeOpacity={0.22} strokeWidth={0.8} strokeLinejoin="round" pointerEvents="none">
+          {WORLD_LAND.map((c) => <path key={c.name} d={c.path} vectorEffect="non-scaling-stroke" />)}
+        </g>
+
         {/* coast glow + landmass (real geometry) */}
         <g fill="none" stroke="var(--cg-coast)" strokeWidth={9} opacity={0.14} filter="blur(11px)" pointerEvents="none">
           {AU_STATES.map((s) => <path key={`glow-${s.code}`} d={s.path} />)}
@@ -936,6 +947,46 @@ export function CascadeMap({
             {s.code}
           </text>
         ))}
+
+        {/* The world's named places — every city the engine can anchor to,
+            drawn at its true projected position with its name. At the AU
+            frame they sit off-canvas; zoom or pan beyond Australia and they
+            are the geography a world-anchored run sits among — so a run
+            anchored outside Australia shows the names immediately. Labels
+            scale with the zoom to stay readable from AU out to the world. */}
+        <g pointerEvents="none">
+          {(() => {
+            const named = vb.width > OCEAN_VIEWBOX.width * 1.15 ||
+              (discoveryNodes?.some((n) => n.x < 0 || n.x > OCEAN_VIEWBOX.width || n.y < 0 || n.y > OCEAN_VIEWBOX.height) ?? false);
+            const labelSize = Math.min(150, Math.max(9, vb.width / 60));
+            const dotR = Math.min(4, Math.max(1.3, vb.width / 900));
+            // The anchored city is named by the run's own chip right beside
+            // its pin — its gazetteer label would stack on top of that, so
+            // near the anchor the label yields.
+            const anchor = discoveryNodes?.find((n) => n.depth === 0);
+            const skip = Math.max(60, vb.width / 20);
+            return WORLD_PLACES.map((p) => {
+              const pt = project(p.lng, p.lat);
+              const nearAnchor = anchor && Math.hypot(pt.x - anchor.x, pt.y - anchor.y) < skip;
+              return (
+              <g key={`wp-${p.name}`}>
+                <circle cx={pt.x} cy={pt.y} r={dotR} fill="var(--cg-ink-soft)" fillOpacity={0.55} />
+                {named && !nearAnchor && (
+                  <text
+                    x={pt.x + dotR + 2} y={pt.y + labelSize * 0.34}
+                    fontSize={labelSize} fontWeight={550} textAnchor="start"
+                    fill="rgba(226,220,205,0.4)"
+                    stroke="rgba(5,9,17,0.85)" strokeWidth={labelSize * 0.28} paintOrder="stroke"
+                    style={{ pointerEvents: "none", fontFamily: "var(--font-sans), system-ui, sans-serif" }}
+                  >
+                    {p.name}
+                  </text>
+                )}
+              </g>
+              );
+            });
+          })()}
+        </g>
 
         {/* graph, then simulation overlay, then the discovery overlay */}
         {edges.map((e) => renderEdge(e, false))}
@@ -1045,7 +1096,8 @@ export function CascadeMap({
                       {discoveryAnchorPlace && (n.x < 0 || n.x > OCEAN_VIEWBOX.width || n.y < 0 || n.y > OCEAN_VIEWBOX.height) && (
                         <text
                           x={n.x} y={n.y - r - 6}
-                          fontSize={11} fontWeight={700} textAnchor="middle"
+                          fontSize={Math.min(150, Math.max(11, vb.width / 70))}
+                          fontWeight={700} textAnchor="middle"
                           fill="var(--cg-ink-soft)"
                           stroke="rgba(5,9,17,0.9)" strokeWidth={3.2} paintOrder="stroke"
                         >

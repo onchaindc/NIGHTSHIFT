@@ -20,7 +20,7 @@
  */
 
 import { extractEntities, ORG_OUTLETS, orgDomain, sanitizeEntity } from "@/lib/cascade/engine";
-import { findCountryAnchor, findWorldPlace } from "@/lib/cascade/world-places";
+import { findCountryAnchor, findWorldPlaces } from "@/lib/cascade/world-places";
 
 /* ------------------------------------------------------------------ */
 /* The profile — what the user's own words say about them              */
@@ -228,10 +228,12 @@ export function parseCircumstances(raw: string): CircumstanceProfile {
     }
   }
   // Places beyond Australia: the founder brief is not Australia-only, and a
-  // circumstance naming Singapore or Tokyo must anchor where it says. The
+  // circumstance naming Singapore, Tokyo AND Helsinki parses all of them —
+  // the first one named anchors the run, the rest stay with it. The
   // "location not stated" ocean pin stays for places nobody named.
-  const worldCity = findWorldPlace(text);
-  if (worldCity) places.add(worldCity.name);
+  for (const worldCity of findWorldPlaces(text)) {
+    if (!places.has(worldCity.name)) places.add(worldCity.name);
+  }
   const countryHit = findCountryAnchor(text);
   if (countryHit) places.add(countryHit.country.replace(/\b\w/g, (c) => c.toUpperCase()));
   profile.locations = [...places].slice(0, 3);
@@ -724,7 +726,7 @@ export function circumstanceAnchor(profile: CircumstanceProfile | null): Circums
   // Beyond Australia: resolve the name against real world geography — city
   // first, then a country anchor — before the location can be called unknown.
   for (const key of lower) {
-    const wp = findWorldPlace(key);
+    const wp = findWorldPlaces(key)[0] ?? null;
     if (wp) {
       const display = named.find((p) => p.toLowerCase() === key) ?? wp.name;
       return { lng: wp.lng, lat: wp.lat, place: display, declaredUnknown: false, world: true };

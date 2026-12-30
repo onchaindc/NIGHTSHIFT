@@ -93,7 +93,10 @@ describe("circumstances parsing — the user's own words", () => {
 
   it("parses places beyond Australia — a circumstance naming them must anchor where it says, never at the unknown-ocean pin", () => {
     const p = parseCircumstances("I run a data centre in Singapore serving banking customers in Tokyo and Helsinki.");
+    // Every named place parses, not just the first match.
     expect(p.locations).toContain("Singapore");
+    expect(p.locations).toContain("Tokyo");
+    expect(p.locations).toContain("Helsinki");
     const a = circumstanceAnchor(p);
     expect(a.declaredUnknown).toBe(false);
     expect(a.world).toBe(true);
