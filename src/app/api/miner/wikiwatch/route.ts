@@ -38,7 +38,7 @@ export interface WikiRevision {
 
 export interface WikiWatchAnswer {
   available: boolean;
-  verdict: "watched" | "no_new_revisions" | "page_not_identified" | "page_missing" | "upstream_error";
+  verdict: "answered" | "watched" | "no_new_revisions" | "page_not_identified" | "page_missing" | "upstream_error";
   page: string | null;
   canonicalPage: string | null;
   revisions: WikiRevision[];
@@ -159,18 +159,110 @@ async function watchPage(page: string, limit: number): Promise<WikiWatchAnswer> 
   }
 }
 
+/** RESEARCH_QUERY_GENERAL's canonical ask: a `question` param with no page
+ *  named. Finds the best-matching Wikipedia article and answers from its
+ *  lead section, returning the intent's published fields (answer, sources,
+ *  source_count, brief) with the article as the source of record. The
+ *  question is never answered from memory: if Wikipedia has no matching page
+ *  the verdict says so. */
+async function researchQuestion(question: string): Promise<WikiWatchAnswer> {
+  const envelope = (partial: Partial<WikiWatchAnswer> & Pick<WikiWatchAnswer, "verdict" | "confidence" | "reason">): WikiWatchAnswer => {
+    const out: WikiWatchAnswer = {
+      available: false,
+      page: null,
+      canonicalPage: null,
+      revisions: [],
+      latestRevision: null,
+      pageUrl: null,
+      source_count: null,
+      sources: [],
+      brief: null,
+      retrieved_at: new Date().toISOString(),
+      answer: null,
+      ...partial,
+    };
+    if (out.pageUrl) {
+      out.sources = [out.pageUrl];
+      out.source_count = out.sources.length;
+    }
+    if (out.answer && out.brief == null) {
+      const firstSentence = /^(.{1,160}?[.!?])(\s|$)/.exec(out.answer.replace(/\s+/g, " ").trim());
+      out.brief = firstSentence ? firstSentence[1] : out.answer.replace(/\s+/g, " ").trim().slice(0, 160);
+    }
+    return out;
+  };
+  try {
+    const searchUrl = `${WIKI_API}?action=query&list=search&srsearch=${encodeURIComponent(question)}&srlimit=1&format=json&formatversion=2`;
+    let sres = await fetch(searchUrl, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+    if (sres.status === 403 || sres.status === 429) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      sres = await fetch(searchUrl, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+    }
+    if (!sres.ok) {
+      return envelope({ verdict: "upstream_error", confidence: 0, reason: `MediaWiki search returned HTTP ${sres.status} — no answer is invented from a failed read.` });
+    }
+    const sbody = (await sres.json()) as { query?: { search?: Array<{ title?: string }> } };
+    const title = sbody.query?.search?.[0]?.title;
+    if (!title) {
+      return envelope({ verdict: "page_not_identified", confidence: 0.4, reason: `Wikipedia has no article matching the question — nothing is guessed.` });
+    }
+    const extractUrl = `${WIKI_API}?action=query&prop=extracts&exintro=1&explaintext=1&redirects=1&titles=${encodeURIComponent(title)}&format=json&formatversion=2`;
+    let eres = await fetch(extractUrl, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+    if (eres.status === 403 || eres.status === 429) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      eres = await fetch(extractUrl, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+    }
+    if (!eres.ok) {
+      return envelope({ verdict: "upstream_error", confidence: 0, reason: `MediaWiki extract read returned HTTP ${eres.status} — no answer is invented from a failed read.` });
+    }
+    const ebody = (await eres.json()) as { query?: { pages?: Array<{ title?: string; extract?: string; missing?: boolean }> } };
+    const result = ebody.query?.pages?.[0];
+    if (!result || result.missing) {
+      return envelope({ verdict: "page_missing", confidence: 0.6, reason: `Wikipedia article "${title}" could not be read — nothing is guessed.` });
+    }
+    const canonical = result.title ?? title;
+    const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(canonical.replace(/\s/g, "_"))}`;
+    const extract = (result.extract ?? "").replace(/\s+/g, " ").trim();
+    if (!extract) {
+      return envelope({ verdict: "page_missing", confidence: 0.5, page: title, canonicalPage: canonical, pageUrl, reason: `Wikipedia article "${canonical}" has no readable lead section.` });
+    }
+    const answer = extract.length > 900 ? `${extract.slice(0, 900).replace(/\s+\S*$/, "")}…` : extract;
+    return envelope({
+      verdict: "answered",
+      available: true,
+      page: title,
+      canonicalPage: canonical,
+      pageUrl,
+      confidence: 0.72,
+      reason: `Answered from the lead section of the English Wikipedia article "${canonical}" (read live from the MediaWiki API); the article URL is the source.`,
+      answer,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return envelope({ verdict: "upstream_error", confidence: 0, reason: msg.includes("aborted") ? "MediaWiki read timed out after 10s" : msg });
+  }
+}
+
 // Exported for hermetic tests (vitest calls the handler directly with a
 // stubbed global fetch); the served route is the minerRoute-wrapped GET.
 export async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   // RESEARCH_QUERY_GENERAL's request builder sends `question`; the `query`
   // alias is kept for existing callers.
-  const query = (url.searchParams.get("query") ?? url.searchParams.get("question") ?? url.searchParams.get("q") ?? "").trim();
+  const question = (url.searchParams.get("question") ?? "").trim();
+  const query = (url.searchParams.get("query") ?? question ?? url.searchParams.get("q") ?? "").trim();
   const explicit = url.searchParams.get("page");
   const limitRaw = Number(url.searchParams.get("limit") ?? "10");
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 25) : 10;
   const page = extractPageTitle(query, explicit);
   if (!page) {
+    // Canonical research ask: answer the question from Wikipedia's best
+    // matching article. A plain `query` with no page keeps the strict
+    // chronology contract (never guesses a page).
+    if (question) {
+      const body = await cached(`wikiwatch:q:${question.toLowerCase()}:${limit}`, 300_000, () => researchQuestion(question));
+      return NextResponse.json(body, { headers: { "Cache-Control": "public, s-maxage=120, stale-while-revalidate=600" } });
+    }
     return NextResponse.json(
       {
         available: false,

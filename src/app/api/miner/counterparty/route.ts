@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { jsonHeaders, param } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 import { answerCounterparty } from "@/lib/counterparty/miner";
+import { enrichCompany } from "@/lib/counterparty/wikidata";
 
 /**
  * Track 1 specialist — serves the canonical intent B2B_IDENTITY_ENRICHMENT_GENERAL
@@ -27,7 +28,15 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const name = param(url, ["name", "company", "organisation", "organization"]);
   const domain = param(url, ["domain"]);
   const query = param(url, ["query", "q"]);
-  const answer = answerCounterparty({ name, domain, query });
+  let answer = answerCounterparty({ name, domain, query });
+  // B2B_IDENTITY_ENRICHMENT_GENERAL is scored on employee_count for ANY named
+  // company. The verified document index answers first; a company outside it
+  // is enriched from Wikidata (employee count, industry, headquarters,
+  // website) instead of returning null for everything.
+  if (answer.verdict === "entity_not_identified" && (name || domain)) {
+    const enriched = await enrichCompany({ name, domain, query }).catch(() => null);
+    if (enriched) answer = enriched;
+  }
   return NextResponse.json(answer, { headers: jsonHeaders(300, 3600) });
 }
 

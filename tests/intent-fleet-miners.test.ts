@@ -172,7 +172,7 @@ describe("sentiment — SENTIMENT_ANALYSIS_GENERAL", () => {
       `query=${encodeURIComponent('What is the sentiment of this text?')}&text=${encodeURIComponent("The product broke after one day, terrible quality and support refused the refund.")}`,
     );
     expect(body.verdict).toBe("analyzed");
-    expect(body.sentiment).toBe("negative");
+    expect(body.sentiment).toBe("Negative");
     expect(body.score_normalized as number).toBeLessThan(0);
     expect(body.negative_hits as number).toBeGreaterThan(0);
     expect(String(body.answer)).toContain("not an LLM judgment");
@@ -180,7 +180,7 @@ describe("sentiment — SENTIMENT_ANALYSIS_GENERAL", () => {
 
   it("scores a positive sentence positive", async () => {
     const { body } = await call("sentiment", `text=${encodeURIComponent("Excellent service, fast delivery and I love the product. Very happy.")}`);
-    expect(body.sentiment).toBe("positive");
+    expect(body.sentiment).toBe("Positive");
     expect(body.score as number).toBeGreaterThan(0);
   });
 
@@ -198,7 +198,7 @@ describe("sentiment — SENTIMENT_ANALYSIS_GENERAL", () => {
 
   it("is honest about an unmatched text: neutral, low confidence", async () => {
     const { body } = await call("sentiment", `text=${encodeURIComponent("The shipment left the warehouse on the fourth of March.")}`);
-    expect(body.sentiment).toBe("neutral");
+    expect(body.sentiment).toBe("Neutral");
     expect(body.confidence as number).toBeLessThanOrEqual(0.4);
     expect(String(body.answer)).toContain("no lexicon terms matched");
   });

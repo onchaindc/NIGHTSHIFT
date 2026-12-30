@@ -35,6 +35,11 @@ interface DnsAnswer {
   has_record: boolean | null;
   ips: string[];
   resolved_ips: string[];
+  // Records returned for the exact `record_type` that was asked for, read
+  // over DNS-over-HTTPS (A/AAAA/CNAME/MX/NS/TXT/SOA/CAA/SRV/PTR). Kept
+  // separate from the A/AAAA/MX/NS/TXT summary so a requested SOA/CAA/SRV/PTR
+  // is answered truthfully instead of always reading as absent.
+  records: string[];
   source: string;
   retrieved_at: string;
   answer: string | null;
@@ -58,7 +63,8 @@ function answer(partial: Partial<DnsAnswer> & Pick<DnsAnswer, "verdict" | "confi
     has_record: null,
     ips: [],
     resolved_ips: [],
-    source: "system recursive resolvers via node:dns (A/AAAA/MX/NS/TXT/CNAME, read live)",
+    records: [],
+    source: "system recursive resolvers via node:dns (A/AAAA/MX/NS/TXT/CNAME) + Cloudflare DoH for the requested record type (read live)",
     retrieved_at: new Date().toISOString(),
     answer: null,
     ...partial,
@@ -191,6 +197,31 @@ export async function readTxtOverDoh(domain: string): Promise<string[]> {
   });
 }
 
+const DOH_TYPE_CODES: Record<string, number> = { A: 1, NS: 2, CNAME: 5, SOA: 6, PTR: 12, MX: 15, TXT: 16, AAAA: 28, SRV: 33, CAA: 257 };
+
+/** Records of ONE exact type over Cloudflare's 1.1.1.1 DoH JSON API. Returns
+ *  null when the type is not a DNS record type we can query, [] when the name
+ *  has no record of that type (including NXDOMAIN), and the record data
+ *  strings otherwise. This is how SOA, CAA, SRV and PTR are answered — the
+ *  system resolver calls only cover A/AAAA/MX/NS/TXT/CNAME. */
+export async function readTypeOverDoh(domain: string, type: string): Promise<string[] | null> {
+  const upper = type.toUpperCase();
+  const code = DOH_TYPE_CODES[upper];
+  if (!code) return null;
+  return cached(`doh-type:${upper}:${domain.toLowerCase()}`, 5 * 60_000, async () => {
+    const body = await getJson<DohJsonResponse>(
+      `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${encodeURIComponent(upper)}`,
+      4_000,
+      { Accept: "application/dns-json" },
+    );
+    if (body.Status !== 0 && body.Status !== 3) return [];
+    return (body.Answer ?? [])
+      .filter((a) => a.type === code && typeof a.data === "string")
+      .map((a) => (code === 16 ? parseDohTxtAnswer(a.data as string) : (a.data as string)))
+      .filter((t) => t.length > 0);
+  });
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -210,8 +241,19 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   try {
     const recs = await readDnsRecords(domain);
     const { a, aaaa, mx, ns, txt: txtJoined, cname, ttl_seconds: ttl, record_types: types } = recs;
+    // The asked-for record type is read over DoH, so every type the intent
+    // allows (including SOA, CAA, SRV and PTR) is answered from a real lookup.
+    let requestedRecords: string[] | null = null;
+    if (recordType) {
+      try {
+        requestedRecords = await readTypeOverDoh(domain, recordType);
+      } catch {
+        requestedRecords = null;
+      }
+    }
+    const askedFound = requestedRecords !== null && requestedRecords.length > 0;
 
-    if (!types.length) {
+    if (!types.length && !askedFound) {
       return NextResponse.json(
         answer({
           available: true,
@@ -228,9 +270,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     }
 
     // The scored read: does the domain carry the requested record type? With
-    // no type stated, the finding is "has records at all".
+    // no type stated, the finding is "has records at all". When the DoH read
+    // for the requested type succeeded, THAT read is authoritative.
     const hasForType = (t: string | null): boolean => {
       if (!t) return types.length > 0;
+      if (requestedRecords !== null) return requestedRecords.length > 0;
       const upper = t.toUpperCase();
       if (upper === "A") return a.length > 0;
       if (upper === "AAAA") return aaaa.length > 0;
@@ -242,6 +286,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     };
 
     const ipAll = [...a, ...aaaa];
+    const allTypes = askedFound && !types.includes(recordType as string) ? [...types, recordType as string] : types;
     const parts: string[] = [];
     if (a.length) parts.push(`A ${a.join(", ")}`);
     if (aaaa.length) parts.push(`AAAA ${aaaa.join(", ")}`);
@@ -262,14 +307,21 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         txt: txtJoined.slice(0, 12),
         cname,
         ttl_seconds: ttl,
-        record_types: types,
+        record_types: allTypes,
         record_type: recordType,
+        records: requestedRecords ?? [],
         has_record: hasForType(recordType),
         ips: ipAll,
         resolved_ips: ipAll,
         confidence: 0.97,
-        reason: `Resolved live: ${types.join("/")} records present for ${domain}.`,
-        answer: `${domain} resolves with ${parts.join("; ")}.`,
+        reason: recordType
+          ? `Resolved live: ${domain} ${hasForType(recordType) ? `has ${requestedRecords?.length ?? 0} ${recordType} record(s)` : `has no ${recordType} record`}.`
+          : `Resolved live: ${allTypes.join("/")} records present for ${domain}.`,
+        answer: recordType && requestedRecords !== null
+          ? hasForType(recordType)
+            ? `Yes. ${domain} has ${requestedRecords.length} ${recordType} record${requestedRecords.length === 1 ? "" : "s"}: ${requestedRecords.slice(0, 6).join("; ")}.`
+            : `No. ${domain} has no ${recordType} record.`
+          : `${domain} resolves with ${parts.join("; ")}.`,
       }),
       { headers: jsonHeaders(120, 900) },
     );
