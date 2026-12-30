@@ -460,12 +460,18 @@ describe("investigations tool endpoint", () => {
       ...(init.body !== undefined ? { body: init.body } : {}),
     });
 
+  const originalTreasury = process.env.NIGHTSHIFT_TREASURY_MODE;
   beforeEach(() => {
     process.env.NIGHTSHIFT_API_TOKEN = "unit-test-operator-token";
+  // User-funded payments (the mode we switch back to): Treasury Mode is
+  // the deployment default and has its own suite (treasury-mode.test.ts).
+    process.env.NIGHTSHIFT_TREASURY_MODE = "0";
   });
   afterEach(() => {
     if (originalToken === undefined) delete process.env.NIGHTSHIFT_API_TOKEN;
     else process.env.NIGHTSHIFT_API_TOKEN = originalToken;
+    if (originalTreasury === undefined) delete process.env.NIGHTSHIFT_TREASURY_MODE;
+    else process.env.NIGHTSHIFT_TREASURY_MODE = originalTreasury;
   });
 
   it("rejects unauthenticated investigation requests with 401", async () => {

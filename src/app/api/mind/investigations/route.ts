@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 
 import { paidRunGate, type PaidRunGate, requestedSpendCeilingCents } from "@/lib/api/userSpend";
+import { releaseTreasuryUse } from "@/lib/payments/treasury";
 import { tasksForCaller } from "@/lib/api/public";
 import { listTasks } from "@/lib/engine/store";
 import { createTask, runTask, EngineError, defaultDeps } from "@/lib/engine/engine";
@@ -64,6 +65,8 @@ export async function POST(req: NextRequest) {
 
   const planned = planMindInvestigation(objective, mode);
   if (planned.blocker || planned.steps.length === 0) {
+    // Nothing was created, so the sponsored use goes back.
+    if (gate.treasury) void releaseTreasuryUse(gate.treasury.reservationId);
     return NextResponse.json(
       { error: planned.blocker ?? "the objective produced no investigation plan", assumptions: planned.assumptions },
       { status: 422 },
@@ -80,6 +83,7 @@ export async function POST(req: NextRequest) {
       requiresApproval: mode === "intel",
       origin: { source: "web" },
       ...(gate.operator ? {} : gate.userAddress ? { owner: gate.userAddress } : {}),
+      ...(gate.treasury ? { treasury: gate.treasury } : {}),
       jobType: "mind_investigation",
       plan: planned.steps,
       criteria: planned.criteria,
@@ -101,7 +105,11 @@ export async function POST(req: NextRequest) {
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (err instanceof EngineError) return NextResponse.json({ error: message }, { status: 400 });
+    if (err instanceof EngineError) {
+      // No task was created, so the sponsored use goes back.
+      if (gate.treasury) void releaseTreasuryUse(gate.treasury.reservationId);
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

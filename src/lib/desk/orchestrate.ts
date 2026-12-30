@@ -24,6 +24,7 @@ import { createTask, defaultDeps, EngineError } from "@/lib/engine/engine";
 import { getTask, saveTask } from "@/lib/engine/store";
 import { after } from "next/server";
 import type { PlanStep, TaskRecord, VerificationCriteria } from "@/lib/engine/types";
+import type { TreasuryGrant } from "@/lib/payments/treasury";
 import { capabilityKey, DESK_WORKFLOWS, resolveDeskCapability } from "./workflows";
 import { auditDesk, saveDeskInvestigation } from "./store";
 import { declaredInputEvidence, deskSubjectLine } from "./create";
@@ -121,7 +122,7 @@ export function planDeskCapabilities(inv: DeskInvestigation): DeskPlan {
 export async function createDeskRun(
   inv: DeskInvestigation,
   mode: "free" | "intel",
-  opts: { spendLimitUsdCents?: number; actor?: string; owner?: string | null; autoRun?: boolean } = {},
+  opts: { spendLimitUsdCents?: number; actor?: string; owner?: string | null; autoRun?: boolean; treasury?: TreasuryGrant } = {},
 ): Promise<{ task: TaskRecord; accepted: boolean }> {
   const plan = planDeskCapabilities(inv);
   if (plan.capabilities.length === 0) {
@@ -189,12 +190,15 @@ export async function createDeskRun(
     // Ownership follows the file, so the requesting wallet can approve its own
     // run — the same model as Minds and settlement files.
     ...(opts.owner ? { owner: opts.owner.toLowerCase() } : {}),
+    ...(opts.treasury ? { treasury: opts.treasury } : {}),
     assumptions: [
       ...DESK_WORKFLOWS[inv.type].honestyNotes,
       "paid asks are one attempt each, pinned to their provider and refused if the live offer drifts from the approved one",
-      paid
-        ? "nothing is signed until a human approves this exact plan"
-        : "free mode plans no purchase and spends nothing",
+      !paid
+        ? "free mode plans no purchase and spends nothing"
+        : opts.treasury
+          ? "sponsored by the NIGHTSHIFT treasury: asks are signed right away, each inside the run's hard per-run limit"
+          : "nothing is signed until a human approves this exact plan",
     ],
   });
 

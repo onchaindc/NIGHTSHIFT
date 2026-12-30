@@ -3,6 +3,16 @@ import { defaultSpendLimit } from "@/lib/engine/engine";
 import { isPayerAddress, requestAuthorized, userAddressFromRequest } from "@/lib/api/auth";
 import { creditBalanceOf } from "@/lib/wallet/credits";
 import { isVercelRuntime, persistenceMode } from "@/lib/storage";
+import {
+  paymentMode,
+  reserveTreasuryUse,
+  treasurySpendTodayCents,
+  treasuryUnavailableReason,
+  treasuryVisitorAddress,
+  type TreasuryGrant,
+} from "@/lib/payments/treasury";
+
+export type { TreasuryGrant };
 
 /**
  * Per-user daily spend cap for payer-funded paid runs.
@@ -83,21 +93,52 @@ export function requestedSpendCeilingCents(spendLimitUsdCents: number | undefine
 }
 
 export type PaidRunGate =
-  | { kind: "allow"; operator: boolean; userAddress: string | null }
-  | { kind: "deny"; status: 401 | 403 | 503; error: string };
+  | { kind: "allow"; operator: boolean; userAddress: string | null; treasury?: TreasuryGrant }
+  | { kind: "deny"; status: 401 | 403 | 429 | 503; error: string };
 
 /**
- * Shared gate for Mind run routes that can spend: the operator passes, a
- * signed-in wallet user passes when THEIR OWN in-app spend credit covers the
- * run's ceiling AND the per-user daily cap has room (the cap stays as the
- * guard on faucet-funded credit), an anonymous caller is refused. Callers
- * that know the run's exact ceiling pass it as `ceilingCents`; runs whose
- * price is only known later block at 1 cent.
+ * Shared gate for every route that can spend.
+ *
+ * The operator always passes. Otherwise the payment mode decides:
+ *
+ *   TREASURY MODE (the temporary default) — the deployment's treasury wallet
+ *   pays, so no wallet, sign-in or credit is needed. A caller — signed in or
+ *   not — takes one of its daily paid uses (NIGHTSHIFT_TREASURY_DAILY_USES,
+ *   counted per network address on the server, so clearing browser data does
+ *   not reset it) and the run must fit under the deployment-wide daily cap.
+ *   An allowed run comes back with a `treasury` grant that createTask turns
+ *   into a hard per-run spend limit and a "sponsored" mark on the task.
+ *
+ *   USER-FUNDED MODE (NIGHTSHIFT_TREASURY_MODE=0) — the previous behaviour,
+ *   unchanged: a signed-in wallet user passes when THEIR OWN in-app spend
+ *   credit covers the run's ceiling AND the per-user daily cap has room, an
+ *   anonymous caller is refused.
+ *
+ * Callers that know the run's exact ceiling pass it as `ceilingCents`; runs
+ * whose price is only known later block at 1 cent.
  */
 export async function paidRunGate(req: Request, label: string, ceilingCents?: number): Promise<PaidRunGate> {
   if (requestAuthorized(req)) return { kind: "allow", operator: true, userAddress: null };
   const userAddress = userAddressFromRequest(req);
   if (userAddress && isPayerAddress(userAddress)) return { kind: "allow", operator: true, userAddress: null };
+
+  // The one path that takes money reads the stored choice every time, so an
+  // operator's switch is honoured at once on every instance.
+  if ((await paymentMode()) === "treasury") {
+    const unavailable = treasuryUnavailableReason();
+    if (unavailable) return { kind: "deny", status: 503, error: unavailable };
+    // A signed-in wallet keeps its address as the owner (its Activity list
+    // stays its own); a visitor is owned by its visitor identity.
+    const owner = userAddress ?? treasuryVisitorAddress(req);
+    if (!owner) {
+      return { kind: "deny", status: 503, error: "paid runs are disabled: this deployment has no server secret configured. Free modes stay open." };
+    }
+    const spentToday = await treasurySpendTodayCents();
+    const reservation = await reserveTreasuryUse(req, userAddress, spentToday);
+    if (!reservation.ok) return { kind: "deny", status: reservation.status, error: reservation.error };
+    return { kind: "allow", operator: false, userAddress: owner, treasury: reservation.grant };
+  }
+
   if (!userAddress) {
     return {
       kind: "deny",

@@ -15,6 +15,9 @@ const USER_ADDR = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1";
 describe("durable-store guard", () => {
   beforeEach(() => {
     vi.resetModules();
+  // User-funded payments (the mode we switch back to): Treasury Mode is
+  // the deployment default and has its own suite (treasury-mode.test.ts).
+    vi.stubEnv("NIGHTSHIFT_TREASURY_MODE", "0");
   });
   afterEach(() => {
     vi.unstubAllEnvs();

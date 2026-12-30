@@ -312,6 +312,10 @@ Production integrations are enabled through environment configuration. Never com
 | `DATABASE_URL` | Postgres connection string; use a pooled connection URL for serverless deployments where available. |
 | `NIGHTSHIFT_API_TOKEN` | Operator API authorization for privileged operations. |
 | `NIGHTSHIFT_USER_DAILY_SPEND_CENTS` | Optional per-user rolling daily spend cap for payer-funded Mind runs. |
+| `NIGHTSHIFT_TREASURY_MODE` | Treasury Mode (the temporary default when unset): paid runs are sponsored by the treasury wallet, no wallet or sign-in needed, with a per-caller daily allowance and an overall daily cap. Set `0` to return to user-funded payments. |
+| `NIGHTSHIFT_TREASURY_DAILY_USES` | Paid uses per caller per UTC day under Treasury Mode (default 10), enforced on the server. |
+| `NIGHTSHIFT_TREASURY_RUN_LIMIT_CENTS` | Hard spend limit of one sponsored run in USD cents (default 25). |
+| `NIGHTSHIFT_TREASURY_DAILY_CAP_CENTS` | Overall spending cap per UTC day for all sponsored runs together, in USD cents (default 500). |
 | `PRIVY_APP_ID` | Privy app id for in-app wallet sessions (sign-in, buyer purchases, Funds). |
 | `MINDS_BUILDER_API_KEY` | Optional Minds Builder API credential for outbound delivery. |
 | `MINDS_BUILDER_ALIAS` | Alias already bound to the intended Mind. |

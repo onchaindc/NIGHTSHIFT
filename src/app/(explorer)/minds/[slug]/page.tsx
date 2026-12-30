@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowDown, ArrowRight, ChevronDown, CircleAlert } from "lucide-react";
 
 import { MINDS, MIND_STATUS_LABEL, mindBySlug, mindIndex } from "@/lib/minds/registry";
+import { paymentMode } from "@/lib/payments/treasury";
 import {
   CAPABILITIES,
   CAPABILITY_PROBED_AT,
@@ -93,7 +94,11 @@ export default async function MindProfilePage({ params }: Params) {
             paid ceiling <span className="tabular font-medium text-ink">{fmtUsd(ceiling)}</span>
           </span>
           <span aria-hidden className="text-edge">·</span>
-          <span>free preflight open · paid runs need your approval</span>
+          <span>
+            {(await paymentMode()) === "treasury"
+              ? "free preflight open · paid runs sponsored by the treasury, no wallet needed"
+              : "free preflight open · paid runs need your approval"}
+          </span>
         </div>
       </header>
 

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/engine/store", () => ({ saveTask: vi.fn(async () => undefined) }));
 
@@ -72,7 +72,15 @@ function fakeDeps(overrides: Partial<CapabilityRunnerDeps> = {}): CapabilityRunn
   };
 }
 
-afterEach(() => resetCapabilityDeps());
+// User-funded payments (the mode we switch back to): Treasury Mode is the
+// deployment default and has its own suite (treasury-mode.test.ts).
+beforeEach(() => {
+  process.env.NIGHTSHIFT_TREASURY_MODE = "0";
+});
+afterEach(() => {
+  delete process.env.NIGHTSHIFT_TREASURY_MODE;
+  resetCapabilityDeps();
+});
 
 describe("capability run planner", () => {
   it("builds a valid run for every Mind, using only supported dimensions", () => {

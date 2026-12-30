@@ -72,9 +72,16 @@ describe("wallet session auth", () => {
   });
 });
 
+// User-funded payments (the mode we switch back to): Treasury Mode is the
+// deployment default and has its own suite (treasury-mode.test.ts).
 describe("per-user daily spend cap", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("blocks a user already at the cap and passes a fresh one", async () => {
     vi.stubEnv("NIGHTSHIFT_API_TOKEN", TOKEN);
+    vi.stubEnv("NIGHTSHIFT_TREASURY_MODE", "0");
     vi.resetModules();
     const store = await import("@/lib/engine/store");
     vi.spyOn(store, "listTasks").mockResolvedValue([

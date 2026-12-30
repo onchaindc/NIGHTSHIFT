@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 
 import { paidRunGate, type PaidRunGate, requestedSpendCeilingCents } from "@/lib/api/userSpend";
+import { releaseTreasuryUse } from "@/lib/payments/treasury";
 import { tasksForCaller } from "@/lib/api/public";
 import { listTasks } from "@/lib/engine/store";
 import { createTask, defaultDeps, reapIfStalled, runTask, EngineError } from "@/lib/engine/engine";
@@ -66,7 +67,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
   try {
     planned = planCapabilityRun(slug, inputs, mode, spendLimitUsdCents);
   } catch (err) {
-    if (err instanceof CapabilityPlanError) return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err instanceof CapabilityPlanError) {
+      // Nothing was created, so the sponsored use goes back.
+      if (gate.treasury) void releaseTreasuryUse(gate.treasury.reservationId);
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
     throw err;
   }
 
@@ -77,15 +82,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
       requiresApproval: mode === "intel",
       origin: { source: "web" },
       ...(gate.operator ? {} : gate.userAddress ? { owner: gate.userAddress } : {}),
+      ...(gate.treasury ? { treasury: gate.treasury } : {}),
       jobType: "capability_run",
       plan: planned.steps,
       criteria: planned.criteria,
       assumptions: [
         "the capability matrix is the plan: unsupported dimensions are excluded and reported as gaps, never asked through a loosely related intent",
         "a verified route means the canonical schema, pinned provider and price were accepted by the node; it is not a purchased answer",
-        mode === "intel"
-          ? "no ask is signed before the operator approves this exact plan; each ask runs its pinned route first and a failed route is re-routed once through the node's router, always inside the approved ceiling"
-          : "free mode plans no purchase and can spend nothing by construction",
+        mode !== "intel"
+          ? "free mode plans no purchase and can spend nothing by construction"
+          : gate.treasury
+            ? "sponsored by the NIGHTSHIFT treasury: the run starts right away inside a hard per-run limit; each ask runs its pinned route first and a failed route is re-routed once through the node's router, always inside that limit"
+            : "no ask is signed before the operator approves this exact plan; each ask runs its pinned route first and a failed route is re-routed once through the node's router, always inside the approved ceiling",
       ],
     });
 
@@ -109,7 +117,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (err instanceof EngineError) return NextResponse.json({ error: message }, { status: 400 });
+    if (err instanceof EngineError) {
+      if (gate.treasury) void releaseTreasuryUse(gate.treasury.reservationId);
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

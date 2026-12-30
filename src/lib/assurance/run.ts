@@ -10,6 +10,7 @@
 import { createTask, defaultDeps, runTask, EngineError } from "@/lib/engine/engine";
 import { getTask, saveTask } from "@/lib/engine/store";
 import type { PlanStep, TaskRecord, VerificationCriteria } from "@/lib/engine/types";
+import type { TreasuryGrant } from "@/lib/payments/treasury";
 import { ASSURANCE_MIND_SLUG } from "./capabilities";
 import type { AssuranceRunConfig } from "./execute";
 import { audit, saveInvestigation } from "./store";
@@ -58,7 +59,7 @@ export function assuranceRunConfig(inv: Investigation, mode: "free" | "intel"): 
 export async function createAssuranceRun(
   inv: Investigation,
   mode: "free" | "intel",
-  opts: { spendLimitUsdCents?: number; actor?: string; owner?: string | null } = {},
+  opts: { spendLimitUsdCents?: number; actor?: string; owner?: string | null; treasury?: TreasuryGrant } = {},
 ): Promise<AssuranceRunResult> {
   const config = assuranceRunConfig(inv, mode);
   if (config.dimensions.length === 0) {
@@ -112,12 +113,15 @@ export async function createAssuranceRun(
     // Ownership follows the file: the wallet that opened it owns its runs, so
     // it can approve them — the exact bug class fixed for Minds (45ac5c1).
     ...(opts.owner ? { owner: opts.owner.toLowerCase() } : {}),
+    ...(opts.treasury ? { treasury: opts.treasury } : {}),
     assumptions: [
       "beneficial ownership has no verified route and is never planned or inferred",
       "paid asks are one attempt each, pinned to their provider and refused if the live offer drifts from the approved one",
-      paid
-        ? "nothing is signed until an operator approves this exact plan"
-        : "free mode plans no purchase and spends nothing",
+      !paid
+        ? "free mode plans no purchase and spends nothing"
+        : opts.treasury
+          ? "sponsored by the NIGHTSHIFT treasury: asks are signed right away, each inside the run's hard per-run limit"
+          : "nothing is signed until an operator approves this exact plan",
     ],
   });
 
