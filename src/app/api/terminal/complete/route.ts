@@ -5,6 +5,7 @@ import { payerFromSettlement } from "@/lib/terminal/activity";
 import { normalizeAskPath } from "@/lib/terminal/paths";
 import { userAddressFromRequest } from "@/lib/api/auth";
 import { assembleAskBody, type AskRequestSpec, type ExecuteOutcome } from "@/lib/terminal/ask";
+import { withRefererIntent } from "@/lib/terminal/referer-intent";
 import type { TelegraphReceipt } from "@/lib/engine/types";
 
 /** POST /api/terminal/complete — send a signed payment, record activity, return the answer. */
@@ -102,8 +103,10 @@ export async function POST(req: Request) {
       ? claimedPayer
       : null;
   // Size guard before anything is forwarded or recorded: the node (and the
-  // activity store) must not absorb unbounded request bodies.
-  const bodyJson = JSON.stringify(input.body ?? {});
+  // activity store) must not absorb unbounded request bodies. The chosen
+  // intent is recovered from the Referer (the miner page links carry it) so a
+  // pinned multi-intent miner is not refused with `intent_required` at payment.
+  const bodyJson = JSON.stringify(withRefererIntent(input.body ?? {}, req));
   if (bodyJson.length > 200_000) {
     return NextResponse.json({ error: "request body too large (200 KB limit)" }, { status: 413 });
   }
