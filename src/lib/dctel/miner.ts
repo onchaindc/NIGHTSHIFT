@@ -112,10 +112,75 @@ export function parsePueTables(html: string): PueReport {
   return { fleet, campuses, reportLabel: labelM ? `${labelM[1]} PUE Yearly Report` : null };
 }
 
+/** The state/country part of a canonical campus name ("Berkeley County,
+ *  South Carolina" → "South Carolina"): a question that names only the
+ *  region still identifies a served campus. */
+function regionOf(canonical: string): string {
+  const parts = canonical.split(",");
+  return (parts[parts.length - 1] ?? "").trim().toLowerCase();
+}
+
+function tokensOf(text: string): string[] {
+  return text.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3);
+}
+
+/** One substitution, insertion or deletion — "souty carolina" is still
+ *  "South Carolina". Short tokens must match exactly to stay precise. */
+function nearToken(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4) return false;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (a.length === b.length) {
+      i += 1;
+      j += 1;
+    } else if (a.length < b.length) {
+      j += 1;
+    } else {
+      i += 1;
+    }
+  }
+  edits += Math.max(a.length - i, b.length - j);
+  return edits <= 1;
+}
+
+/** Region pass for questions that name a state or country but not a campus
+ *  ("South Carolina", "Taiwan"). Several campuses can share a region; the
+ *  first is answered and the note names the alternatives. */
+function resolveByRegion(text: string): { site: DcSite; note: string } | null {
+  const questionTokens = tokensOf(text);
+  const matches: DcSite[] = [];
+  for (const site of SITES) {
+    const regionTokens = tokensOf(regionOf(site.canonical));
+    if (regionTokens.length === 0) continue;
+    const hit = regionTokens.every((regionToken) => questionTokens.some((token) => nearToken(token, regionToken)));
+    if (hit) matches.push(site);
+  }
+  if (matches.length === 0) return null;
+  const chosen = matches[0];
+  const others = matches.slice(1).map((s) => s.canonical);
+  const note =
+    others.length > 0
+      ? `Matched by region ("${regionOf(chosen.canonical)}"): the operator also publishes ${others.join(", ")} — name a campus to pick one of those.`
+      : `Matched by region ("${regionOf(chosen.canonical)}").`;
+  return { site: chosen, note };
+}
+
 /** Resolve the named site in the question against the index. "(2nd facility)"
  *  suffixes are matched too — the operator publishes several campuses as
- *  separate rows. */
-export function resolveSite(text: string): { name: string; site: DcSite } | null {
+ *  separate rows. A question that names only the region ("South Carolina")
+ *  resolves to that region's campus, with the match named in the answer. */
+export function resolveSite(text: string): { name: string; site: DcSite; note?: string } | null {
   const t = text.toLowerCase();
   const wantsSecond = /(2nd|second) facility/.test(t);
   let best: { name: string; site: DcSite; score: number } | null = null;
@@ -130,9 +195,15 @@ export function resolveSite(text: string): { name: string; site: DcSite } | null
       }
     }
   }
-  if (!best) return null;
+  let regionNote: string | undefined;
+  if (!best) {
+    const region = resolveByRegion(t);
+    if (!region) return null;
+    best = { name: region.site.canonical, site: region.site, score: 0 };
+    regionNote = region.note;
+  }
   const name = wantsSecond ? `${best.name} (2nd facility)` : best.name;
-  return { name, site: best.site };
+  return { name, site: best.site, ...(regionNote ? { note: regionNote } : {}) };
 }
 
 export interface AmbientReading {
@@ -316,8 +387,9 @@ export async function answerDcTel(input: { name?: string; query?: string }): Pro
   const ambientSentence = ambient
     ? ` Outdoor ambient at the site is ${fmt(ambient.tempC)} C at ${fmt(ambient.humidityPct)}% humidity (read live) — ${cooling!.state === "within_recommended_envelope" ? "inside ASHRAE A1's recommended 18-27 C envelope, supporting economizer free cooling" : cooling!.state === "above_recommended_within_allowable" ? "above the recommended 18-27 C band but inside ASHRAE A1's allowable 15-32 C envelope" : cooling!.state === "above_allowable_envelope_hot" ? "above ASHRAE A1's allowable 15-32 C envelope — cooling systems carry real thermal load" : "below ASHRAE A1's recommended envelope — cooling load is minimal"}.`
     : "";
+  const matchNote = site.note ? `${site.note} ` : "";
   const summary =
-    `${site.name}: PUE ${fmt(row.ttm)} trailing-twelve-month and ${fmt(row.quarterly)} for the latest quarter${reportNote}; fleet-wide ${report.fleet ? fmt(report.fleet.ttm) : "unavailable"}.${ambientSentence} Rack inlet temperature, power draw and backup-generator state are not published by the operator and are not guessed.`;
+    `${matchNote}${site.name}: PUE ${fmt(row.ttm)} trailing-twelve-month and ${fmt(row.quarterly)} for the latest quarter${reportNote}; fleet-wide ${report.fleet ? fmt(report.fleet.ttm) : "unavailable"}.${ambientSentence} Rack inlet temperature, power draw and backup-generator state are not published by the operator and are not guessed.`;
 
   return {
     available: true,
