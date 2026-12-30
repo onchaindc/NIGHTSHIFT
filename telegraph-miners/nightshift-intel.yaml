@@ -1,76 +1,110 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-intel
-protocol: "generic"
+protocol: generic
 name: Nightshift Intel Pack
-description: >-
-  IP reputation from live threat feeds only. CVE triage, weather and related
-  intents stay on their dedicated Nightshift registrations after pack grading
-  failures on those intents.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: IP reputation from live threat feeds only. CVE triage, weather and related intents stay on their dedicated Nightshift registrations after pack grading failures on those intents.
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
 circuit_threshold: 8
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/threat"
-    external_path: "/api/miner/threat"
-    method: "GET"
-    description: "Reputation of an IP address: whether threat-intelligence feeds report it malicious, with the feed verdicts and the domain age when known."
-    intents:
-      - "THREAT_IP_REPUTATION_GENERAL"
-    params:
-      query:
-        required:
-          - name: "indicator"
-            type: "string"
-            intents: ['*']
-            description: "The IP address (or domain) to assess"
-        optional:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the indicator is also read from here"
+- path: /api/miner/threat
+  external_path: /api/miner/threat
+  method: GET
+  description: 'Reputation of an IP address: whether threat-intelligence feeds report it malicious, with the feed verdicts and the domain age when known.'
+  intents:
+  - THREAT_IP_REPUTATION_GENERAL
+  params:
+    query:
+      optional:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the indicator is also read from here
+      - name: indicator
+        type: string
+        intents:
+        - '*'
+        description: The IP address (or domain) to assess
 input_schema:
   type: object
   properties:
-    query: { type: string }
-    indicator: { type: string }
-    intent: { type: string }
+    query:
+      type: string
+    indicator:
+      type: string
+    intent:
+      type: string
   additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
   type: object
-  required: [available]
+  required:
+  - available
   properties:
-    malicious: { type: [boolean, "null"] }
-    indicator: { type: [string, "null"] }
-    available: { type: boolean }
-    verified: { type: [boolean, "null"] }
-    verdict: { type: [string, "null"] }
-    answer: { type: [string, "null"] }
-    confidence: { type: [number, "null"] }
-    reason: { type: [string, "null"] }
-    source: { type: [string, "null"] }
-    retrieved_at: { type: [string, "null"] }
-
+    malicious:
+      type:
+      - boolean
+      - 'null'
+    indicator:
+      type:
+      - string
+      - 'null'
+    available:
+      type: boolean
+    verified:
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      type:
+      - string
+      - 'null'
+    answer:
+      type:
+      - string
+      - 'null'
+    confidence:
+      type:
+      - number
+      - 'null'
+    reason:
+      type:
+      - string
+      - 'null'
+    source:
+      type:
+      - string
+      - 'null'
+    retrieved_at:
+      type:
+      - string
+      - 'null'
 intent_mapping:
   THREAT_IP_REPUTATION_GENERAL:
-    endpoint: "/api/miner/threat"
+    endpoint: /api/miner/threat
     input:
-      indicator: { from: indicator }
-      query: { from: query }
+      indicator:
+        from: indicator
+      query:
+        from: query
     output:
-      malicious: { path: malicious }
-      indicator: { path: indicator }
+      malicious:
+        path: malicious
+      indicator:
+        path: indicator
 semantics:
   supported_intents:
-    - "THREAT_IP_REPUTATION_GENERAL"
+  - THREAT_IP_REPUTATION_GENERAL
   signal_mapping:
-    label_field: "verdict"
-    confidence_field: "confidence"
-    reason_field: "reason"
+    label_field: verdict
+    confidence_field: confidence
+    reason_field: reason

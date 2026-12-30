@@ -1,246 +1,319 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-markets
-protocol: "generic"
+protocol: generic
 name: Nightshift Markets Pack
-description: >-
-  Market rates the fleet's other registrations do not already serve: USD
-  mid-market FX for EUR, CAD and SEK, DeFi lending-pool supply APY,
-  published loan interest rate quotes, and wholesale electricity prices
-  for European bidding zones. Crypto prices, equity quotes, currency
-  conversion, TVL, liquidity, hashprice, macro indicators and financial
-  data are served by their own dedicated Nightshift registrations.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Market rates the fleet''s other registrations do not already serve: USD mid-market FX for EUR, CAD and SEK, DeFi lending-pool supply APY, published loan interest rate quotes, and wholesale electricity prices for European bidding zones. Crypto prices, equity quotes, currency conversion, TVL, liquidity, hashprice, macro indicators and financial data are served by their own dedicated Nightshift registrations.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
 circuit_threshold: 8
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/yield"
-    external_path: "/api/miner/yield"
-    method: "GET"
-    description: "Current supply APY of a lending pool, in percent, with the pool named."
-    intents:
-      - "CRYPTO_YIELD_RATE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "project"
-            type: "string"
-            intents: ['*']
-            description: "Lending protocol, e.g. aave-v3"
-          - name: "symbol"
-            type: "string"
-            intents: ['*']
-            description: "Asset of the pool, e.g. USDC"
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain of the pool, e.g. Ethereum"
-  - path: "/api/miner/lending"
-    external_path: "/api/miner/lending"
-    method: "GET"
-    description: "Published loan interest rate quote (prime, 30y mortgage, fed funds), in percent."
-    intents:
-      - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "rate"
-            type: "string"
-            intents: ['*']
-            description: "Which published rate"
-  - path: "/api/miner/fx"
-    external_path: "/api/miner/fx"
-    method: "GET"
-    description: "Live USD/EUR mid-market rate: how many euros one US dollar buys."
-    intents:
-      - "FX_NOW_EUR"
-    params:
-      query:
-        required:
-          - name: "currency"
-            type: "string"
-            intents: ['*']
-            description: "Currency code quoted per US dollar: EUR"
-  - path: "/api/miner/fx"
-    external_path: "/api/miner/fx"
-    method: "GET"
-    description: "Live USD/CAD mid-market rate: how many Canadian dollars one US dollar buys."
-    intents:
-      - "FX_NOW_CAD"
-    params:
-      query:
-        required:
-          - name: "currency"
-            type: "string"
-            intents: ['*']
-            description: "Currency code quoted per US dollar: CAD"
-  - path: "/api/miner/fx"
-    external_path: "/api/miner/fx"
-    method: "GET"
-    description: "Live USD/SEK mid-market rate: how many Swedish kronor one US dollar buys."
-    intents:
-      - "FX_NOW_SEK"
-    params:
-      query:
-        required:
-          - name: "currency"
-            type: "string"
-            intents: ['*']
-            description: "Currency code quoted per US dollar: SEK"
-  - path: "/api/miner/gridpower"
-    external_path: "/api/miner/gridpower"
-    method: "GET"
-    description: "Wholesale electricity price for a bidding zone, day-ahead, in EUR/MWh and USD/MWh."
-    intents:
-      - "GRID_POWER_PRICE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "node_or_zone"
-            type: "string"
-            intents: ['*']
-            description: "Pricing node or bidding zone, e.g. DE or AT"
-          - name: "interval_start"
-            type: "string"
-            intents: ['*']
-            description: "Start of the settlement interval (ISO datetime)"
+- path: /api/miner/yield
+  external_path: /api/miner/yield
+  method: GET
+  description: Current supply APY of a lending pool, in percent, with the pool named.
+  intents:
+  - CRYPTO_YIELD_RATE_GENERAL
+  params:
+    query:
+      optional:
+      - name: project
+        type: string
+        intents:
+        - '*'
+        description: Lending protocol, e.g. aave-v3
+      - name: symbol
+        type: string
+        intents:
+        - '*'
+        description: Asset of the pool, e.g. USDC
+      - name: chain
+        type: string
+        intents:
+        - '*'
+        description: Chain of the pool, e.g. Ethereum
+- path: /api/miner/lending
+  external_path: /api/miner/lending
+  method: GET
+  description: Published loan interest rate quote (prime, 30y mortgage, fed funds), in percent.
+  intents:
+  - LOAN_INTEREST_RATE_QUOTE_GENERAL
+  params:
+    query:
+      optional:
+      - name: rate
+        type: string
+        intents:
+        - '*'
+        description: Which published rate
+- path: /api/miner/fx
+  external_path: /api/miner/fx
+  method: GET
+  description: 'Live USD/EUR mid-market rate: how many euros one US dollar buys.'
+  intents:
+  - FX_NOW_EUR
+  params:
+    query:
+      optional:
+      - name: currency
+        type: string
+        intents:
+        - '*'
+        description: 'Currency code quoted per US dollar: EUR'
+- path: /api/miner/fx
+  external_path: /api/miner/fx
+  method: GET
+  description: 'Live USD/CAD mid-market rate: how many Canadian dollars one US dollar buys.'
+  intents:
+  - FX_NOW_CAD
+  params:
+    query:
+      optional:
+      - name: currency
+        type: string
+        intents:
+        - '*'
+        description: 'Currency code quoted per US dollar: CAD'
+- path: /api/miner/fx
+  external_path: /api/miner/fx
+  method: GET
+  description: 'Live USD/SEK mid-market rate: how many Swedish kronor one US dollar buys.'
+  intents:
+  - FX_NOW_SEK
+  params:
+    query:
+      optional:
+      - name: currency
+        type: string
+        intents:
+        - '*'
+        description: 'Currency code quoted per US dollar: SEK'
+- path: /api/miner/gridpower
+  external_path: /api/miner/gridpower
+  method: GET
+  description: Wholesale electricity price for a bidding zone, day-ahead, in EUR/MWh and USD/MWh.
+  intents:
+  - GRID_POWER_PRICE_GENERAL
+  params:
+    query:
+      optional:
+      - name: node_or_zone
+        type: string
+        intents:
+        - '*'
+        description: Pricing node or bidding zone, e.g. DE or AT
+      - name: interval_start
+        type: string
+        intents:
+        - '*'
+        description: Start of the settlement interval (ISO datetime)
 input_schema:
   type: object
   properties:
-    query: { type: string }
-    intent: { type: string }
+    query:
+      type: string
+    intent:
+      type: string
   additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
   type: object
-  required: [available]
+  required:
+  - available
   properties:
     rate:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     currency:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     supply_apy:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     rate_pct:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     node_or_zone:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     market:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     interval_start:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     lmp_usd_per_mwh:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     project:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     symbol:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     chain:
-      type: [string, "null"]
-    available: { type: boolean }
-    verified: { type: [boolean, "null"] }
-    verdict: { type: [string, "null"] }
-    answer: { type: [string, "null"] }
+      type:
+      - string
+      - 'null'
+    available:
+      type: boolean
+    verified:
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      type:
+      - string
+      - 'null'
+    answer:
+      type:
+      - string
+      - 'null'
     intent_served:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     supported_intents:
-      type: [array, "null"]
+      type:
+      - array
+      - 'null'
     pack:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     reason:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     confidence:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     label:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     pair:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     source:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     source_count:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     sources_used:
-      type: [array, "null"]
+      type:
+      - array
+      - 'null'
     retrieved_at:
-      type: [string, "null"]
-
+      type:
+      - string
+      - 'null'
 intent_mapping:
   CRYPTO_YIELD_RATE_GENERAL:
-    endpoint: "/api/miner/yield"
+    endpoint: /api/miner/yield
     input:
-      project: { from: project }
-      symbol: { from: symbol }
-      chain: { from: chain }
+      project:
+        from: project
+      symbol:
+        from: symbol
+      chain:
+        from: chain
     output:
-      supply_apy: { path: supply_apy }
+      supply_apy:
+        path: supply_apy
   LOAN_INTEREST_RATE_QUOTE_GENERAL:
-    endpoint: "/api/miner/lending"
+    endpoint: /api/miner/lending
     input:
-      rate: { from: rate }
+      rate:
+        from: rate
     output:
-      rate_pct: { path: rate_pct }
+      rate_pct:
+        path: rate_pct
   FX_NOW_EUR:
-    endpoint: "/api/miner/fx"
+    endpoint: /api/miner/fx
     input:
-      currency: { from: currency }
+      currency:
+        from: currency
     output:
-      rate: { path: rate }
+      rate:
+        path: rate
   FX_NOW_CAD:
-    endpoint: "/api/miner/fx"
+    endpoint: /api/miner/fx
     input:
-      currency: { from: currency }
+      currency:
+        from: currency
     output:
-      rate: { path: rate }
+      rate:
+        path: rate
   FX_NOW_SEK:
-    endpoint: "/api/miner/fx"
+    endpoint: /api/miner/fx
     input:
-      currency: { from: currency }
+      currency:
+        from: currency
     output:
-      rate: { path: rate }
+      rate:
+        path: rate
   GRID_POWER_PRICE_GENERAL:
-    endpoint: "/api/miner/gridpower"
+    endpoint: /api/miner/gridpower
     input:
-      node_or_zone: { from: node_or_zone }
-      interval_start: { from: interval_start }
+      node_or_zone:
+        from: node_or_zone
+      interval_start:
+        from: interval_start
     output:
-      lmp_usd_per_mwh: { path: lmp_usd_per_mwh }
-      node_or_zone: { path: node_or_zone }
-      market: { path: market }
-      interval_start: { path: interval_start }
-      currency: { path: currency }
+      lmp_usd_per_mwh:
+        path: lmp_usd_per_mwh
+      node_or_zone:
+        path: node_or_zone
+      market:
+        path: market
+      interval_start:
+        path: interval_start
+      currency:
+        path: currency
 semantics:
   supported_intents:
-      - "CRYPTO_YIELD_RATE_GENERAL"
-      - "LOAN_INTEREST_RATE_QUOTE_GENERAL"
-      - "FX_NOW_EUR"
-      - "FX_NOW_CAD"
-      - "FX_NOW_SEK"
-      - "GRID_POWER_PRICE_GENERAL"
+  - CRYPTO_YIELD_RATE_GENERAL
+  - LOAN_INTEREST_RATE_QUOTE_GENERAL
+  - FX_NOW_EUR
+  - FX_NOW_CAD
+  - FX_NOW_SEK
+  - GRID_POWER_PRICE_GENERAL
   signal_mapping:
-    label_field: "verdict"
-    confidence_field: "confidence"
-    reason_field: "reason"
+    label_field: verdict
+    confidence_field: confidence
+    reason_field: reason

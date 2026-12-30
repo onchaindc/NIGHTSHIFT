@@ -1,199 +1,192 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-macro
-protocol: "generic"
+protocol: generic
 name: Nightshift Macro Indicators (World Bank annual series, keyless)
-description: >-
-    Published macroeconomic statistics for one country, answered from a receipted keyless read of
-    the World Bank API v2 annual series: inflation/CPI, GDP growth, unemployment (ILO), GDP per
-    capita, population and the real interest rate. The answer carries the latest reported value and
-    year plus the previous year for context, the unit and the series' own last-updated date. The
-    honesty boundary is stated in every answer: these are ANNUAL statistics, so the latest print
-    means the latest reported year, not a live monthly read; monthly prints and central-bank policy
-    rates are named as not served rather than proxied. An unmapped indicator is
-    indicator_not_mapped; an unresolved country is country_not_resolved; a failed read is
-    upstream_error. Sources: World Bank API v2 (keyless). Every answer carries verified, label,
-    confidence, reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Published macroeconomic statistics for one country, answered from a receipted keyless read of the World Bank API v2 annual series: inflation/CPI, GDP growth, unemployment (ILO), GDP per capita, population and the real interest rate. The answer carries the latest reported value and year plus the previous year for context, the unit and the series'' own last-updated date. The honesty boundary is stated in every answer: these are ANNUAL statistics, so the latest print means the latest reported year, not a live monthly read; monthly prints and central-bank policy rates are named as not served rather than proxied. An unmapped indicator is indicator_not_mapped; an unresolved country is country_not_resolved; a failed read is upstream_error. Sources: World Bank API v2 (keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/macro"
-    external_path: "/api/miner/macro"
-    method: "GET"
-    description: "Latest published value of one macro indicator for one country (annual series)."
-    intents:
-      - "MACRO_ECONOMIC_INDICATOR_GENERAL"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; indicator and country are also read from here"
-        optional:
-          - name: "indicator"
-            type: "string"
-            intents: ['*']
-            description: "Indicator name or World Bank code; overrides the question"
-          - name: "country"
-            type: "string"
-            intents: ['*']
-            description: "Country name or ISO3; overrides the question"
-          - name: "year"
-            type: "string"
-            intents: ['*']
-            description: "Year for a specific reported year; absent for the latest (canonical intent param)"
-
+- path: /api/miner/macro
+  external_path: /api/miner/macro
+  method: GET
+  description: Latest published value of one macro indicator for one country (annual series).
+  intents:
+  - MACRO_ECONOMIC_INDICATOR_GENERAL
+  params:
+    query:
+      optional:
+      - name: indicator
+        type: string
+        intents:
+        - '*'
+        description: Indicator name or World Bank code; overrides the question
+      - name: country
+        type: string
+        intents:
+        - '*'
+        description: Country name or ISO3; overrides the question
+      - name: year
+        type: string
+        intents:
+        - '*'
+        description: Year for a specific reported year; absent for the latest (canonical intent param)
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; indicator and country are also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language"
+      description: The question in plain language
     indicator:
       type: string
-      description: "Indicator name or World Bank code"
+      description: Indicator name or World Bank code
     country:
       type: string
-      description: "Country name or ISO3 code"
-
+      description: Country name or ISO3 code
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
-
+  - available
+  - verified
   properties:
     verified:
-      type: "boolean"
+      type: boolean
     latest_value:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     latest_year:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     previous_value:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     previous_year:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     indicator:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     indicator_code:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     country_iso:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     country_name:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     unit:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     series_lastupdated:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     monthly_value:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     monthly_period:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     monthly_series:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     policy_range:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "quoted"
-        - "indicator_not_mapped"
-        - "country_not_resolved"
-        - "upstream_error"
+      - quoted
+      - indicator_not_mapped
+      - country_not_resolved
+      - upstream_error
     label:
-      type: "string"
+      type: string
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     rate_pct:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     year_requested:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
 intent_mapping:
   MACRO_ECONOMIC_INDICATOR_GENERAL:
-    endpoint: "/api/miner/macro"
+    endpoint: /api/miner/macro
     input:
-      indicator: { from: indicator }
-      country: { from: country }
-      year: { from: year }
+      indicator:
+        from: indicator
+      country:
+        from: country
+      year:
+        from: year
     output:
-      rate_pct: { path: rate_pct }
+      rate_pct:
+        path: rate_pct
 semantics:
   supported_intents:
-      - "MACRO_ECONOMIC_INDICATOR_GENERAL"
+  - MACRO_ECONOMIC_INDICATOR_GENERAL

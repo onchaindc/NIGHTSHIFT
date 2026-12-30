@@ -1,168 +1,178 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-storm
-protocol: "generic"
+protocol: generic
 name: Nightshift Storm Alerts (NOAA NWS active alerts, keyless)
-description: >-
-    Active severe-weather alerts for one US state or territory, answered from a receipted keyless
-    read of NOAA's National Weather Service active alerts API: the alert count, the worst severity
-    and event, and the latest alerts with their areas, headlines and effective windows. Coverage
-    honesty is part of the answer: NWS covers US states and territories only, and a non-US location
-    is answered unsupported_region, never with a proxy feed. An unresolvable US area is
-    area_not_resolved with the served list; a failed read is upstream_error with every scored field
-    null; zero alerts on a successful read is no_active_alerts — a valid monitoring result, not an
-    error. Sources: NOAA NWS alerts API (keyless). Every answer carries verified, label, confidence,
-    reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Active severe-weather alerts for one US state or territory, answered from a receipted keyless read of NOAA''s National Weather Service active alerts API: the alert count, the worst severity and event, and the latest alerts with their areas, headlines and effective windows. Coverage honesty is part of the answer: NWS covers US states and territories only, and a non-US location is answered unsupported_region, never with a proxy feed. An unresolvable US area is area_not_resolved with the served list; a failed read is upstream_error with every scored field null; zero alerts on a successful read is no_active_alerts — a valid monitoring result, not an error. Sources: NOAA NWS alerts API (keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/storm"
-    external_path: "/api/miner/storm"
-    method: "GET"
-    description: "Active severe-weather alerts for one US state or territory."
-    intents:
-      - "STORM_ALERT_GENERAL"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the US area is also read from here"
-        optional:
-          - name: "state"
-            type: "string"
-            intents: ['*']
-            description: "US state or territory code (FL, TX, ...); overrides the question"
-          - name: "location"
-            type: "string"
-            intents: ['*']
-            description: "The place to assess storm risk for"
-          - name: "window_hours"
-            type: "integer"
-            intents: ['*']
-            description: "Window to assess, in hours (default 24)"
-
+- path: /api/miner/storm
+  external_path: /api/miner/storm
+  method: GET
+  description: Active severe-weather alerts for one US state or territory.
+  intents:
+  - STORM_ALERT_GENERAL
+  params:
+    query:
+      optional:
+      - name: state
+        type: string
+        intents:
+        - '*'
+        description: US state or territory code (FL, TX, ...); overrides the question
+      - name: location
+        type: string
+        intents:
+        - '*'
+        description: The place to assess storm risk for
+      - name: window_hours
+        type: integer
+        intents:
+        - '*'
+        description: Window to assess, in hours (default 24)
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the US area is also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language"
+      description: The question in plain language
     state:
       type: string
-      description: "US state or territory code"
-
+      description: US state or territory code
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
-
+  - available
+  - verified
   properties:
     location:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     risk_score:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     risk_level:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     peak_gust_kmh:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     precipitation_mm:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     window:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     verified:
-      type: "boolean"
+      type: boolean
     active_count:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     worst_severity:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     worst_event:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     alerts:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     area_code:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     area_name:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "alerts_active"
-        - "no_active_alerts"
-        - "area_not_resolved"
-        - "unsupported_region"
-        - "upstream_error"
+      - alerts_active
+      - no_active_alerts
+      - area_not_resolved
+      - unsupported_region
+      - upstream_error
     label:
-      type: "string"
+      type: string
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   STORM_ALERT_GENERAL:
-    endpoint: "/api/miner/storm"
+    endpoint: /api/miner/storm
     input:
-      location: { from: location }
-      window_hours: { from: window_hours }
+      location:
+        from: location
+      window_hours:
+        from: window_hours
     output:
-      location: { path: location }
-      risk_score: { path: risk_score }
-      risk_level: { path: risk_level }
-      peak_gust_kmh: { path: peak_gust_kmh }
-      precipitation_mm: { path: precipitation_mm }
-      window: { path: window }
+      location:
+        path: location
+      risk_score:
+        path: risk_score
+      risk_level:
+        path: risk_level
+      peak_gust_kmh:
+        path: peak_gust_kmh
+      precipitation_mm:
+        path: precipitation_mm
+      window:
+        path: window
 semantics:
   supported_intents:
-      - "STORM_ALERT_GENERAL"
+  - STORM_ALERT_GENERAL

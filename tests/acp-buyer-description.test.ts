@@ -18,7 +18,13 @@ import type { AcpSessionRef } from "@/lib/acp/types";
  */
 
 const OFFERING = ACP_OFFERINGS[0];
-const REQUIRED = Object.fromEntries(OFFERING.inputs.filter((i) => i.required).map((i) => [i.name, "Test Subject Ltd"]));
+// The jurisdiction input is validated (ISO 3166 alpha-2) — the fixture must
+  // carry a real value, like a buyer would enter.
+  const REQUIRED = Object.fromEntries(
+    OFFERING.inputs
+      .filter((i) => i.required)
+      .map((i) => [i.name, /jurisdiction/i.test(i.name) ? "AU" : "Test Subject Ltd"]),
+  );
 
 function ref(): AcpSessionRef {
   return { chainId: 8453, jobId: `${Date.now()}${Math.floor(Math.random() * 1000)}` };

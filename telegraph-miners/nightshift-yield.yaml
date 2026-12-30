@@ -1,160 +1,164 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-yield
-protocol: "generic"
+protocol: generic
 name: Nightshift Yield Rates (DefiLlama, keyless)
-description: >-
-    Annualized DeFi yields (APY) for one protocol, pool or chain, read from a receipted keyless read
-    of DefiLlama's public yields API (the pool table is fetched once and cached 10 minutes, then
-    filtered by protocol, symbol and chain; top pools ranked by TVL). The answer carries the
-    headline APY split into its own base and reward components so a reward-inflated headline APY is
-    never presented as base yield, plus pool TVL and the stablecoin flag. A protocol with no
-    matching pool is protocol_not_found; a failed read is upstream_error with every scored field
-    null. Sources: DefiLlama yields API (keyless). Every answer carries verified, label, confidence,
-    reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Annualized DeFi yields (APY) for one protocol, pool or chain, read from a receipted keyless read of DefiLlama''s public yields API (the pool table is fetched once and cached 10 minutes, then filtered by protocol, symbol and chain; top pools ranked by TVL). The answer carries the headline APY split into its own base and reward components so a reward-inflated headline APY is never presented as base yield, plus pool TVL and the stablecoin flag. A protocol with no matching pool is protocol_not_found; a failed read is upstream_error with every scored field null. Sources: DefiLlama yields API (keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/yield"
-    external_path: "/api/miner/yield"
-    method: "GET"
-    description: "Current APY for one DeFi protocol or pool, with base/reward split and TVL."
-    intents:
-      - "CRYPTO_YIELD_RATE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the protocol or chain is also read from here"
-        optional:
-          - name: "protocol"
-            type: "string"
-            intents: ['*']
-            description: "Protocol or project name (lido, aave, curve); overrides the question"
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain name (ethereum, base, solana)"
-          - name: "project"
-            type: "string"
-            intents: ['*']
-            description: "Lending protocol, e.g. aave-v3"
-          - name: "symbol"
-            type: "string"
-            intents: ['*']
-            description: "Asset of the pool, e.g. USDC"
-
+- path: /api/miner/yield
+  external_path: /api/miner/yield
+  method: GET
+  description: Current APY for one DeFi protocol or pool, with base/reward split and TVL.
+  intents:
+  - CRYPTO_YIELD_RATE_GENERAL
+  params:
+    query:
+      optional:
+      - name: protocol
+        type: string
+        intents:
+        - '*'
+        description: Protocol or project name (lido, aave, curve); overrides the question
+      - name: chain
+        type: string
+        intents:
+        - '*'
+        description: Chain name (ethereum, base, solana)
+      - name: project
+        type: string
+        intents:
+        - '*'
+        description: Lending protocol, e.g. aave-v3
+      - name: symbol
+        type: string
+        intents:
+        - '*'
+        description: Asset of the pool, e.g. USDC
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the protocol or chain is also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language"
+      description: The question in plain language
     protocol:
       type: string
-      description: "Protocol or project name"
+      description: Protocol or project name
     chain:
       type: string
-      description: "Chain name"
-
+      description: Chain name
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
-
+  - available
+  - verified
   properties:
     supply_apy:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     project:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     symbol:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     chain:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     verified:
-      type: "boolean"
+      type: boolean
     best_apy:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     best_pool:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     best_tvl_usd:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     pools:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     protocol:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "quoted"
-        - "protocol_not_found"
-        - "upstream_error"
+      - quoted
+      - protocol_not_found
+      - upstream_error
     label:
-      type: "string"
+      type: string
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   CRYPTO_YIELD_RATE_GENERAL:
-    endpoint: "/api/miner/yield"
+    endpoint: /api/miner/yield
     input:
-      project: { from: project }
-      symbol: { from: symbol }
-      chain: { from: chain }
+      project:
+        from: project
+      symbol:
+        from: symbol
+      chain:
+        from: chain
     output:
-      supply_apy: { path: supply_apy }
+      supply_apy:
+        path: supply_apy
 semantics:
   supported_intents:
-      - "CRYPTO_YIELD_RATE_GENERAL"
+  - CRYPTO_YIELD_RATE_GENERAL

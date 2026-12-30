@@ -1,220 +1,217 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-marketdata
-protocol: "generic"
+protocol: generic
 name: Nightshift Financial Data (stockanalysis.com, keyless)
-description: >-
-    Financial statistics beyond a single quoted price — market cap, volume, previous close and the
-    52-week range for one equity, answered from a receipted keyless read of stockanalysis.com's
-    quote API. ASX codes read under the asx- slug (AUD); US equities try the nasdaq- and nyse- slugs
-    (USD); the currency is stated per exchange rather than guessed from the number. No ticker in the
-    question is symbol_not_identified; a ticker that fails every covered exchange slug is
-    not_listed; a failed read is upstream_error with every scored field null. Sources:
-    stockanalysis.com quote API (keyless). Every answer carries verified, label, confidence, reason
-    and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Financial statistics beyond a single quoted price — market cap, volume, previous close and the 52-week range for one equity, answered from a receipted keyless read of stockanalysis.com''s quote API. ASX codes read under the asx- slug (AUD); US equities try the nasdaq- and nyse- slugs (USD); the currency is stated per exchange rather than guessed from the number. No ticker in the question is symbol_not_identified; a ticker that fails every covered exchange slug is not_listed; a failed read is upstream_error with every scored field null. Sources: stockanalysis.com quote API (keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/marketdata"
-    external_path: "/api/miner/marketdata"
-    method: "GET"
-    description: "Market cap, volume and 52-week range for one equity (ASX/Nasdaq/NYSE)."
-    intents:
-      - "FINANCIAL_DATA_GENERAL"
-    params:
-      query:
-        required:
-          - name: "asset"
-            type: "string"
-            intents: ['*']
-            description: "The company, token or market to look up"
-        optional:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "Compatibility question text"
-          - name: "symbol"
-            type: "string"
-            intents: ['*']
-            description: "Ticker symbol; overrides the question"
-          - name: "asset"
-            type: "string"
-            intents: ['*']
-            description: "The company, token or market; overrides the question (canonical intent param)"
-
+- path: /api/miner/marketdata
+  external_path: /api/miner/marketdata
+  method: GET
+  description: Market cap, volume and 52-week range for one equity (ASX/Nasdaq/NYSE).
+  intents:
+  - FINANCIAL_DATA_GENERAL
+  params:
+    query:
+      optional:
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: Compatibility question text
+      - name: symbol
+        type: string
+        intents:
+        - '*'
+        description: Ticker symbol; overrides the question
+      - name: asset
+        type: string
+        intents:
+        - '*'
+        description: The company, token or market; overrides the question (canonical intent param)
+      - name: asset
+        type: string
+        intents:
+        - '*'
+        description: The company, token or market to look up
 input_schema:
   type: object
-  required:
-  - asset
   properties:
     asset:
       type: string
-      description: "The company, token or market to look up"
+      description: The company, token or market to look up
     query:
       type: string
-      description: "Compatibility question text"
+      description: Compatibility question text
     symbol:
       type: string
-      description: "Ticker symbol"
-
+      description: Ticker symbol
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
-
+  - available
+  - verified
   properties:
     verified:
-      type: "boolean"
+      type: boolean
     market_cap:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     volume:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     price:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     previous_close:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     week52_high:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     week52_low:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     change_pct:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     symbol:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     exchange:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     currency:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     trade_date:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     as_of:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     eps_diluted:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     pe_ratio:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     revenue_annual_usd:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     revenue_prev_annual_usd:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     revenue_growth_pct:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     fundamentals_period:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "quoted"
-        - "stale_quote"
-        - "symbol_not_identified"
-        - "not_listed"
-        - "upstream_error"
+      - quoted
+      - stale_quote
+      - symbol_not_identified
+      - not_listed
+      - upstream_error
     label:
-      type: "string"
+      type: string
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     asset:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     market_cap_usd:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     volume_24h_usd:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     metrics:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   FINANCIAL_DATA_GENERAL:
-    endpoint: "/api/miner/marketdata"
+    endpoint: /api/miner/marketdata
     input:
-      asset: { from: asset }
+      asset:
+        from: asset
     output:
-      asset: { path: asset }
-      market_cap_usd: { path: market_cap_usd }
-      volume_24h_usd: { path: volume_24h_usd }
-      metrics: { path: metrics }
-      as_of: { path: as_of }
+      asset:
+        path: asset
+      market_cap_usd:
+        path: market_cap_usd
+      volume_24h_usd:
+        path: volume_24h_usd
+      metrics:
+        path: metrics
+      as_of:
+        path: as_of
 semantics:
   supported_intents:
-      - "FINANCIAL_DATA_GENERAL"
+  - FINANCIAL_DATA_GENERAL

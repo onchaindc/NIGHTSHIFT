@@ -1,411 +1,476 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-chain
-protocol: "generic"
+protocol: generic
 name: Nightshift Chain Pack
-description: >-
-  On-chain facts: balances, txs, supply, validators. Dispatches to live
-  Nightshift specialists. Gas price is served by the fleet's dedicated
-  nightshift-gas registration and transfer verification by the fleet's
-  nightshift-transfer registration — neither is declared by this pack.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'On-chain facts: balances, txs, supply, validators. Dispatches to live Nightshift specialists. Gas price is served by the fleet''s dedicated nightshift-gas registration and transfer verification by the fleet''s nightshift-transfer registration — neither is declared by this pack.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 4
 cache_ttl_sec: 60
 circuit_threshold: 8
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/onchain"
-    external_path: "/api/miner/onchain"
-    method: "GET"
-    description: "Native-coin balance (in Gwei) or tx count of an address at a block."
-    intents:
-      - "ONCHAIN_METRIC_VERIFY_GENERAL"
-    params:
-      query:
-        required:
-          - name: "address"
-            type: "string"
-            intents: ['*']
-            description: "Wallet address (0x…) or ENS name"
-          - name: "block"
-            type: "integer"
-            intents: ['*']
-            description: "Block number to read at"
-        optional:
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain: ethereum, polygon or arbitrum (default ethereum)"
-          - name: "metric"
-            type: "string"
-            intents: ['*']
-            description: "balance or tx_count (default balance)"
-  - path: "/api/miner/onchain"
-    external_path: "/api/miner/onchain"
-    method: "GET"
-    description: "Transaction lookup: status, sender, recipient, block and value."
-    intents:
-      - "ONCHAIN_TX_LOOKUP_GENERAL"
-    params:
-      query:
-        required:
-          - name: "tx_hash"
-            type: "string"
-            intents: ['*']
-            description: "Transaction hash (0x + 64 hex)"
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain of the transaction"
-  - path: "/api/miner/onchain"
-    external_path: "/api/miner/onchain"
-    method: "GET"
-    description: "Wallet balance in whole units of the chain's coin or a token."
-    intents:
-      - "WALLET_BALANCE_CHECK_GENERAL"
-    params:
-      query:
-        required:
-          - name: "address"
-            type: "string"
-            intents: ['*']
-            description: "Address or ENS name"
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain"
-        optional:
-          - name: "token"
-            type: "string"
-            intents: ['*']
-            description: "Token symbol or contract address; empty for the native coin"
-  - path: "/api/miner/onchain"
-    external_path: "/api/miner/onchain"
-    method: "GET"
-    description: "Total supply of a token, in whole tokens."
-    intents:
-      - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
-    params:
-      query:
-        required:
-          - name: "token"
-            type: "string"
-            intents: ['*']
-            description: "Token symbol or contract address, and its chain"
-        optional:
-          - name: "chain"
-            type: "string"
-            intents: ['*']
-            description: "Chain of the token"
-  - path: "/api/miner/validator"
-    external_path: "/api/miner/validator"
-    method: "GET"
-    description: "Beacon-chain validator facts: effective balance (gwei), status, slashing state."
-    intents:
-      - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
-    params:
-      query:
-        required:
-          - name: "validator_index"
-            type: "integer"
-            intents: ['*']
-            description: "Ethereum beacon-chain validator index"
+- path: /api/miner/onchain
+  external_path: /api/miner/onchain
+  method: GET
+  description: Native-coin balance (in Gwei) or tx count of an address at a block.
+  intents:
+  - ONCHAIN_METRIC_VERIFY_GENERAL
+  params:
+    query:
+      optional:
+      - name: chain
+        type: string
+        intents:
+        - '*'
+        description: 'Chain: ethereum, polygon or arbitrum (default ethereum)'
+      - name: metric
+        type: string
+        intents:
+        - '*'
+        description: balance or tx_count (default balance)
+      - name: address
+        type: string
+        intents:
+        - '*'
+        description: Wallet address (0x…) or ENS name
+      - name: block
+        type: integer
+        intents:
+        - '*'
+        description: Block number to read at
+- path: /api/miner/onchain
+  external_path: /api/miner/onchain
+  method: GET
+  description: 'Transaction lookup: status, sender, recipient, block and value.'
+  intents:
+  - ONCHAIN_TX_LOOKUP_GENERAL
+  params:
+    query:
+      optional:
+      - name: tx_hash
+        type: string
+        intents:
+        - '*'
+        description: Transaction hash (0x + 64 hex)
+      - name: chain
+        type: string
+        intents:
+        - '*'
+        description: Chain of the transaction
+- path: /api/miner/onchain
+  external_path: /api/miner/onchain
+  method: GET
+  description: Wallet balance in whole units of the chain's coin or a token.
+  intents:
+  - WALLET_BALANCE_CHECK_GENERAL
+  params:
+    query:
+      optional:
+      - name: token
+        type: string
+        intents:
+        - '*'
+        description: Token symbol or contract address; empty for the native coin
+      - name: address
+        type: string
+        intents:
+        - '*'
+        description: Address or ENS name
+      - name: chain
+        type: string
+        intents:
+        - '*'
+        description: Chain
+- path: /api/miner/onchain
+  external_path: /api/miner/onchain
+  method: GET
+  description: Total supply of a token, in whole tokens.
+  intents:
+  - TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL
+  params:
+    query:
+      optional:
+      - name: chain
+        type: string
+        intents:
+        - '*'
+        description: Chain of the token
+      - name: token
+        type: string
+        intents:
+        - '*'
+        description: Token symbol or contract address, and its chain
+- path: /api/miner/validator
+  external_path: /api/miner/validator
+  method: GET
+  description: 'Beacon-chain validator facts: effective balance (gwei), status, slashing state.'
+  intents:
+  - VALIDATOR_PERFORMANCE_VERIFY_GENERAL
+  params:
+    query:
+      optional:
+      - name: validator_index
+        type: integer
+        intents:
+        - '*'
+        description: Ethereum beacon-chain validator index
 input_schema:
   type: object
   properties:
-    query: { type: string }
-    intent: { type: string }
+    query:
+      type: string
+    intent:
+      type: string
   additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
   type: object
-  required: [available]
+  required:
+  - available
   properties:
     balance_gwei:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     tx_count:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     effective_balance_gwei:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     gas_price_gwei:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     total_supply:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     protocol_or_chain:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     tvl_usd:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     chain_tvl_usd:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     as_of:
-      type: [string, "null"]
-    available: { type: boolean }
-    verified: { type: [boolean, "null"] }
-    verdict: { type: [string, "null"] }
-    answer: { type: [string, "null"] }
+      type:
+      - string
+      - 'null'
+    available:
+      type: boolean
+    verified:
+      type:
+      - boolean
+      - 'null'
+    verdict:
+      type:
+      - string
+      - 'null'
+    answer:
+      type:
+      - string
+      - 'null'
     intent_served:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     supported_intents:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     pack:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     label:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     slug:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     chain:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     chain_label:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     address:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     ens_name:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     ens_resolved_address:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     block:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     block_tag:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     balance:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     balance_wei:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     token_query:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     token_symbol:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     token_address:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     token_decimals:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     tx_hash:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     status:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     from:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     to:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     block_number:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     value_eth:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     metric:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   ONCHAIN_METRIC_VERIFY_GENERAL:
-    endpoint: "/api/miner/onchain"
+    endpoint: /api/miner/onchain
     input:
-      address: { from: address }
-      block: { from: block }
-      chain: { from: chain }
-      metric: { from: metric }
+      address:
+        from: address
+      block:
+        from: block
+      chain:
+        from: chain
+      metric:
+        from: metric
     output:
-      balance_gwei: { path: balance_gwei }
-      address: { path: address }
-      block: { path: block }
-      chain: { path: chain }
-      tx_count: { path: tx_count }
+      balance_gwei:
+        path: balance_gwei
+      address:
+        path: address
+      block:
+        path: block
+      chain:
+        path: chain
+      tx_count:
+        path: tx_count
   ONCHAIN_TX_LOOKUP_GENERAL:
-    endpoint: "/api/miner/onchain"
+    endpoint: /api/miner/onchain
     input:
-      tx_hash: { from: tx_hash }
-      chain: { from: chain }
+      tx_hash:
+        from: tx_hash
+      chain:
+        from: chain
     output:
-      tx_hash: { path: tx_hash }
-      status: { path: status }
-      from: { path: from }
-      to: { path: to }
-      block_number: { path: block_number }
-      value_eth: { path: value_eth }
+      tx_hash:
+        path: tx_hash
+      status:
+        path: status
+      from:
+        path: from
+      to:
+        path: to
+      block_number:
+        path: block_number
+      value_eth:
+        path: value_eth
   WALLET_BALANCE_CHECK_GENERAL:
-    endpoint: "/api/miner/onchain"
+    endpoint: /api/miner/onchain
     input:
-      address: { from: address }
-      chain: { from: chain }
-      token: { from: token }
+      address:
+        from: address
+      chain:
+        from: chain
+      token:
+        from: token
     output:
-      address: { path: address }
-      chain: { path: chain }
-      balance: { path: balance }
-      token_symbol: { path: token_symbol }
-      as_of: { path: as_of }
+      address:
+        path: address
+      chain:
+        path: chain
+      balance:
+        path: balance
+      token_symbol:
+        path: token_symbol
+      as_of:
+        path: as_of
   TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL:
-    endpoint: "/api/miner/onchain"
+    endpoint: /api/miner/onchain
     input:
-      token: { from: token }
+      token:
+        from: token
     output:
-      total_supply: { path: total_supply }
+      total_supply:
+        path: total_supply
   VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
-    endpoint: "/api/miner/validator"
+    endpoint: /api/miner/validator
     input:
-      validator_index: { from: validator_index }
+      validator_index:
+        from: validator_index
     output:
-      effective_balance: { path: effective_balance_gwei }
+      effective_balance:
+        path: effective_balance_gwei
 semantics:
   supported_intents:
-      - "ONCHAIN_METRIC_VERIFY_GENERAL"
-      - "ONCHAIN_TX_LOOKUP_GENERAL"
-      - "WALLET_BALANCE_CHECK_GENERAL"
-      - "TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL"
-      - "VALIDATOR_PERFORMANCE_VERIFY_GENERAL"
+  - ONCHAIN_METRIC_VERIFY_GENERAL
+  - ONCHAIN_TX_LOOKUP_GENERAL
+  - WALLET_BALANCE_CHECK_GENERAL
+  - TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL
+  - VALIDATOR_PERFORMANCE_VERIFY_GENERAL
   signal_mapping:
-    label_field: "verdict"
-    confidence_field: "confidence"
-    reason_field: "reason"
+    label_field: verdict
+    confidence_field: confidence
+    reason_field: reason

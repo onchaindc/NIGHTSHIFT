@@ -1,203 +1,194 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-asx
-protocol: "generic"
+protocol: generic
 name: Nightshift ASX Equity Quote (stockanalysis.com, keyless)
-description: >-
-    Current ASX-listed share price in AUD, answered from a receipted keyless read of
-    stockanalysis.com's quote API: price, change, open/high/low, previous close, volume, market cap
-    and the 52-week range, with the trade date and market state stamped on the answer. Codes resolve
-    from ASX:CODE forms, exchange-suffixed tickers (BHP.AX) and ~23 well-known company names;
-    anything else is symbol_not_identified, never guessed. A secondary mode (mode=announcements)
-    attempts the company's own ASX announcement gateway — it has refused datacenter egress in every
-    probe, so a refused read is receipted as announcements_blocked naming the block, never replaced
-    with a guessed list. A failed quote read is upstream_error with every scored field null.
-    Sources: stockanalysis.com quote API (keyless). Every answer carries verified, label,
-    confidence, reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Current ASX-listed share price in AUD, answered from a receipted keyless read of stockanalysis.com''s quote API: price, change, open/high/low, previous close, volume, market cap and the 52-week range, with the trade date and market state stamped on the answer. Codes resolve from ASX:CODE forms, exchange-suffixed tickers (BHP.AX) and ~23 well-known company names; anything else is symbol_not_identified, never guessed. A secondary mode (mode=announcements) attempts the company''s own ASX announcement gateway — it has refused datacenter egress in every probe, so a refused read is receipted as announcements_blocked naming the block, never replaced with a guessed list. A failed quote read is upstream_error with every scored field null. Sources: stockanalysis.com quote API (keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/asx"
-    external_path: "/api/miner/asx"
-    method: "GET"
-    description: "Current share price in AUD for one ASX-listed equity."
-    intents:
-      - "STOCK_PRICE_ASX_EQUITY"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the ASX code or company name is also read from here"
-        optional:
-          - name: "code"
-            type: "string"
-            intents: ['*']
-            description: "ASX code (BHP) or exchange-suffixed ticker (BHP.AX); overrides the question"
-          - name: "mode"
-            type: "string"
-            intents: ['*']
-            description: "Set to 'announcements' to request the company's ASX announcement list (best-effort, honest block)"
-          - name: "ticker"
-            type: "string"
-            intents: ['*']
-            description: "ASX ticker code, e.g. BHP"
-
+- path: /api/miner/asx
+  external_path: /api/miner/asx
+  method: GET
+  description: Current share price in AUD for one ASX-listed equity.
+  intents:
+  - STOCK_PRICE_ASX_EQUITY
+  params:
+    query:
+      optional:
+      - name: code
+        type: string
+        intents:
+        - '*'
+        description: ASX code (BHP) or exchange-suffixed ticker (BHP.AX); overrides the question
+      - name: mode
+        type: string
+        intents:
+        - '*'
+        description: Set to 'announcements' to request the company's ASX announcement list (best-effort, honest block)
+      - name: ticker
+        type: string
+        intents:
+        - '*'
+        description: ASX ticker code, e.g. BHP
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the ASX code or company name is also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language; the ASX code is also read from here"
+      description: The question in plain language; the ASX code is also read from here
     code:
       type: string
-      description: "ASX code or exchange-suffixed ticker"
+      description: ASX code or exchange-suffixed ticker
     mode:
       type: string
-      description: "'announcements' requests the ASX announcement list (best-effort)"
-
+      description: '''announcements'' requests the ASX announcement list (best-effort)'
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
-
+  - available
+  - verified
   properties:
     verified:
-      type: "boolean"
+      type: boolean
     price_aud:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     change_pct:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     open_aud:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     high_aud:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     low_aud:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     previous_close_aud:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     volume:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     market_cap_aud:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     week52_high:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     week52_low:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     market_state:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     trade_date:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     as_of:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     code:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "quoted"
-        - "stale_quote"
-        - "symbol_not_identified"
-        - "not_listed"
-        - "upstream_error"
-        - "announcements_blocked"
+      - quoted
+      - stale_quote
+      - symbol_not_identified
+      - not_listed
+      - upstream_error
+      - announcements_blocked
     label:
-      type: "string"
+      type: string
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     company:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     change_abs:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     announcements:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   STOCK_PRICE_ASX_EQUITY:
-    endpoint: "/api/miner/asx"
+    endpoint: /api/miner/asx
     input:
-      ticker: { from: ticker }
+      ticker:
+        from: ticker
     output:
-      price_aud: { path: price_aud }
+      price_aud:
+        path: price_aud
 semantics:
   supported_intents:
-      - "STOCK_PRICE_ASX_EQUITY"
+  - STOCK_PRICE_ASX_EQUITY

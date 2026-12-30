@@ -1,170 +1,171 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-fx
-protocol: "generic"
+protocol: generic
 name: Nightshift FX Now (Coinbase -> er-api -> Frankfurter ladder, keyless)
-description: >-
-    Live foreign-exchange rates for one base currency against EUR, CAD and SEK, answered from a
-    receipted keyless read through a truth-source ladder: Coinbase's public FX feed first (the only
-    keyless source that updates continuously rather than once per business day), open.er-api.com
-    second, and the ECB reference table via Frankfurter as the dated last resort. Every answer
-    states which source served it and the rate date, so a weekend ask can never be answered with a
-    Friday ECB table while being presented as 'right now'. An unresolvable pair is
-    fx_pair_not_identified; a failed read is upstream_error with every scored field null. Sources:
-    Coinbase FX feed, open.er-api.com, Frankfurter (all keyless). Every answer carries available,
-    label, confidence, reason and the source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Live foreign-exchange rates for one base currency against EUR, CAD and SEK, answered from a receipted keyless read through a truth-source ladder: Coinbase''s public FX feed first (the only keyless source that updates continuously rather than once per business day), open.er-api.com second, and the ECB reference table via Frankfurter as the dated last resort. Every answer states which source served it and the rate date, so a weekend ask can never be answered with a Friday ECB table while being presented as ''right now''. An unresolvable pair is fx_pair_not_identified; a failed read is upstream_error with every scored field null. Sources: Coinbase FX feed, open.er-api.com, Frankfurter (all keyless). Every answer carries available, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/fx"
-    external_path: "/api/miner/fx"
-    method: "GET"
-    description: "Live FX rate for one base currency against EUR/CAD/SEK, with source and rate date."
-    intents:
-      - "FX_NOW_EUR"
-      - "FX_NOW_CAD"
-      - "FX_NOW_SEK"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the pair is also read from here"
-        optional:
-          - name: "base"
-            type: "string"
-            intents: ['*']
-            description: "Base currency ISO code (default USD)"
-          - name: "symbols"
-            type: "string"
-            intents: ['*']
-            description: "Comma-separated quote currencies (default EUR,CAD,SEK)"
-          - name: "amount"
-            type: "string"
-            intents: ['*']
-            description: "Amount to convert (optional)"
-          - name: "currency"
-            type: "string"
-            intents: ['*']
-            description: "Currency code quoted per US dollar, e.g. CAD"
-
+- path: /api/miner/fx
+  external_path: /api/miner/fx
+  method: GET
+  description: Live FX rate for one base currency against EUR/CAD/SEK, with source and rate date.
+  intents:
+  - FX_NOW_EUR
+  - FX_NOW_CAD
+  - FX_NOW_SEK
+  params:
+    query:
+      optional:
+      - name: base
+        type: string
+        intents:
+        - '*'
+        description: Base currency ISO code (default USD)
+      - name: symbols
+        type: string
+        intents:
+        - '*'
+        description: Comma-separated quote currencies (default EUR,CAD,SEK)
+      - name: amount
+        type: string
+        intents:
+        - '*'
+        description: Amount to convert (optional)
+      - name: currency
+        type: string
+        intents:
+        - '*'
+        description: Currency code quoted per US dollar, e.g. CAD
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the pair is also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language"
+      description: The question in plain language
     base:
       type: string
-      description: "Base currency ISO code"
+      description: Base currency ISO code
     symbols:
       type: string
-      description: "Comma-separated quote currencies"
+      description: Comma-separated quote currencies
     amount:
       type: string
-      description: "Amount to convert"
-
+      description: Amount to convert
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-
+  - available
   properties:
     rate:
-      type: [number, "null"]
+      type:
+      - number
+      - 'null'
     currency:
-      type: [string, "null"]
+      type:
+      - string
+      - 'null'
     available:
-      type: "boolean"
+      type: boolean
     rates:
       type:
-        - "object"
-        - "null"
+      - object
+      - 'null'
     amount:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     base:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     date:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     rate_date:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     live:
-      type: "boolean"
+      type: boolean
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "ok"
-        - "fx_pair_not_identified"
-        - "upstream_error"
+      - ok
+      - fx_pair_not_identified
+      - upstream_error
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   FX_NOW_CAD:
-    endpoint: "/api/miner/fx"
+    endpoint: /api/miner/fx
     input:
-      currency: { from: currency }
+      currency:
+        from: currency
     output:
-      rate: { path: rate }
+      rate:
+        path: rate
   FX_NOW_EUR:
-    endpoint: "/api/miner/fx"
+    endpoint: /api/miner/fx
     input:
-      currency: { from: currency }
+      currency:
+        from: currency
     output:
-      rate: { path: rate }
+      rate:
+        path: rate
   FX_NOW_SEK:
-    endpoint: "/api/miner/fx"
+    endpoint: /api/miner/fx
     input:
-      currency: { from: currency }
+      currency:
+        from: currency
     output:
-      rate: { path: rate }
+      rate:
+        path: rate
 semantics:
   supported_intents:
-      - "FX_NOW_EUR"
-      - "FX_NOW_CAD"
-      - "FX_NOW_SEK"
+  - FX_NOW_EUR
+  - FX_NOW_CAD
+  - FX_NOW_SEK

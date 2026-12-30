@@ -1,58 +1,56 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-threat-intel-v2
-protocol: "generic"
+protocol: generic
 name: Nightshift Threat Intel (GreyNoise community, RDAP, OpenPhish, URLhaus, keyless)
-description: >-
-  Threat facts about one indicator, read live from keyless public infrastructure only. An IP address goes to GreyNoise's community API: internet-scanning observations, the RIOT known-benign list and the classification, with the scored field malicious true only when GreyNoise reports scanning activity without RIOT benignity (and false for an unobserved IP, stated as observed data, never a clearance). A domain or URL goes to RDAP (registration record), the OpenPhish public feed and URLhaus: the scored fields are verdict (Malicious only with a blocklist hit, Safe when registered and absent from both, Unknown when no registration record exists) and detections (how many feeds list it). Registration facts (registrar, age) ride along; impersonation is left as the facts a judgment needs. Sources: GreyNoise community API (keyless); RDAP via rdap.org; OpenPhish community feed; URLhaus by abuse.ch. When a source cannot settle the question the scored field is null and verified is false, never a guess.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Threat facts about one indicator, read live from keyless public infrastructure only. An IP address goes to GreyNoise''s community API: internet-scanning observations, the RIOT known-benign list and the classification, with the scored field malicious true only when GreyNoise reports scanning activity without RIOT benignity (and false for an unobserved IP, stated as observed data, never a clearance). A domain or URL goes to RDAP (registration record), the OpenPhish public feed and URLhaus: the scored fields are verdict (Malicious only with a blocklist hit, Safe when registered and absent from both, Unknown when no registration record exists) and detections (how many feeds list it). Registration facts (registrar, age) ride along; impersonation is left as the facts a judgment needs. Sources: GreyNoise community API (keyless); RDAP via rdap.org; OpenPhish community feed; URLhaus by abuse.ch. When a source cannot settle the question the scored field is null and verified is false, never a guess.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/threat"
-    external_path: "/api/miner/threat"
-    method: "GET"
-    description: "Whether one IP address or domain is reported malicious, with GreyNoise classification or blocklist hits."
-    intents:
-      - "THREAT_INTELLIGENCE_INDICATOR"
-    params:
-      query:
-        required:
-          - name: "indicator"
-            type: "string"
-            intents: ['*']
-            description: "IP address or domain name"
-  - path: "/api/miner/domain"
-    external_path: "/api/miner/domain"
-    method: "GET"
-    description: "Whether a domain or URL is listed by OpenPhish or URLhaus, with detections and registration facts."
-    intents:
-      - "URL_SAFE_GENERAL"
-    params:
-      query:
-        required:
-          - name: "url"
-            type: "string"
-            intents: ['*']
-            description: "The URL or bare domain"
+- path: /api/miner/threat
+  external_path: /api/miner/threat
+  method: GET
+  description: Whether one IP address or domain is reported malicious, with GreyNoise classification or blocklist hits.
+  intents:
+  - THREAT_INTELLIGENCE_INDICATOR
+  params:
+    query:
+      optional:
+      - name: indicator
+        type: string
+        intents:
+        - '*'
+        description: IP address or domain name
+- path: /api/miner/domain
+  external_path: /api/miner/domain
+  method: GET
+  description: Whether a domain or URL is listed by OpenPhish or URLhaus, with detections and registration facts.
+  intents:
+  - URL_SAFE_GENERAL
+  params:
+    query:
+      optional:
+      - name: url
+        type: string
+        intents:
+        - '*'
+        description: The URL or bare domain
 input_schema:
   type: object
-  required:
-  - indicator
-  - url
   properties:
     indicator:
       type: string
@@ -60,154 +58,163 @@ input_schema:
     url:
       type: string
       description: The URL or bare domain
+    query:
+      type: string
+      description: The full question, verbatim. Accepted by every endpoint; anything the named parameters miss is recovered from it.
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
+  - available
   properties:
     malicious:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     verdict:
-      type: "string"
+      type: string
     detections:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     verified:
-      type: "boolean"
+      type: boolean
     label:
-      type: "string"
+      type: string
     confidence:
-      type: "number"
+      type: number
       minimum: 0
       maximum: 1
     reason:
-      type: "string"
+      type: string
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     indicator:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     type:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     noise:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     riot:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     classification:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     name:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     tags:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     message:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     resolved_ips:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     domain_created_at:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     domain_age_days:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     registrar:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   THREAT_INTELLIGENCE_INDICATOR:
-    endpoint: "/api/miner/threat"
+    endpoint: /api/miner/threat
     input:
-        indicator: { from: indicator }
+      indicator:
+        from: indicator
     output:
-        malicious: { path: malicious }
+      malicious:
+        path: malicious
   URL_SAFE_GENERAL:
-    endpoint: "/api/miner/domain"
+    endpoint: /api/miner/domain
     input:
-        url: { from: url }
+      url:
+        from: url
     output:
-        verdict: { path: url_verdict }
-        detections: { path: detections }
+      verdict:
+        path: url_verdict
+      detections:
+        path: detections
 semantics:
   supported_intents:
-    - "THREAT_INTELLIGENCE_INDICATOR"
-    - "URL_SAFE_GENERAL"
+  - THREAT_INTELLIGENCE_INDICATOR
+  - URL_SAFE_GENERAL
   signal_mapping:
-    label_field: "label"
-    confidence_field: "confidence"
-    reason_field: "reason"
+    label_field: label
+    confidence_field: confidence
+    reason_field: reason

@@ -1,195 +1,190 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-emailsec
-protocol: "generic"
+protocol: generic
 name: Nightshift Email Spoofing Posture (MX/SPF/DKIM/DMARC via public DNS, keyless)
-description: >-
-  Assesses one domain's email-spoofing posture with a receipted keyless read of
-  public DNS through the system resolvers: MX presence and hosts, the SPF record
-  with its ~all/-all qualifier, the DMARC policy (none / quarantine / reject),
-  discovered DKIM selectors, and the verdict that matters — whether an arbitrary
-  sender can spoof the domain (spoofable true/false) — with the label
-  protected / spoofable / partially_protected. A domain that does not resolve is
-  domain_not_resolving (honest negative); a request without a domain is
-  domain_not_identified — nothing is guessed. Sources: public DNS via node:dns
-  (keyless). Every answer carries verified, label, confidence, reason and the
-  source.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Assesses one domain''s email-spoofing posture with a receipted keyless read of public DNS through the system resolvers: MX presence and hosts, the SPF record with its ~all/-all qualifier, the DMARC policy (none / quarantine / reject), discovered DKIM selectors, and the verdict that matters — whether an arbitrary sender can spoof the domain (spoofable true/false) — with the label protected / spoofable / partially_protected. A domain that does not resolve is domain_not_resolving (honest negative); a request without a domain is domain_not_identified — nothing is guessed. Sources: public DNS via node:dns (keyless). Every answer carries verified, label, confidence, reason and the source.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/emailsec"
-    external_path: "/api/miner/emailsec"
-    method: "GET"
-    description: "Email spoofing posture of one domain: MX/SPF/DKIM/DMARC."
-    intents:
-      - "EMAIL_SECURITY_GENERAL"
-    params:
-      query:
-        required:
-          - name: "query"
-            type: "string"
-            intents: ['*']
-            description: "The question in plain language; the domain is also read from here"
-        optional:
-          - name: "domain"
-            type: "string"
-            intents: ['*']
-            description: "Domain to assess (overrides the question)"
-
+- path: /api/miner/emailsec
+  external_path: /api/miner/emailsec
+  method: GET
+  description: 'Email spoofing posture of one domain: MX/SPF/DKIM/DMARC.'
+  intents:
+  - EMAIL_SECURITY_GENERAL
+  params:
+    query:
+      optional:
+      - name: domain
+        type: string
+        intents:
+        - '*'
+        description: Domain to assess (overrides the question)
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: The question in plain language; the domain is also read from here
 input_schema:
   type: object
-  required:
-  - query
   properties:
     query:
       type: string
-      description: "The question in plain language"
+      description: The question in plain language
     domain:
       type: string
-      description: "Domain to assess (overrides the question)"
-
+      description: Domain to assess (overrides the question)
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
-    - "verified"
+  - available
+  - verified
   properties:
     available:
-      type: "boolean"
+      type: boolean
     verified:
-      type: "boolean"
+      type: boolean
     domain:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     registered:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     mx_present:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     mx_hosts:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     spf_present:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     spf_record:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     spf_all_qualifier:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     dmarc_present:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     dmarc_policy:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     dmarc_record:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     dkim_selectors_found:
       type:
-        - "array"
-        - "null"
+      - array
+      - 'null'
     spoofable:
       type:
-        - "boolean"
-        - "null"
+      - boolean
+      - 'null'
     label:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     as_of:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     summary:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
       enum:
-        - "assessed"
-        - "domain_not_identified"
-        - "domain_not_resolving"
-        - "upstream_error"
+      - assessed
+      - domain_not_identified
+      - domain_not_resolving
+      - upstream_error
     confidence:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     reason:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     record_type:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
     lookup_ok:
       type:
-        - "string"
-        - "number"
-        - "boolean"
-        - "object"
-        - "array"
-        - "null"
-
+      - string
+      - number
+      - boolean
+      - object
+      - array
+      - 'null'
 intent_mapping:
   EMAIL_SECURITY_GENERAL:
-    endpoint: "/api/miner/emailsec"
+    endpoint: /api/miner/emailsec
     input:
-      query: { from: query }
-      domain: { from: domain }
+      query:
+        from: query
+      domain:
+        from: domain
     output:
-      mx_present: { path: mx_present }
-      spf_present: { path: spf_present }
-      dmarc_policy: { path: dmarc_policy }
-      spoofable: { path: spoofable }
-      label: { path: label }
+      mx_present:
+        path: mx_present
+      spf_present:
+        path: spf_present
+      dmarc_policy:
+        path: dmarc_policy
+      spoofable:
+        path: spoofable
+      label:
+        path: label
 semantics:
   supported_intents:
-      - "EMAIL_SECURITY_GENERAL"
+  - EMAIL_SECURITY_GENERAL

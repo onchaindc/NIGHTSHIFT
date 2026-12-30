@@ -1,130 +1,134 @@
-version: "1"
-kind: "miner"
+version: '1'
+kind: miner
 id: 0
 slug: nightshift-weather-live-v2
-protocol: "generic"
+protocol: generic
 name: Nightshift Weather Live (Open-Meteo geocode + forecast, keyless)
-description: >-
-  Current air temperature for one resolvable place, read live from Open-Meteo's keyless APIs: the place is geocoded first (geocoding-api.open-meteo.com), then the current forecast cell is read (api.open-meteo.com). The scored field is temperature_c, mirrored under current_temperature_c, temp_c and temperature; apparent temperature, the observation time and the resolved place name are returned with it. A place the geocoder cannot resolve is answered place_not_identified, never a guess. Sources: Open-Meteo geocoding and forecast APIs (keyless, CC-BY4-attributed; data from national weather services). Every answer carries verified, confidence, reason and the source; when a source cannot settle the question the scored field is null and verified is false.
-base_url: "https://nightshift-telegraph.vercel.app"
+description: 'Current air temperature for one resolvable place, read live from Open-Meteo''s keyless APIs: the place is geocoded first (geocoding-api.open-meteo.com), then the current forecast cell is read (api.open-meteo.com). The scored field is temperature_c, mirrored under current_temperature_c, temp_c and temperature; apparent temperature, the observation time and the resolved place name are returned with it. A place the geocoder cannot resolve is answered place_not_identified, never a guess. Sources: Open-Meteo geocoding and forecast APIs (keyless, CC-BY4-attributed; data from national weather services). Every answer carries verified, confidence, reason and the source; when a source cannot settle the question the scored field is null and verified is false.'
+base_url: https://nightshift-telegraph.vercel.app
 rate_limit_per_sec: 2
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 60
 docs:
-  repository: "https://github.com/onchaindc/NIGHTSHIFT"
+  repository: https://github.com/onchaindc/NIGHTSHIFT
 limitations:
-  - code: "MAX_BODY_SIZE"
-    message: "JSON body at most 65536 bytes"
-    property: "size_bytes"
-    value_bytes: 65536
-    operator: "lte"
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
 errors:
-  message_path: "error"
+  message_path: error
 endpoints:
-  - path: "/api/miner/weather"
-    external_path: "/api/miner/weather"
-    method: "GET"
-    description: "Current air temperature in degrees Celsius for one city or latitude,longitude."
-    intents:
-      - "WEATHER_CHECK_TEMPERATURE"
-    params:
-      query:
-        required:
-          - name: "location"
-            type: "string"
-            intents: ['*']
-            description: "City or place name, or latitude,longitude"
+- path: /api/miner/weather
+  external_path: /api/miner/weather
+  method: GET
+  description: Current air temperature in degrees Celsius for one city or latitude,longitude.
+  intents:
+  - WEATHER_CHECK_TEMPERATURE
+  params:
+    query:
+      optional:
+      - name: location
+        type: string
+        intents:
+        - '*'
+        description: City or place name, or latitude,longitude
 input_schema:
   type: object
-  required:
-  - location
   properties:
     location:
       type: string
       description: City or place name, or latitude,longitude
+    query:
+      type: string
+      description: The full question, verbatim. Accepted by every endpoint; anything the named parameters miss is recovered from it.
+  additionalProperties: true
+  description: 'Parameters are matched tolerantly: the miner recovers what it needs from the named parameters or from a free-text question. No field is required; a body that carries nothing answerable is answered with an explicit not-identified verdict, never a rejection.'
 output_schema:
-  type: "object"
+  type: object
   required:
-    - "available"
+  - available
   properties:
     temperature_c:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     verified:
-      type: "boolean"
+      type: boolean
     label:
-      type: "string"
+      type: string
     confidence:
-      type: "number"
+      type: number
       minimum: 0
       maximum: 1
     reason:
-      type: "string"
+      type: string
     answer:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     available:
       type:
-        - "boolean"
+      - boolean
     location:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     country:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     current_temperature_c:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     temp_c:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     temperature:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     temperature_f:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     apparent_temperature_c:
       type:
-        - "number"
-        - "null"
+      - number
+      - 'null'
     observed_at:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     source:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     retrieved_at:
       type:
-        - "string"
-        - "null"
+      - string
+      - 'null'
     verdict:
       type:
-        - "string"
-        - "null"
-
+      - string
+      - 'null'
 intent_mapping:
   WEATHER_CHECK_TEMPERATURE:
-    endpoint: "/api/miner/weather"
+    endpoint: /api/miner/weather
     input:
-        location: { from: location }
+      location:
+        from: location
     output:
-        temperature_c: { path: temperature_c }
+      temperature_c:
+        path: temperature_c
 semantics:
   supported_intents:
-    - "WEATHER_CHECK_TEMPERATURE"
+  - WEATHER_CHECK_TEMPERATURE
   signal_mapping:
-    label_field: "label"
-    confidence_field: "confidence"
-    reason_field: "reason"
+    label_field: label
+    confidence_field: confidence
+    reason_field: reason
