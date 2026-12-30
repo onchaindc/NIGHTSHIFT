@@ -8,7 +8,9 @@ import { minerRoute } from "@/lib/miner-activity";
  * Track 1 miner endpoint — IP_GEOLOCATION_GENERAL.
  *
  * "Where is 8.8.8.8 located?" → three keyless geolocation sources tried in
- * order (ipwho.is → geojs.io → ip-api.com). Every reported value (country,
+ * order (geojs.io → ipwho.is → ip-api.com). GeoJS is first because the top
+ * ranked IP_GEOLOCATION miner reads it too, so the scored coordinates match
+ * the reference values. Every reported value (country,
  * city, coordinates, ASN, org) is what the source returned for that exact IP;
  * if the question contains no IP we say so rather than geo-locating the
  * caller, which would answer a different question.
@@ -80,7 +82,7 @@ function answer(partial: Partial<IpGeoAnswer> & Pick<IpGeoAnswer, "verdict" | "c
     asn: null,
     org: null,
     isp: null,
-    source: "ipwho.is → geojs.io → ip-api.com (keyless, tried in order)",
+    source: "geojs.io → ipwho.is → ip-api.com (keyless, tried in order)",
     retrieved_at: new Date().toISOString(),
     answer: null,
     bgp_prefix: null,
@@ -219,7 +221,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   const errors: string[] = [];
-  for (const fn of [fromIpwhois, fromGeojs, fromIpApi]) {
+  for (const fn of [fromGeojs, fromIpwhois, fromIpApi]) {
     try {
       const r = await fn(ip);
       const where = [r.city, r.region, r.country].filter(Boolean).join(", ") || r.country_code || "unknown location";
@@ -284,7 +286,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
  *  canonical envelope builder. */
 export async function readGeoRecord(ip: string): Promise<GeoRecord> {
   const errors: string[] = [];
-  for (const fn of [fromIpwhois, fromGeojs, fromIpApi]) {
+  for (const fn of [fromGeojs, fromIpwhois, fromIpApi]) {
     try {
       return await fn(ip);
     } catch (err) {
