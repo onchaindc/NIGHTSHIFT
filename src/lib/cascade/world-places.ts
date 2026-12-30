@@ -125,6 +125,20 @@ export function findWorldPlace(text: string): WorldPlace | null {
   return best;
 }
 
+/** Every world place named in free text, in the order the text names them.
+ *  A circumstance may span several ("a data centre in Singapore serving
+ *  banking customers in Tokyo and Helsinki") — all of them parse, not just
+ *  one, so nothing the user stated is lost to a single-match lookup. */
+export function findWorldPlaces(text: string): WorldPlace[] {
+  const lower = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const hits: Array<{ at: number; place: WorldPlace }> = [];
+  for (const [name, p] of PLACE_INDEX) {
+    const at = lower.indexOf(` ${name} `);
+    if (at >= 0) hits.push({ at, place: p });
+  }
+  return hits.sort((a, b) => a.at - b.at || b.place.name.length - a.place.name.length).map((h) => h.place);
+}
+
 /** Country anchor named in free text (e.g. "Japan", "United States"). */
 export function findCountryAnchor(text: string): { country: string; lat: number; lng: number } | null {
   const lower = text.toLowerCase();
