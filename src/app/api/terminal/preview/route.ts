@@ -7,6 +7,7 @@ import {
   type ApprovedOffer,
   type AskRequestSpec,
 } from "@/lib/terminal/ask";
+import { refererIntent } from "@/lib/terminal/referer-intent";
 
 /**
  * POST /api/terminal/preview — the UNPAID pre-flight of the terminal.
@@ -60,6 +61,10 @@ export async function POST(req: Request) {
   // A preview request never pays: any offer it carries is ignored and the
   // node is asked for a fresh, unpaid challenge.
   const spec = specFromBody(parsedBody);
+  // The miner page links "Ask this miner" with the chosen intent in the page
+  // URL; a pinned multi-intent miner refuses a query-only body, so the
+  // already-chosen intent is recovered from the Referer here.
+  if (spec.minerId && spec.query && !spec.intent) spec.intent = refererIntent(req);
 
   const assembled = assembleAskBody(spec);
   if ("error" in assembled) {

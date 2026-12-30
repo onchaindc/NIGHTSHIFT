@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { telegraphNodeUrl, telegraphFetch, decodeChallenge, escrowEvmOffer, exactEvmOffer } from "@/lib/telegraph/client";
 import { normalizeAskPath } from "@/lib/terminal/paths";
 import { assembleAskBody } from "@/lib/terminal/ask";
+import { withRefererIntent } from "@/lib/terminal/referer-intent";
 
 /** POST /api/terminal/challenge — return the live x402 challenge for client signing. */
 export async function POST(req: Request) {
@@ -26,10 +27,14 @@ export async function POST(req: Request) {
   }
 
   const node = telegraphNodeUrl();
+  // The miner page links "Ask this miner" with the chosen intent in the page
+  // URL; a pinned multi-intent miner refuses a query-only body, so the
+  // already-chosen intent is recovered from the Referer before the node sees it.
+  const outgoing = withRefererIntent(body.body ?? {}, req);
   const res = await telegraphFetch(`${node}${urlPath}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body.body ?? {}),
+    body: JSON.stringify(outgoing),
   });
 
   if (res.status !== 402) {
