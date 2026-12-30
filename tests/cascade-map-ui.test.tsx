@@ -5,6 +5,8 @@ import { CascadeClient, type CascadeSeed } from "@/components/cascade/cascade-cl
 import { CascadeMap } from "@/components/cascade/cascade-map";
 import { INCIDENTS, SIM_TARGETS } from "@/lib/cascade/incidents";
 import { detonate } from "@/lib/cascade/cascade-ui";
+import type { DiscoveryMapNode } from "@/lib/cascade/discovery-view";
+import { WORLD_LAND } from "@/lib/cascade/world-land";
 
 const SEED: CascadeSeed = {
   incidents: INCIDENTS,
@@ -54,5 +56,61 @@ describe("cascade map UI", () => {
     const ww = INCIDENTS.find((i) => i.id === "woolworths-2026")!;
     const sim = detonate(undefined, ww.detonatable!, 24, "baseline");
     for (const n of sim.nodes) expect(n.status).toBe("modelled");
+  });
+
+  it("draws the world beyond Australia — real coastlines and named world places, not an empty grid", () => {
+    const ww = INCIDENTS.find((i) => i.id === "woolworths-2026")!;
+    const anchor: DiscoveryMapNode = {
+      id: "seed", x: -195, y: -284, depth: 0, label: "You", question: null,
+      minerSlug: null, minerId: null, intent: null, status: "confirmed",
+      source: null, date: null, rail: "free", costUsd: null,
+    };
+    const html = renderToStaticMarkup(
+      <CascadeMap
+        nodes={ww.nodes}
+        edges={ww.edges}
+        selectedNodeId={null}
+        onSelectNode={() => {}}
+        highlightNodeIds={[]}
+        originId={ww.nodes[0].id}
+        originActive
+        sim={null}
+        discoveryNodes={[anchor]}
+        discoveryAnchorPlace="Singapore"
+      />,
+    );
+    // The world landmass layer: real coastlines for every country.
+    expect(html).toContain('data-testid="world-land"');
+    const indonesia = WORLD_LAND.find((c) => c.name === "Indonesia")!;
+    expect(indonesia.path.length).toBeGreaterThan(40);
+    expect(html).toContain(indonesia.path.slice(0, 60));
+    // The named world places, at their true projected positions.
+    expect(html).toContain("Singapore");
+    expect(html).toContain("Helsinki");
+  });
+
+  it("labels a run anchored beyond Australia with the real place, never a bare dot or an unstated pin", () => {
+    const ww = INCIDENTS.find((i) => i.id === "woolworths-2026")!;
+    const anchor: DiscoveryMapNode = {
+      id: "seed", x: -195, y: -284, depth: 0, label: "You", question: null,
+      minerSlug: null, minerId: null, intent: null, status: "confirmed",
+      source: null, date: null, rail: "free", costUsd: null,
+    };
+    const html = renderToStaticMarkup(
+      <CascadeMap
+        nodes={ww.nodes}
+        edges={ww.edges}
+        selectedNodeId={null}
+        onSelectNode={() => {}}
+        highlightNodeIds={[]}
+        originId={ww.nodes[0].id}
+        originActive
+        sim={null}
+        discoveryNodes={[anchor]}
+        discoveryAnchorPlace="Singapore"
+      />,
+    );
+    expect(html).toContain("Singapore · outside Australia");
+    expect(html).not.toContain("Location not stated");
   });
 });
