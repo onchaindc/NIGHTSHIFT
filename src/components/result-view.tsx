@@ -621,19 +621,35 @@ function UnavailableView({ unavailable }: { unavailable: Unavailable }) {
  * nothing readable survives, say exactly that instead of rendering a quiet
  * field table the buyer cannot interpret.
  */
-function EmptyRecordView() {
+function EmptyRecordView({ identifier }: { identifier?: { key: string; value: string } | null }) {
   return (
     <div className="rounded-xl border border-amber/40 bg-amber-soft/40 p-4">
-      <p className="x-label">NO READABLE ANSWER FIELDS</p>
-      <p className="mt-2 text-[13.5px] leading-relaxed text-ink">
-        The network delivered a record whose answer fields are empty for this question — most likely the miner&apos;s
-        typed unavailable result, whose verdict and reason are consumed as the node&apos;s scoring signal and do not
-        pass into the buyer envelope.
-      </p>
-      <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
-        Treat this as no answer, not as a success. The receipt below and the miner&apos;s own endpoint hold the full
-        record of what was checked.
-      </p>
+      <p className="x-label">NO READABLE ANSWER VALUES</p>
+      {identifier ? (
+        <>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-ink">
+            The miner identified the subject — <span className="font-medium">{identifier.key}: {identifier.value}</span> —
+            but returned no answer values for it. For a private or reserved address (or any subject with no public
+            record) that is the honest result: there is nothing to report, and the miner does not invent a location.
+          </p>
+          <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
+            The miner&apos;s full record (its verdict and the reason) is on its own endpoint and in the receipt; the
+            network passes only the intent&apos;s typed fields into this envelope.
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="mt-2 text-[13.5px] leading-relaxed text-ink">
+            The network delivered a record whose answer fields are empty for this question — most likely the miner&apos;s
+            typed unavailable result, whose verdict and reason are consumed as the node&apos;s scoring signal and do not
+            pass into the buyer envelope.
+          </p>
+          <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
+            Treat this as no answer, not as a success. The receipt below and the miner&apos;s own endpoint hold the full
+            record of what was checked.
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -654,6 +670,40 @@ function isEmptyRecord(value: unknown): boolean {
   });
 }
 
+/** Keys that name the subject of a question rather than answer it. */
+const IDENTIFIER_KEYS = new Set([
+  "ip", "url", "host", "domain", "address", "name", "symbol", "ticker", "token",
+  "tx_hash", "query", "indicator", "company", "package", "app", "patent", "product",
+  "site", "place", "location", "cve", "cve_id",
+]);
+
+/**
+ * The miner named the subject but every answer value is null — a private or
+ * reserved IP has no geolocation, for example. The node passes the
+ * identifier through and consumes the miner's reason as its scoring signal,
+ * so the buyer envelope cannot show why; rendering the bare identifier read
+ * as if the miner had "just echoed the input". The identifier is returned so
+ * the empty state can name it.
+ */
+function identifierOnlyOf(value: unknown): { key: string; value: string } | null {
+  if (!isRecord(value) || Array.isArray(value)) return null;
+  const provenance = new Set(["available", "source", "retrieved_at", "as_of", "confidence", "verdict"]);
+  let identifier: { key: string; value: string } | null = null;
+  for (const [key, v] of Object.entries(value)) {
+    if (provenance.has(key)) continue;
+    if (v == null) continue;
+    if (typeof v === "string" && !v.trim()) continue;
+    if (Array.isArray(v) && v.length === 0) continue;
+    if (isRecord(v) && Object.keys(v).length === 0) continue;
+    if (typeof v === "string" && IDENTIFIER_KEYS.has(key)) {
+      identifier ??= { key, value: v };
+      continue;
+    }
+    return null; // a real answer value survived
+  }
+  return identifier;
+}
+
 /** The readable result; callers keep the raw payload in collapsed Technical details. */
 export function ResultView({ result }: { result: unknown }) {
   const value = normalize(result);
@@ -664,6 +714,12 @@ export function ResultView({ result }: { result: unknown }) {
   if (unavailable) return <UnavailableView unavailable={unavailable} />;
 
   if (isEmptyRecord(value)) return <EmptyRecordView />;
+
+  // The subject survived but no answer value did (a private IP, an
+  // unregistered domain): name the identifier instead of rendering it as if
+  // it were the answer.
+  const identifierOnly = identifierOnlyOf(value);
+  if (identifierOnly) return <EmptyRecordView identifier={identifierOnly} />;
 
   const papers = papersOf(value);
   if (papers) {
