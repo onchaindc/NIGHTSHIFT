@@ -1,795 +1,970 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { headers } from "next/headers";
-import { ArrowRight, BellRing, CheckCircle2, CircleAlert, Coins, FileText, History, Loader, Plus, ShoppingBag, Terminal } from "lucide-react";
-
-import { callerIdentity } from "@/lib/api/auth";
-import { investigationsForCaller, tasksForCaller } from "@/lib/api/public";
-import { readBounded } from "@/lib/api/bounded-read";
-import { listDeskInvestigations } from "@/lib/desk/store";
-import { listInvestigations } from "@/lib/assurance/store";
-import { listTasks } from "@/lib/engine/store";
-import { buildBuyerJobView, listBuyerJobs } from "@/lib/acp/buyer";
-import { listCommerceJobs } from "@/lib/commerce/store";
-import { money } from "@/lib/ui/format";
-import { fetchIntents, fetchMiners, fetchValidators } from "@/lib/explorer/network";
-import { collectFleet, type ProviderLiveStatus } from "@/lib/reliability/telemetry";
 import {
-  buildAwaitingBreakdown,
-  buildNetworkDirectory,
-  buildNetworkStatus,
-  buildQuickAccess,
-  buildRecentActivity,
-  buildSnapshot,
-  buildSpendSummary,
-  buildWorkInProgress,
-  buildWorkspaceSections,
-  ownRecords,
-  ownTasks,
-  runSection,
-  runSectionAsync,
-  type ActivityRow,
-  type AwaitingBreakdown,
-  type NetworkDirectoryData,
-  type NetworkItem,
-  type QuickAction,
-  type SectionPulse,
-  type SnapshotStat,
-  type SpendSummary,
-  type WorkRow,
-} from "@/lib/overview/sections";
-import { listWatches } from "@/lib/watch/store";
-import { WalletSignIn } from "@/components/wallet-sign-in";
+  ArrowRight,
+  ArrowUpRight,
+  CircleAlert,
+  Coins,
+  FlaskConical,
+  Globe2,
+  Landmark,
+  Search,
+  ShieldAlert,
+  Trophy,
+  type LucideIcon,
+} from "lucide-react";
+
+import { NetworkBadge } from "@/components/explorer/network-badge";
+import {
+  fetchIntents,
+  fetchLiveOffer,
+  fetchMiners,
+  type LiveChallengeOffer,
+  type NetworkIntent,
+  type NetworkMiner,
+} from "@/lib/explorer/network";
+import { NETWORK_DIRECTORIES } from "@/lib/explorer/nav";
+import {
+  ANSWER_DESKS,
+  loadLiveAnswers,
+  loadRecentAnswers,
+  matchQuestionIntent,
+  rankMinersForIntent,
+  scoreGap,
+  shortIntent,
+  usdFromMicros,
+  type AnswerDesk,
+  type LiveAnswer,
+  type MinerAnswer,
+  type RankedMiner,
+  type RecentAnswer,
+} from "@/lib/overview/answer-board";
 
 export const metadata: Metadata = {
   title: "Overview",
   description:
-    "tasks: what is running, what waits on you, what came back, and which network services are configured.",
+    "The live Answer Board for the NIGHTSHIFT network: real questions answered by working miners, the scoreboard behind each kind of question, and the live price of an ask.",
 };
 
 export const dynamic = "force-dynamic";
 
-/**
- * The Overview destination — NIGHTSHIFT's operational command centre, laid out
- * the way the strong dashboards do it: one full-width stat row (the snapshot),
- * then a single main split — the action stream left (work in progress, quick
- * rows, outcomes; full-width list rows of one anatomy) beside a compact context
- * rail right (spend, the live watch, the deployment rails) — then the
- * full-width sections outside the split: the workspace directory and the
- * network that does the work. Actions before outcomes on every screen size,
- * and inside the split nothing is a tile grid, so no orientation fights
- * another and no block stretches into a field of empty space.
- *
- * DATA AVAILABILITY IS NEVER FAKED. Each store read is bounded and its
- * outcome is carried separately from its content: a FAILED read (deadline,
- * rejection) reaches the sections as `null` and renders "n/a" with a retry —
- * never 0, never an empty panel pretending the workspace is empty. A read
- * that succeeded and returned nothing renders an honest "0 / none", because
- * an empty workspace and an unreadable one are different truths. The 20s
- * deadline supersedes the original 8s: cold serverless instances spend their
- * first seconds resolving the database and migrating, and the old deadline
- * expired inside that window — which is exactly what produced the persistent
- * partial-store banner against a healthy database. The instrumentation hook
- * now warms the database before the first request, so warm reads answer in
- * well under a second and the deadline only bounds pathological cases.
- */
-
-const STORE_DEADLINE_MS = 20_000;
-/** The node's public catalogs are memoized server-side; the band still bounds
- *  the whole read so a slow node can never stall the page's first paint. */
-const NETWORK_DEADLINE_MS = 8_000;
-/** The provider status feeds answer in parallel (8s per feed); the bound
- *  covers the whole fleet read so the watch can never stall the page. */
-const RELIABILITY_DEADLINE_MS = 12_000;
-
-const timeOf = (ts: number) =>
-  ts > 0 ? new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-
-function SectionHeader({ label, count }: { label: string; count?: number }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <h2 className="x-label">{label}</h2>
-      {typeof count === "number" && <span className="tabular text-[11px] text-ink-faint">{count}</span>}
-    </div>
-  );
-}
-
-function FailureNote({ what }: { what: string }) {
-  return (
-    <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-risk/30 bg-risk/5 px-3 py-2">
-      <p className="text-[12px] text-risk">
-        <CircleAlert size={12} aria-hidden className="mr-1.5 inline align-[-1px]" />
-        The {what} could not be read just now — shown as unavailable, not as empty.
-      </p>
-      <Link href="/overview" className="shrink-0 text-[11.5px] font-medium text-risk underline underline-offset-2 hover:no-underline">
-        Retry
-      </Link>
-    </div>
-  );
-}
-
-const SNAPSHOT_ICONS: Record<string, typeof Loader> = {
-  active: Loader,
-  awaiting: BellRing,
-  buyer: ShoppingBag,
-  completed: CheckCircle2,
+const DESK_ICONS: Record<AnswerDesk["key"], LucideIcon> = {
+  sports: Trophy,
+  crypto: Coins,
+  companies: Landmark,
+  infrastructure: Globe2,
+  security: ShieldAlert,
+  research: FlaskConical,
 };
 
-function SnapshotStrip({ stats, failedNames }: { stats: SnapshotStat[]; failedNames: Set<string> }) {
-  return (
-    <section aria-label="Operational snapshot" className="mt-4">
-      <h2 className="x-label">OPERATIONAL SNAPSHOT</h2>
-      <div className="x-card relative mt-3 overflow-hidden">
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
-        <div className="grid grid-cols-2 gap-px bg-edge sm:grid-cols-4">
-          {stats.map((s, i) => {
-            const Icon = SNAPSHOT_ICONS[s.key] ?? Loader;
-            const hot = s.count !== null && s.count > 0;
-            const featured = i === 1;
-            return (
-              <Link
-                key={s.key}
-                href={s.href}
-                className={`group relative px-5 py-5 transition-colors ${featured ? "sm:col-span-2 sm:row-span-2 bg-gradient-to-br from-teal/10 via-panel to-amber/5 hover:from-teal/15" : "bg-panel hover:bg-panel-3"}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className={`tabular font-semibold leading-none tracking-tight ${featured ? "text-[56px]" : "text-[34px]"} ${s.count === null ? "text-ink-faint" : "text-ink"}`}>
-                    {s.count === null ? "n/a" : s.count}
-                  </p>
-                  <span className={`grid size-9 place-items-center rounded-xl border transition-colors ${hot ? (s.key === "awaiting" ? "border-amber/30 bg-amber/10 text-amber" : "border-teal/30 bg-teal/10 text-teal") : "border-edge bg-panel-2 text-ink-faint"}`}>
-                    <Icon size={16} strokeWidth={1.8} aria-hidden />
-                  </span>
-                </div>
-                <p className="mt-3 text-[12px] font-medium text-ink-soft">{s.label}</p>
-                <p className={`mt-0.5 text-[10px] leading-tight ${s.why === "failed" ? "text-risk" : "text-ink-faint"}`}>
-                  {s.why === "failed" ? "store unreadable" : s.why === "wallet-scoped" ? "wallet-scoped source" : s.key === "buyer" ? "open jobs" : "records"}
-                </p>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-      {failedNames.size > 0 && (
-        <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
-          Unreadable sources: {[...failedNames].join(", ")}. Unavailable is shown as n/a — never as zero.
-        </p>
-      )}
-    </section>
-  );
+function asObject(value: unknown): MinerAnswer | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as MinerAnswer) : null;
 }
 
-function WorkSection({
-  rows,
-  failed,
-  breakdown,
+function textOf(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+function numOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function compactUsd(value: number): string {
+  if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `$${Math.round(value / 1_000)}K`;
+  return `$${Math.round(value).toLocaleString("en-US")}`;
+}
+
+function timeUtc(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
+}
+
+function stampUtc(value: string | null | undefined): string {
+  if (!value) return "time not published";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })} ${d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  })} UTC`;
+}
+
+function gameTime(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })} ${d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  })} UTC`;
+}
+
+function claimedAnswer(answer: LiveAnswer): boolean {
+  if (!answer.ok || !answer.data) return false;
+  const verdict = textOf(answer.data.verdict);
+  return answer.data.available !== false && verdict !== "upstream_error" && verdict !== "lookup_failed";
+}
+
+function terminalHref(intent: string, question?: string, miner?: string): string {
+  const qs = new URLSearchParams();
+  if (intent) qs.set("intent", intent);
+  if (question) qs.set("q", question);
+  if (miner) qs.set("miner", miner);
+  return `/terminal?${qs.toString()}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Live answer card body                                               */
+/* ------------------------------------------------------------------ */
+
+function NoAnswer({
+  heading,
+  detail,
+  verdict,
+  source,
 }: {
-  rows: WorkRow[];
-  failed: boolean;
-  breakdown: AwaitingBreakdown | null;
+  heading: string;
+  detail: string;
+  verdict?: string | null;
+  source?: string | null;
 }) {
-  // The stat's "Awaiting you" spelled out: a number that says 9 must be
-  // findable in the list beneath it, or the page is lying twice.
-  const parts: string[] = [];
-  if (breakdown) {
-    if (breakdown.runs > 0) parts.push(`${breakdown.runs} run${breakdown.runs === 1 ? "" : "s"} on the approval gate`);
-    if (breakdown.decisions > 0)
-      parts.push(`${breakdown.decisions} file decision${breakdown.decisions === 1 ? "" : "s"} to review`);
-    if (breakdown.buyer > 0) parts.push(`${breakdown.buyer} buyer action${breakdown.buyer === 1 ? "" : "s"}`);
+  return (
+    <div className="rounded-xl border border-amber/40 bg-amber-soft/40 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="x-label">NO ANSWER CLAIMED</p>
+        {verdict && (
+          <span className="rounded-[6px] border border-amber/40 bg-panel/60 px-2 py-0.5 text-[10.5px] text-amber-deep">
+            {verdict.replaceAll("_", " ")}
+          </span>
+        )}
+      </div>
+      <p className="mt-2 text-[13.5px] font-medium leading-snug text-ink">{heading}</p>
+      <p className="mt-1.5 line-clamp-4 text-[12px] leading-relaxed text-ink-soft">{detail}</p>
+      {source && <p className="mt-2 text-[10.5px] text-ink-faint">Source: {source}</p>}
+    </div>
+  );
+}
+
+function CardBody({ answer }: { answer: LiveAnswer }) {
+  if (!answer.ok || !answer.data) {
+    return (
+      <NoAnswer
+        heading="This miner could not be read just now"
+        detail="The live call failed or timed out. No answer is shown in its place — reload to try again."
+        source={answer.error}
+      />
+    );
   }
-  return (
-    <section aria-label="Work in progress" id="work" className="scroll-mt-16">
-      <SectionHeader label="WORK IN PROGRESS" count={failed ? undefined : rows.length} />
-      {!failed && parts.length > 0 && (
-        <p className="mt-1.5 text-[11.5px] leading-snug text-ink-soft">Awaiting you: {parts.join(" · ")}.</p>
-      )}
-      {failed ? (
-        <FailureNote what="work-in-progress sources" />
-      ) : rows.length === 0 ? (
-        <p className="mt-2 text-[12px] text-ink-faint">Nothing is executing or waiting on you right now.</p>
-      ) : (
-        <ul className="mt-2 divide-y divide-edge rounded-xl border border-edge bg-panel">
-          {rows.map((r) => (
-            <li key={`${r.kindLabel}-${r.href}-${r.title}`}>
-              <Link href={r.href} className="group block px-4 py-2.5 transition-colors hover:bg-panel-3">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    <span className="shrink-0 rounded border border-edge bg-panel-2 px-1.5 py-px text-[10px] font-medium text-ink-faint">
-                      {r.kindLabel}
-                    </span>
-                    <span className="truncate text-[13px] font-medium text-ink">{r.title}</span>
-                    {r.awaiting && <span className="shrink-0 rounded bg-amber/15 px-1.5 py-px text-[10px] font-semibold text-amber">your action</span>}
-                  </span>
-                  <span className="tabular shrink-0 text-[10.5px] text-ink-faint">{timeOf(r.updatedTs)}</span>
-                </div>
-                <div className="mt-0.5 flex items-baseline justify-between gap-3 pl-0.5">
-                  <span className="text-[11.5px] text-ink-faint">{r.stateLabel}</span>
-                  {r.nextAction && <span className="truncate text-right text-[11.5px] font-medium text-amber">{r.nextAction}</span>}
-                </div>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
+  const data = answer.data;
+  const verdict = textOf(data.verdict);
+  if (data.available === false || verdict === "upstream_error" || verdict === "lookup_failed") {
+    return (
+      <NoAnswer
+        heading="The miner declined to claim an answer"
+        detail={textOf(data.reason) ?? textOf(data.answer) ?? "No reason was published."}
+        verdict={verdict}
+        source={textOf(data.source)}
+      />
+    );
+  }
 
-function RecentSection({ rows, failed }: { rows: ActivityRow[]; failed: boolean }) {
-  return (
-    <section aria-label="Recent activity" id="recent" className="scroll-mt-16">
-      <SectionHeader label="RECENT ACTIVITY" count={failed ? undefined : rows.length} />
-      {failed ? (
-        <FailureNote what="recent-activity sources" />
-      ) : rows.length === 0 ? (
-        <p className="mt-2 text-[12px] text-ink-faint">No recorded outcomes yet.</p>
-      ) : (
-        <ul className="mt-2 divide-y divide-edge rounded-xl border border-edge bg-panel">
-          {rows.map((r) => (
-            <li key={`${r.kindLabel}-${r.href}-${r.ts}`}>
-              <Link href={r.href} className="group flex items-center justify-between gap-3 px-4 py-2 transition-colors hover:bg-panel-3">
-                <span className="min-w-0">
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-ink-faint">{r.kindLabel}</span>
-                    <span className={`min-w-0 truncate text-[12.5px] font-medium ${r.failed ? "text-risk" : "text-ink"}`}>{r.title}</span>
-                  </span>
-                  <span className="mt-0.5 block truncate text-[11px] text-ink-faint">{r.meta}</span>
-                </span>
-                <span className="tabular shrink-0 text-[10.5px] text-ink-faint">{timeOf(r.ts)}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function WorkspaceSections({ pulses }: { pulses: SectionPulse[] }) {
-  // Every workspace domain on one grid — the overview used to surface only
-  // the desk/assurance/run family, leaving watches, terminal asks, mind
-  // investigations and the index desk invisible on the command centre.
-  // Each card is built from the same store its section page reads; a failed
-  // read shows "unavailable" alone, never zero.
-  return (
-    <section aria-label="Workspace sections" className="mt-10 scroll-mt-16" id="sections">
-      <SectionHeader label="EVERY WORKSPACE SECTION" count={pulses.length} />
-      <p className="mt-1.5 max-w-[72ch] text-[11.5px] leading-relaxed text-ink-faint">
-        One pulse per domain: the counters its store actually holds, the most recent record, and an honest
-        unavailable when a store cannot be read. Wallet-scoped domains say so for the operator identity
-        instead of showing a borrowed zero.
-      </p>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {pulses.map((p) => (
-          <li key={`${p.label}-${p.href}`}>
-            <Link
-              href={p.href}
-              className={`group flex h-full flex-col rounded-2xl border bg-panel px-4 py-4 shadow-[0_1px_0_rgba(22,24,29,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)] ${
-                p.failed ? "border-risk/40" : "border-edge hover:border-teal/50"
-              }`}
-            >
-              <span className="flex items-baseline justify-between gap-2">
-                <span className="text-[14px] font-medium text-ink transition-colors group-hover:text-teal">{p.label}</span>
-                {p.failed ? (
-                  <span className="shrink-0 rounded-md border border-risk/30 bg-risk/5 px-2 py-0.5 text-[10px] font-medium text-risk">unavailable</span>
-                ) : p.walletScoped ? (
-                  <span className="shrink-0 rounded-md border border-edge bg-panel-2 px-2 py-0.5 text-[10px] text-ink-faint">wallet-scoped</span>
-                ) : null}
-              </span>
-              <span className="mt-1.5 text-[11.5px] leading-snug text-ink-faint">{p.description}</span>
-              <span className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-                {p.failed
-                  ? null
-                  : p.counts.map((c) => (
-                      <span key={c.label} className="tabular text-[11px] text-ink-soft">
-                        <span className="font-semibold text-ink">{c.count}</span> {c.label}
-                      </span>
-                    ))}
-              </span>
-              {!p.failed && p.latestLabel && (
-                <span className="mt-3 flex items-baseline justify-between gap-2 border-t border-edge pt-2.5">
-                  <span className="truncate text-[11px] text-ink-faint">latest: {p.latestLabel}</span>
-                  <span className="tabular shrink-0 text-[10px] text-ink-faint">{timeOf(p.latestTs)}</span>
-                </span>
-              )}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function NetworkBand({ data }: { data: NetworkDirectoryData }) {
-  return (
-    <section id="network" aria-label="The Telegraph network" className="mt-10 scroll-mt-20">
-      <div className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-6 sm:px-8 sm:py-8 shadow-[0_1px_0_rgba(22,24,29,0.04)]">
-        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-teal/10 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-20 -left-16 size-64 rounded-full bg-amber/10 blur-3xl" />
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal/40 to-transparent" />
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
-          <Link
-            href="/terminal"
-            className="group inline-flex items-center gap-1.5 rounded-[6px] border border-teal bg-teal/5 px-3 py-1.5 text-[11.5px] font-medium text-teal transition-colors hover:bg-teal/10"
-          >
-            <Terminal size={12} aria-hidden />
-            Ask the network
-            <ArrowRight size={12} aria-hidden className="transition-transform group-hover:translate-x-0.5" />
-          </Link>
-        </div>
-        <h2 className="mt-2.5 text-[20px] font-semibold leading-tight tracking-tight text-ink">
-          The network behind every answer.
-        </h2>
-        <p className="mt-2 max-w-[64ch] text-[12.5px] leading-relaxed text-ink-soft">
-          The directory of the network this deployment runs on — who answers, what settles, how to integrate. Counts
-          come straight from the node; a directory that cannot be read right now says so instead of showing zero.
+  if (answer.desk.key === "sports") {
+    const home = textOf(data.home_team);
+    const away = textOf(data.away_team);
+    const homeScore = numOf(data.home_score);
+    const awayScore = numOf(data.away_score);
+    const league = textOf(data.league);
+    const status = textOf(data.status);
+    const winner = textOf(data.winner);
+    const when = gameTime(textOf(data.game_time));
+    const venue = textOf(data.venue);
+    if (!home || !away) {
+      return (
+        <p className="line-clamp-5 text-[13.5px] leading-relaxed text-ink-soft">
+          {textOf(data.answer) ?? textOf(data.reason) ?? "No game found."}
         </p>
-        <ul className="mt-5 grid gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-          {data.cards.map((c) => (
-            <li key={c.href}>
-              <Link
-                href={c.href}
-                className="group flex h-full flex-col rounded-2xl border border-edge bg-panel-2/40 px-4 py-4 shadow-[0_1px_0_rgba(22,24,29,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-teal/50 hover:bg-panel-3 hover:shadow-[0_12px_30px_-22px_rgba(22,24,29,0.4)]"
-              >
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="text-[13.5px] font-medium text-ink transition-colors group-hover:text-teal">{c.label}</span>
-                  {c.count !== null ? (
-                    <span className="tabular shrink-0 text-[13px] font-semibold text-ink-soft">{c.count.toLocaleString()}</span>
-                  ) : c.why === "failed" ? (
-                    <span className="shrink-0 text-[11px] font-medium text-risk">unavailable</span>
-                  ) : c.why === "none-published" ? (
-                    <span className="shrink-0 text-[10.5px] text-ink-faint">no public roster</span>
-                  ) : null}
-                </span>
-                <span className="mt-1.5 text-[11.5px] leading-snug text-ink-faint">{c.description}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-        {data.topIntents.length > 0 && (
-          <div className="mt-4">
-            <p className="x-label">MOST-COVERED INTENTS</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {data.topIntents.map((i) => (
-                <Link
-                  key={i.href}
-                  href={i.href}
-                  className="rounded-[6px] border border-edge bg-panel px-3 py-1.5 text-[11.5px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
-                >
-                  {i.name}
-                  <span className="tabular ml-1.5 text-ink-faint">{i.minerCount}</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function SpendCard({ summary, unreadable }: { summary: SpendSummary | null; unreadable: boolean }) {
-  return (
-    <section aria-label="Recorded spend">
-      <SectionHeader label="RECORDED SPEND" />
-      <div className="mt-2 rounded-xl border border-edge bg-panel px-4 py-3.5">
-        {unreadable || !summary ? (
-          <p className="text-[12px] leading-relaxed text-ink-faint">
-            The run store could not be read just now — spend is shown as unavailable, not as zero.
-          </p>
-        ) : (
-          <>
-            <p className="tabular flex items-center gap-2 text-[24px] font-semibold leading-none tracking-tight text-ink">
-              <Coins size={15} strokeWidth={1.8} aria-hidden className="text-ink-faint" />
-              {money(summary.spentUsdCents)}
-            </p>
-            <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
-              Across {summary.runs} run{summary.runs === 1 ? "" : "s"} that recorded spend, as billed by the engine —
-              no estimate. The full ledger lives in{" "}
-              <Link href="/activity" className="font-medium text-ink-soft underline underline-offset-2 hover:no-underline">
-                activity
-              </Link>
-              .
-            </p>
-          </>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function NetworkSection({ items }: { items: NetworkItem[] }) {
-  return (
-    <section aria-label="Network status">
-      <SectionHeader label="DEPLOYMENT RAILS" />
-      <ul className="mt-2 grid gap-y-1.5 rounded-xl border border-edge bg-panel px-4 py-3">
-        {items.map((n) => (
-          <li key={n.label} className="flex items-baseline gap-2 text-[11.5px]">
-            <span
-              aria-hidden
-              className={`mt-1 size-1.5 shrink-0 rounded-full ${n.configured ? "bg-teal" : "bg-edge-strong"}`}
-            />
-            <span className="min-w-0">
-              <span className={`font-medium ${n.configured ? "text-ink" : "text-ink-faint"}`}>{n.label}</span>
-              <span className="text-ink-faint"> — {n.configured ? n.note : "not configured on this deployment"}</span>
+      );
+    }
+    const scoreKnown = homeScore !== null && awayScore !== null;
+    return (
+      <div className="rounded-xl border border-edge bg-panel-2 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="x-label">{league ?? "Sports score"}</p>
+          {status && (
+            <span className="rounded-[6px] border border-edge bg-panel px-2 py-0.5 text-[10.5px] text-ink-soft">
+              {status}
             </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function quickActionIcon(a: QuickAction): typeof ArrowRight {
-  if (a.href === "/desk/new") return Plus;
-  if (a.href.startsWith("/desk/")) return FileText;
-  if (a.href === "/history") return History;
-  if (a.href === "/console") return Terminal;
-  if (a.href.startsWith("/buyer")) return ShoppingBag;
-  return ArrowRight;
-}
-
-/** Live provider indicator → status word and dot. A reached feed with no
- *  published indicator is reported as such — absence is never upgraded to
- *  "operational", and an unreachable feed is never read as all-clear. */
-const INDICATOR_WORD: Record<NonNullable<ProviderLiveStatus["indicator"]>, string> = {
-  none: "operational",
-  minor: "minor",
-  major: "major",
-  critical: "critical",
-  maintenance: "maintenance",
-};
-
-function reliabilityDotClass(p: ProviderLiveStatus): string {
-  if (!p.reached) return "bg-edge-strong";
-  switch (p.indicator) {
-    case "none":
-      return "bg-teal";
-    case "minor":
-    case "maintenance":
-      return "bg-amber";
-    case "major":
-    case "critical":
-      return "bg-risk";
-    default:
-      return "bg-edge-strong";
-  }
-}
-
-/**
- * Service Assurance — Reliability's home on the Overview. The registered
- * payment-infrastructure providers, each answering from its live public
- * status feed exactly as the Monitor board reads them: reached feeds carry
- * their published indicator, unreachable ones say so, and a failed fleet
- * read renders the whole watch as unavailable — never as all-clear.
- */
-function ReliabilityCard({ fleet }: { fleet: ProviderLiveStatus[] | null }) {
-  return (
-    <section aria-label="Service assurance">
-      <SectionHeader label="SERVICE ASSURANCE" />
-      <div className="mt-2 rounded-xl border border-edge bg-panel px-4 py-3.5">
-        {fleet === null ? (
-          <p className="text-[12px] leading-relaxed text-ink-faint">
-            The provider status feeds could not be read just now — the watch is shown as unavailable, not as
-            all-clear.
+          )}
+        </div>
+        <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="min-w-0 text-right">
+            <p className="text-[10px] uppercase tracking-wide text-ink-faint">Away</p>
+            <p className="mt-0.5 break-words text-[14px] font-semibold leading-snug text-ink">{away}</p>
+          </div>
+          <div className="tabular shrink-0 text-center text-[27px] font-semibold leading-none text-ink">
+            {scoreKnown ? `${awayScore} – ${homeScore}` : "vs"}
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-wide text-ink-faint">Home</p>
+            <p className="mt-0.5 break-words text-[14px] font-semibold leading-snug text-ink">{home}</p>
+          </div>
+        </div>
+        {winner && <p className="mt-3 text-center text-[12px] font-medium text-teal">Winner: {winner}</p>}
+        {(when || venue) && (
+          <p className="mt-2 text-center text-[11px] text-ink-faint">
+            {when}
+            {when && venue ? " · " : ""}
+            {venue}
           </p>
-        ) : (
-          <>
-            <ul className="grid gap-y-1.5">
-              {fleet.map((p) => {
-                const word = !p.reached
-                  ? "unreachable"
-                  : p.indicator
-                    ? INDICATOR_WORD[p.indicator]
-                    : "no indicator published";
-                return (
-                  <li
-                    key={p.providerId}
-                    title={p.reached ? `${p.name} — live status feed, ${p.probeLatencyMs ?? "?"}ms probe` : `${p.name} — feed unreachable`}
-                    className="flex items-baseline gap-2 text-[11.5px]"
-                  >
-                    <span aria-hidden className={`mt-1 size-1.5 shrink-0 rounded-full ${reliabilityDotClass(p)}`} />
-                    <span className="min-w-0">
-                      <span className="font-medium text-ink">{p.name}</span>
-                      <span className="text-ink-faint"> — {word}</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="mt-3 border-t border-edge pt-2.5 text-[11px] leading-relaxed text-ink-faint">
-              Payment infrastructure under watch — public status feeds read live, never guessed. The full
-              monitor → detect → investigate → quantify → verify workflow lives in{" "}
-              <Link href="/reliability" className="font-medium text-teal underline decoration-teal/30 underline-offset-2 hover:no-underline">
-                Reliability
-              </Link>
-              .
-            </p>
-          </>
         )}
       </div>
-    </section>
-  );
-}
+    );
+  }
 
-function QuickAccessSection({ actions }: { actions: QuickAction[] }) {
-  if (actions.length === 0) return null;
-  // One divided list, the same anatomy as the work and activity lists around
-  // it — never a tile grid: tiles stretched across the wide column read as a
-  // field of empty space with an icon at one end and an arrow at the other.
+  if (answer.desk.key === "crypto") {
+    const tvl = numOf(data.tvl_usd);
+    const protocol = textOf(data.protocol) ?? "Protocol";
+    const category = textOf(data.category);
+    const chains = Array.isArray(data.chains) ? data.chains.filter((c): c is string => typeof c === "string") : [];
+    return (
+      <div>
+        <p className="tabular text-[34px] font-semibold leading-none tracking-tight text-ink">
+          {tvl !== null ? compactUsd(tvl) : "—"}
+        </p>
+        <p className="mt-2.5 text-[13.5px] font-medium text-ink">
+          {protocol}
+          {category ? ` · ${category}` : ""}
+        </p>
+        <p className="mt-1 text-[12px] leading-relaxed text-ink-faint">
+          Total value locked, read live from DefiLlama
+          {chains.length > 0 ? ` across ${chains.length} chains` : ""}.
+        </p>
+      </div>
+    );
+  }
+
+  if (answer.desk.key === "companies") {
+    const name = textOf(data.entity_name) ?? textOf(data.legal_name) ?? answer.desk.question;
+    const active = data.active === true;
+    const activeBasis = textOf(data.active_basis);
+    const id = textOf(data.registry_id) ?? textOf(data.registration_id);
+    const registry = textOf(data.registry_source) ?? textOf(data.source);
+    const jurisdiction = textOf(data.jurisdiction);
+    return (
+      <div>
+        <p className="text-[22px] font-semibold leading-tight tracking-tight text-ink">{name}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <span className={active ? "x-tag x-tag-teal" : "x-tag x-tag-amber"}>
+            <span aria-hidden className="x-dot" />
+            {active ? "Active SEC registrant" : "Active status not confirmed"}
+          </span>
+          {jurisdiction && <span className="x-tag">{jurisdiction}</span>}
+        </div>
+        <p className="mt-3 text-[12px] leading-relaxed text-ink-faint">
+          {id ? `Registry id ${id}` : "Registry id not published"}
+          {registry ? ` · ${registry}` : ""}
+        </p>
+        {activeBasis && <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-ink-faint">{activeBasis}</p>}
+      </div>
+    );
+  }
+
+  if (answer.desk.key === "infrastructure") {
+    const country = textOf(data.country) ?? textOf(data.country_code) ?? "Unknown location";
+    const city = textOf(data.city);
+    const region = textOf(data.region);
+    const org = textOf(data.org);
+    const asn = numOf(data.asn);
+    const lat = numOf(data.latitude);
+    const lon = numOf(data.longitude);
+    const ip = textOf(data.ip);
+    const place = [city, region].filter(Boolean).join(", ");
+    return (
+      <div>
+        <p className="text-[26px] font-semibold leading-tight tracking-tight text-ink">{country}</p>
+        {place && <p className="mt-1 text-[13px] text-ink-soft">{place}</p>}
+        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11.5px]">
+          {ip && (
+            <div>
+              <dt className="text-ink-faint">Address</dt>
+              <dd className="tabular mt-0.5 text-ink">{ip}</dd>
+            </div>
+          )}
+          {asn !== null && (
+            <div>
+              <dt className="text-ink-faint">Network</dt>
+              <dd className="mt-0.5 break-words text-ink">
+                <span className="tabular">AS{asn}</span>
+                {org ? ` · ${org}` : ""}
+              </dd>
+            </div>
+          )}
+          {lat !== null && lon !== null && (
+            <div className="col-span-2">
+              <dt className="text-ink-faint">Coordinates</dt>
+              <dd className="tabular mt-0.5 text-ink">
+                {lat}, {lon}
+              </dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-3 text-[11px] leading-relaxed text-ink-faint">Approximate location of the address block, not a device.</p>
+      </div>
+    );
+  }
+
+  if (answer.desk.key === "security") {
+    const score = numOf(data.score) ?? numOf(data.cvss_score);
+    const severity = textOf(data.severity);
+    const id = textOf(data.id) ?? "CVE";
+    const description = textOf(data.description);
+    return (
+      <div>
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
+          <span className="tabular text-[34px] font-semibold leading-none tracking-tight text-ink">
+            {score !== null ? score.toFixed(1) : "—"}
+          </span>
+          {severity && <span className="x-tag x-tag-risk">{severity}</span>}
+        </div>
+        <p className="tabular mt-2.5 text-[12.5px] font-medium text-ink">{id} · CVSS v3.1 base score</p>
+        {description && <p className="mt-2 line-clamp-3 text-[12px] leading-relaxed text-ink-soft">{description}</p>}
+      </div>
+    );
+  }
+
+  // Research
+  const results = Array.isArray(data.results) ? data.results : [];
+  const top = asObject(results[0]);
+  const title = top ? textOf(top.title) : null;
+  if (title && top) {
+    const total = numOf(data.total_matches) ?? numOf(data.count) ?? numOf(data.result_count);
+    const year = numOf(top.year);
+    const venue = textOf(top.venue);
+    const citations = numOf(top.citations);
+    const meta = [year ?? null, venue, citations !== null ? `${citations.toLocaleString()} citations` : null].filter(Boolean).join(" · ");
+    return (
+      <div>
+        <p className="x-label">{total !== null ? `${total} indexed paper${total === 1 ? "" : "s"}` : "Indexed papers"}</p>
+        <p className="mt-2 text-[14.5px] font-medium leading-snug text-ink">{title}</p>
+        {meta && <p className="mt-2 text-[11.5px] text-ink-faint">{meta}</p>}
+      </div>
+    );
+  }
   return (
-    <section aria-label="Quick access">
-      <SectionHeader label="QUICK ACCESS" />
-      <ul className="mt-2 divide-y divide-edge rounded-xl border border-edge bg-panel">
-        {actions.map((a) => {
-          const Icon = quickActionIcon(a);
-          return (
-            <li key={a.href + a.label}>
-              <Link
-                href={a.href}
-                className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-panel-3"
-              >
-                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel-2 text-ink-faint transition-colors group-hover:bg-teal/10 group-hover:text-teal">
-                  <Icon size={13} strokeWidth={1.8} aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-medium text-ink">{a.label}</span>
-                  <span className="mt-px block truncate text-[10.5px] text-ink-faint">{a.detail}</span>
-                </span>
-                <ArrowRight size={13} aria-hidden className="shrink-0 text-ink-faint transition-transform group-hover:translate-x-0.5" />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <p className="line-clamp-5 text-[13.5px] leading-relaxed text-ink-soft">
+      {textOf(data.answer) ?? "The miner returned no readable answer."}
+    </p>
   );
 }
 
-export default async function OverviewPage() {
-  const h = await headers();
-  const req = new Request("http://nightshift.local/", {
-    headers: {
-      ...(h.get("cookie") ? { cookie: h.get("cookie") as string } : {}),
-      ...(h.get("authorization") ? { authorization: h.get("authorization") as string } : {}),
-    },
-  });
-  const identity = callerIdentity(req);
-  const address = identity.kind === "user" ? identity.address : null;
-  const operator = identity.kind === "operator";
-  const signedIn = operator || address !== null;
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
-  // Five bounded reads, outcomes carried separately from content. The buyer
-  // and commerce stores are wallet-scoped: the operator identity holds no
-  // address, so those sources are genuinely absent (distinct from failed).
-  // Watches are deployment-level monitors — read for every signed-in view,
-  // labeled as workspace-wide in the pulse grid. The node's public catalogs
-  // ride the SAME wave: they are independent of every store read, so a memo
-  // miss costs one parallel round-trip instead of a second sequential one
-  // (the old order read the network only after all six stores settled).
-  const [deskAll, assuranceAll, taskAll, buyerRecords, commerceAll, watchesAll, networkCatalogs, fleet] = await Promise.all([
-    readBounded(listDeskInvestigations(), STORE_DEADLINE_MS),
-    readBounded(listInvestigations(), STORE_DEADLINE_MS),
-    readBounded(listTasks(), STORE_DEADLINE_MS),
-    address !== null ? readBounded(listBuyerJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
-    address !== null ? readBounded(listCommerceJobs(address), STORE_DEADLINE_MS) : Promise.resolve(null),
-    readBounded(listWatches(), STORE_DEADLINE_MS),
-    readBounded(
-      Promise.all([fetchMiners(), fetchIntents(), fetchValidators()]),
-      NETWORK_DEADLINE_MS,
-    ),
-    readBounded(collectFleet(), RELIABILITY_DEADLINE_MS),
+export default async function OverviewPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const { q = "" } = await searchParams;
+  const qTrim = q.trim().slice(0, 300);
+
+  const [minersResult, intentsResult, offerResult, liveAnswers, recentResult] = await Promise.all([
+    fetchMiners(),
+    fetchIntents(),
+    fetchLiveOffer(),
+    loadLiveAnswers(),
+    loadRecentAnswers(),
   ]);
 
-  // Caller projections preserve the failed/empty distinction: a failed read
-  // stays null through the projection, an empty one becomes an empty array.
-  // Every source is then narrowed to the caller's OWN records (ownRecords):
-  // the API projections also carry other wallets' tasks as redacted discovery
-  // views and the demonstration assurance files for everyone — right for
-  // /history's discovery contract, wrong for a personal dashboard, where they
-  // made the snapshot counts identical for every signed-in visitor, including
-  // brand-new wallets with no records of their own. The operator keeps the
-  // global picture: the deployment is theirs.
-  const desk = ownRecords(deskAll, operator, address);
-  const assurance = ownRecords(
-    assuranceAll ? investigationsForCaller(req, assuranceAll).investigations : null,
-    operator,
-    address,
-  );
-  // Tasks use the payer-aware variant: terminal asks recorded the paying
-  // wallet as terminal.payerAddress (and now as owner too), and the personal
-  // snapshot must count asks signed by THIS wallet as the caller's own.
-  const tasks = ownTasks(taskAll ? tasksForCaller(req, taskAll).tasks : null, operator, address);
+  const miners: NetworkMiner[] | null = minersResult.status === "ok" ? minersResult.payload : null;
+  const intents: NetworkIntent[] | null = intentsResult.status === "ok" ? intentsResult.payload : null;
+  const offer: LiveChallengeOffer | null = offerResult.status === "ok" ? offerResult.payload : null;
 
-  const buyerViewsResult = await runSectionAsync(async () => {
-    if (!buyerRecords) return null;
-    if (buyerRecords.length === 0) return [];
-    return Promise.all(buyerRecords.slice(0, 20).map((r) => buildBuyerJobView(r)));
-  });
-  const buyerViews = buyerViewsResult.ok ? buyerViewsResult.value : null;
+  const allLive = minersResult.status === "ok" && intentsResult.status === "ok";
+  const minerCount = miners ? miners.length : null;
+  const intentCount = intents ? intents.filter((i) => i.canonical).length : null;
+  const livePrice = offer ? usdFromMicros(Number(offer.amount)) : null;
 
-  // The network family (miners, intents, validators) was read in the wave
-  // above, parallel with the stores; its Outcome shape keeps a failed catalog
-  // distinct from an empty one inside the band.
-  const directory = networkCatalogs
-    ? runSection(() =>
-        buildNetworkDirectory({
-          miners: networkCatalogs[0].status === "ok" ? networkCatalogs[0].payload : null,
-          intents: networkCatalogs[1].status === "ok" ? networkCatalogs[1].payload : null,
-          validators: networkCatalogs[2].status === "ok" ? networkCatalogs[2].payload : null,
-        }),
-      )
-    : null;
+  const questionMatch = qTrim && intents ? matchQuestionIntent(qTrim, intents) : null;
+  const questionRanked = questionMatch && miners ? rankMinersForIntent(miners, questionMatch.intent.intent_name ?? questionMatch.intent.intent_id) : [];
+  const questionTop = questionRanked[0] ?? null;
+  const questionPrice = livePrice ?? usdFromMicros(questionTop?.miner.min_price_usdc);
 
-  const input = {
-    desk,
-    assurance,
-    tasks,
-    buyerViews,
-    commerceJobs: commerceAll,
-    watches: watchesAll,
-    buyerScoped: address !== null,
-    operator,
-    signedIn,
-  };
-
-  const failedNames = new Set<string>();
-  if (desk === null) failedNames.add("Deal Desk store");
-  if (assurance === null) failedNames.add("Assurance store");
-  if (tasks === null) failedNames.add("Run store");
-  if (watchesAll === null) failedNames.add("Watches store");
-  if (address !== null && buyerViews === null) failedNames.add("Buyer jobs store");
-  if (address !== null && commerceAll === null) failedNames.add("Commerce store");
-
-  // Sections are isolated: one broken section renders its own honest failure
-  // and retry — it never takes the page down. A section also reports failure
-  // when its SOURCES failed (null inputs), so a dead store can never render
-  // as a tidy empty list.
-  const snapshot = runSection(() => buildSnapshot(input));
-  const work = runSection(() => buildWorkInProgress(input, Date.now()));
-  const recent = runSection(() => buildRecentActivity(input));
-  const workspacePulses = signedIn ? runSection(() => buildWorkspaceSections(input)) : null;
-  const network = runSection(() => buildNetworkStatus());
-  const quickAccess = runSection(() => buildQuickAccess({ signedIn, operator, desk }));
-  // The awaiting breakdown is only rendered beside the list it explains; a
-  // failed run store keeps both the stat and this line honest (never 0).
-  const breakdown = tasks !== null ? runSection(() => buildAwaitingBreakdown(input)) : null;
-  const spend = tasks !== null ? runSection(() => buildSpendSummary(input)) : null;
-
-  const workSourcesFailed =
-    desk === null || tasks === null || assurance === null || (input.buyerScoped && buyerViews === null);
-  const recentSourcesFailed = workSourcesFailed || (input.buyerScoped && commerceAll === null);
-
-  const nothingAtAll =
-    signedIn &&
-    desk !== null &&
-    assurance !== null &&
-    tasks !== null &&
-    desk.length === 0 &&
-    assurance.length === 0 &&
-    tasks.length === 0 &&
-    (input.buyerScoped === false ||
-      ((buyerViews ?? []).length === 0 && (input.commerceJobs ?? []).length === 0));
+  const leaders =
+    miners !== null
+      ? ANSWER_DESKS.map((desk) => {
+          const intent = intents?.find(
+            (i) => (i.intent_name ?? i.intent_id).toUpperCase() === desk.intent || i.intent_id.toUpperCase() === desk.intent,
+          );
+          const ranked = rankMinersForIntent(miners, desk.intent);
+          return {
+            desk,
+            label: intent ? shortIntent(intent.intent_name ?? intent.intent_id) : shortIntent(desk.intent),
+            serving: intent?.miner_count ?? ranked.length,
+            top: ranked[0] ?? null,
+            second: ranked[1] ?? null,
+          };
+        })
+      : null;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
-      {/* Hero header — a real command centre title, with a soft gradient wash
-          behind it so the page opens with presence instead of a bare line. */}
-      <header className="relative overflow-hidden rounded-3xl border border-edge bg-panel px-6 py-8 sm:px-8 sm:py-10">
-        <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-teal/10 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-20 -left-16 size-64 rounded-full bg-amber/10 blur-3xl" />
-        <div className="relative flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="max-w-[60ch]">
-            <p className="x-label !text-[11px]">OVERVIEW</p>
-            <h1 className="mt-2 text-[40px] font-semibold leading-[1.05] tracking-tight text-ink sm:text-[52px]">
-              Your command centre.
-            </h1>
-            <p className="mt-3 max-w-[52ch] text-[14px] leading-relaxed text-ink-soft">
-              Every investigation, run, and approval in one place — what is moving, what waits on you, and what came
-              back. Nothing is estimated; only what actually happened is shown.
-            </p>
+    <div>
+      {/* Hero: the front door is a question, not a dashboard */}
+      <section className="relative overflow-hidden border-b border-edge">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage:
+              "radial-gradient(820px 320px at 92% -12%, rgba(180,83,9,0.10), transparent 70%), radial-gradient(700px 340px at 0% 8%, rgba(15,118,110,0.07), transparent 70%)",
+          }}
+        />
+        <div className="relative mx-auto max-w-6xl px-4 pb-14 pt-12 sm:px-6 sm:pb-16 sm:pt-16 lg:pb-20 lg:pt-20">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="x-eyebrow">NIGHTSHIFT / Live Answer Board</p>
+            <NetworkBadge live={allLive} />
           </div>
-          {failedNames.size > 0 ? (
-            <p className="pb-1.5 text-[11.5px] text-risk" role="status">
-              {`${failedNames.size} record ${failedNames.size === 1 ? "store" : "stores"} unreadable — partial view`}
-            </p>
-          ) : signedIn ? null : (
-            <p className="pb-1.5 text-[11.5px] text-ink-faint">Sign in to read your records</p>
+
+          <h1 className="x-display-hero mt-6 max-w-[15ch] text-balance text-ink">
+            The network is <span className="italic text-amber-deep">answering.</span>
+          </h1>
+          <p className="mt-6 max-w-[58ch] text-[16px] leading-relaxed text-pretty text-ink-soft">
+            Real questions. Live miners. Scored answers. Ask a question to see which kind of job it is, who answers it
+            best right now, and what one ask costs before anything is paid.
+          </p>
+
+          <form
+            action="/overview"
+            method="GET"
+            role="search"
+            aria-label="Ask the network"
+            className="x-card mt-8 flex max-w-4xl flex-col gap-2 p-2 transition-colors focus-within:border-teal sm:flex-row sm:items-center"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5">
+              <Search size={17} aria-hidden className="shrink-0 text-ink-faint" />
+              <input
+                type="search"
+                name="q"
+                defaultValue={qTrim}
+                maxLength={300}
+                placeholder="Ask the network a real question…"
+                aria-label="Ask the network a question"
+                className="min-h-11 w-full min-w-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-faint"
+              />
+            </div>
+            <button type="submit" className="btn-primary !min-h-11 shrink-0 !px-5">
+              Find the route
+              <ArrowRight size={14} aria-hidden />
+            </button>
+          </form>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="x-label mr-1">TRY</span>
+            {ANSWER_DESKS.map((desk) => (
+              <Link
+                key={desk.key}
+                href={`/overview?q=${encodeURIComponent(desk.question)}`}
+                className="rounded-full border border-edge bg-panel px-3 py-1 text-[12px] text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
+              >
+                {desk.chip}
+              </Link>
+            ))}
+          </div>
+
+          {qTrim && (
+            <div className="x-card mt-5 max-w-4xl p-5 sm:p-6" aria-live="polite">
+              {intents === null ? (
+                <div>
+                  <p className="x-label">ROUTE PREVIEW</p>
+                  <p className="mt-2 text-[14px] leading-relaxed text-ink-soft">
+                    The intent registry could not be read just now, so this question cannot be matched to a question
+                    type here. The Terminal can still try to route it.
+                  </p>
+                  <Link href={terminalHref("", qTrim)} className="btn-primary mt-4 !min-h-10">
+                    Open the Terminal with this question
+                    <ArrowRight size={14} aria-hidden />
+                  </Link>
+                </div>
+              ) : questionMatch ? (
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="x-label">ROUTE PREVIEW · LIVE MATCH</p>
+                    <span className="x-tag x-tag-teal">
+                      <span aria-hidden className="x-dot" />
+                      {questionMatch.how === "job" ? "Recognised question type" : "Catalog match"}
+                    </span>
+                  </div>
+                  <h2 className="x-display-2 mt-3 text-balance text-ink">
+                    This is a <span className="italic text-amber-deep">{shortIntent(questionMatch.intent.intent_name ?? questionMatch.intent.intent_id)}</span>{" "}
+                    question.
+                  </h2>
+                  {questionMatch.intent.description && (
+                    <p className="mt-3 max-w-[74ch] text-[13px] leading-relaxed text-ink-soft">
+                      {questionMatch.intent.description.split(/(?<=\.)\s/)[0]}
+                    </p>
+                  )}
+
+                  <dl className="mt-5 grid gap-5 border-y border-edge py-4 sm:grid-cols-3">
+                    <div>
+                      <dt className="x-label">PRICE RIGHT NOW</dt>
+                      <dd className="tabular mt-1.5 text-[22px] font-semibold leading-none text-ink">
+                        {questionPrice ?? "Unavailable"}
+                      </dd>
+                      <p className="mt-1 text-[11px] text-ink-faint">one ask, before you approve</p>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="x-label">TOP SCORED MINER</dt>
+                      <dd className="mt-1.5">
+                        {questionTop && questionTop.score !== null ? (
+                          <>
+                            <Link
+                              href={`/miners/${questionTop.miner.slug}`}
+                              className="text-[14.5px] font-semibold leading-snug text-ink underline decoration-edge-strong underline-offset-4 hover:text-teal"
+                            >
+                              {questionTop.miner.name}
+                            </Link>
+                            <p className="tabular mt-1 text-[12px] text-ink-soft">
+                              score {questionTop.score.toFixed(3)}
+                              {questionTop.rank !== null ? ` · rank #${questionTop.rank}` : ""}
+                              {questionTop.epoch !== null ? ` · epoch ${questionTop.epoch}` : ""}
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-[13px] text-ink-soft">No scorer has ranked this question type yet.</p>
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="x-label">MINERS SERVING IT</dt>
+                      <dd className="tabular mt-1.5 text-[22px] font-semibold leading-none text-ink">
+                        {(questionMatch.intent.miner_count ?? questionRanked.length).toLocaleString()}
+                      </dd>
+                      <p className="mt-1 text-[11px] text-ink-faint">
+                        {questionRanked.length > 1 ? "more than one line of supply" : "on the live catalog"}
+                      </p>
+                    </div>
+                  </dl>
+
+                  {questionRanked.length > 1 && (
+                    <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                      <span className="x-label mr-1">OTHER MINERS</span>
+                      {questionRanked.slice(1, 4).map((r) => (
+                        <Link
+                          key={r.miner.slug}
+                          href={`/miners/${r.miner.slug}`}
+                          className="inline-flex min-w-0 items-center gap-1.5 rounded-[6px] border border-edge bg-panel-2 px-2.5 py-1 text-[11.5px] text-ink-soft transition-colors hover:border-teal hover:text-teal"
+                        >
+                          <span className="max-w-[16rem] truncate">{r.miner.name}</span>
+                          {r.score !== null && <span className="tabular shrink-0 text-ink-faint">{r.score.toFixed(2)}</span>}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+
+                  {miners === null && (
+                    <p className="mt-3 text-[12px] text-amber-deep">
+                      The miner catalog is unavailable right now, so the best miner cannot be shown — the question
+                      type and price still come from the live node.
+                    </p>
+                  )}
+
+                  <div className="mt-5 flex flex-wrap items-center gap-3">
+                    <Link
+                      href={terminalHref(questionMatch.intent.intent_name ?? questionMatch.intent.intent_id, qTrim)}
+                      className="btn-primary !min-h-10"
+                    >
+                      Open in Terminal with this question
+                      <ArrowRight size={14} aria-hidden />
+                    </Link>
+                    <Link
+                      href={`/intents/${encodeURIComponent(questionMatch.intent.intent_name ?? questionMatch.intent.intent_id)}`}
+                      className="text-[12.5px] font-medium text-teal underline decoration-teal/30 underline-offset-4 hover:decoration-teal"
+                    >
+                      See the question type
+                    </Link>
+                    <span className="text-[11.5px] text-ink-faint">Nothing is paid until you approve the price in the Terminal.</span>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <p className="x-label">ROUTE PREVIEW</p>
+                  <p className="mt-2 text-[14px] leading-relaxed text-ink">
+                    No exact question type matched “{qTrim}”.
+                  </p>
+                  <p className="mt-1.5 max-w-[66ch] text-[12.5px] leading-relaxed text-ink-soft">
+                    The Terminal can still send it to the network. For a sharper match, name the job — for example a
+                    company registry check, a sports score, a CVE score, or peer-reviewed papers.
+                  </p>
+                  <Link href={terminalHref("", qTrim)} className="btn-primary mt-4 !min-h-10">
+                    Open the Terminal with this question
+                    <ArrowRight size={14} aria-hidden />
+                  </Link>
+                </div>
+              )}
+            </div>
           )}
-        </div>
-      </header>
 
-      {snapshot.ok ? <SnapshotStrip stats={snapshot.value} failedNames={failedNames} /> : <FailureNote what="operational snapshot" />}
-
-      {/* One split, one grammar. The left column is the action stream — full-width
-          list rows only (work, quick access, outcomes), every block the same
-          divided-list anatomy, so no orientation ever fights another and no tile
-          stretches into a field of empty space. The rail is compact context:
-          money, the live watch, the deployment rails. Full-width sections (the
-          workspace directory and the network band below) sit outside the split;
-          40px separates zones, 24px separates blocks inside a column. */}
-      {/* Records are personal: signed out, the column carries the sign-in
-          card instead of a peek at someone else's (or fixture) data. */}
-      {!signedIn && (
-        <div className="mt-6 rounded-2xl border border-edge bg-panel px-5 py-5 sm:px-6">
-          <p className="text-[13.5px] font-semibold text-ink">Your files live behind your wallet.</p>
-          <p className="mt-1.5 max-w-[54ch] text-[12.5px] leading-relaxed text-ink-soft">
-            Sign in once and this page fills with the investigations you opened, the answers that came back, and
-            anything waiting for your approval. Nothing is estimated or pre-filled.
-          </p>
-          <div className="mt-4">
-            <WalletSignIn />
+          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-edge pt-5 text-[12.5px] text-ink-soft">
+            <span className="inline-flex items-center gap-2 text-ink">
+              <span aria-hidden className="x-live-dot h-1.5 w-1.5 rounded-full bg-teal" />
+              Read live from the node and its miners
+            </span>
+            <span>
+              <strong className="tabular font-semibold text-ink">{minerCount !== null ? minerCount.toLocaleString() : "—"}</strong>{" "}
+              miners
+            </span>
+            <span>
+              <strong className="tabular font-semibold text-ink">{intentCount !== null ? intentCount.toLocaleString() : "—"}</strong>{" "}
+              question types
+            </span>
+            <span>
+              <strong className="tabular font-semibold text-ink">{livePrice ?? "—"}</strong> per ask
+            </span>
+            <Link href="/terminal" className="ml-auto inline-flex items-center gap-1.5 font-medium text-teal hover:text-ink">
+              Open the Terminal
+              <ArrowRight size={13} aria-hidden />
+            </Link>
           </div>
         </div>
-      )}
+      </section>
 
-      {/* One start action. */}
-      <div className="mt-6">
-        <Link
-          href="/desk"
-          className="btn-primary w-full sm:w-auto"
-        >
-          Start an investigation <ArrowRight size={16} aria-hidden />
-        </Link>
-      </div>
-
-      {/* Work list — what needs you right now. */}
-      <div className="mt-8">
-        {signedIn &&
-          (work.ok && !workSourcesFailed ? (
-            <WorkSection rows={work.value} failed={false} breakdown={breakdown && breakdown.ok ? breakdown.value : null} />
-          ) : (
-            <WorkSection rows={[]} failed breakdown={null} />
-          ))}
-        {signedIn && nothingAtAll && (
-          <p className="mt-3 text-[11.5px] leading-relaxed text-ink-faint">
-            No files or runs are on record for this wallet yet. When you open an investigation or run an ask, it shows
-            up here — and only what actually happened is ever shown.
-          </p>
-        )}
-      </div>
-
-      {/* Everything else, collapsed by default. */}
-      <details className="mt-10 rounded-2xl border border-edge bg-panel/40 px-4 py-3">
-        <summary className="cursor-pointer text-[12.5px] font-medium text-ink-soft">
-          Show more details (activity, workspace, network)
-        </summary>
-        <div className="mt-4 flex flex-col gap-6">
-          {quickAccess.ok ? <QuickAccessSection actions={quickAccess.value} /> : <FailureNote what="quick access" />}
-          {signedIn &&
-            (recent.ok && !recentSourcesFailed ? (
-              <RecentSection rows={recent.value} failed={false} />
-            ) : (
-              <RecentSection rows={[]} failed />
-            ))}
-          {signedIn &&
-            (workspacePulses && workspacePulses.ok ? (
-              <WorkspaceSections pulses={workspacePulses.value} />
-            ) : (
-              <div className="mt-2">
-                <FailureNote what="workspace-section stores" />
-              </div>
-            ))}
-          {signedIn && <SpendCard summary={spend && spend.ok ? spend.value : null} unreadable={tasks === null} />}
-          <ReliabilityCard fleet={fleet?.providers ?? null} />
-          {network.ok ? <NetworkSection items={network.value} /> : <FailureNote what="network status" />}
-          {directory && directory.ok ? (
-            <NetworkBand data={directory.value} />
-          ) : (
-            <div className="mt-2 rounded-2xl border border-edge bg-panel/60 px-4 py-4 sm:px-6 sm:py-5" aria-label="The Telegraph network">
-              <p className="x-label !text-[11px]">THE TELEGRAPH NETWORK — LIVE</p>
-              <p role="status" className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
-                The node&apos;s public catalog could not be read just now, so the miner, intent and validator counts are
-                shown as unavailable rather than zero.{" "}
-                <Link href="/miners" className="font-medium text-teal underline decoration-teal/30 underline-offset-2 hover:no-underline">
-                  Try the miner directory directly
-                </Link>{" "}
-                — it retries against the node on its own page.
+      {/* The Answer Board */}
+      <section className="border-b border-edge bg-panel/40">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+            <div className="max-w-2xl">
+              <p className="x-eyebrow">The Answer Board</p>
+              <h2 className="x-display-1 mt-3 text-balance text-ink">Real answers, read live.</h2>
+              <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
+                Every card is a real call to a working miner on the NIGHTSHIFT network, made when this page loaded.
+                When a source fails, the card says so instead of filling the gap.
               </p>
+            </div>
+            <p className="text-[12px] text-ink-faint">
+              {liveAnswers.every(claimedAnswer)
+                ? `${liveAnswers.length} of ${liveAnswers.length} miners answered`
+                : `${liveAnswers.filter(claimedAnswer).length} of ${liveAnswers.length} miners answered; the rest are shown as unavailable`}
+            </p>
+          </div>
+
+          <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {liveAnswers.map((answer) => {
+              const Icon = DESK_ICONS[answer.desk.key];
+              const deskMiner = miners?.find((m) => m.slug === answer.desk.minerSlug) ?? null;
+              const deskRank = deskMiner ? rankMinersForIntent([deskMiner], answer.desk.intent)[0] ?? null : null;
+              const cardPrice = livePrice ?? usdFromMicros(deskMiner?.min_price_usdc);
+              const data = answer.ok ? answer.data : null;
+              const checked = timeUtc(answer.checkedAt);
+              const retrieved = timeUtc(textOf(data?.retrieved_at) ?? textOf(data?.as_of));
+              const claimed = claimedAnswer(answer);
+              return (
+                <article key={answer.desk.key} className="x-card flex h-full min-w-0 flex-col p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="inline-flex items-center gap-2 text-[12px] font-semibold text-ink-soft">
+                      <span aria-hidden className="grid size-7 place-items-center rounded-lg border border-edge bg-panel-2 text-ink-soft">
+                        <Icon size={13} strokeWidth={1.8} />
+                      </span>
+                      {answer.desk.label}
+                    </p>
+                    <span className={claimed ? "x-tag x-tag-muted" : "x-tag x-tag-amber"}>
+                      <span aria-hidden className={`x-dot ${claimed ? "bg-teal" : "bg-amber"}`} />
+                      {claimed ? "LIVE" : "UNAVAILABLE"}
+                    </span>
+                  </div>
+
+                  <h3 className="x-serif mt-4 text-[21px] leading-[1.18] tracking-[-0.01em] text-ink">
+                    {answer.desk.question}
+                  </h3>
+
+                  <div className="mt-4 flex-1">
+                    <CardBody answer={answer} />
+                  </div>
+
+                  <div className="mt-5 border-t border-edge pt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-ink-faint">
+                      <span className="min-w-0">
+                        Answered by{" "}
+                        {deskMiner ? (
+                          <Link href={`/miners/${deskMiner.slug}`} className="font-medium text-ink-soft underline-offset-2 hover:underline">
+                            {deskMiner.name}
+                          </Link>
+                        ) : (
+                          <span className="text-ink-soft">{answer.desk.label} miner</span>
+                        )}
+                        {deskRank?.score !== null && deskRank?.score !== undefined
+                          ? ` · score ${deskRank.score.toFixed(2)}`
+                          : " · not scored yet"}
+                      </span>
+                      <span className="tabular shrink-0">
+                        {cardPrice ? `${cardPrice} per ask` : "price unavailable"}
+                        {retrieved ?? checked ? ` · ${retrieved ?? checked}` : ""}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px]">
+                      <Link
+                        href={terminalHref(answer.desk.intent, answer.desk.question)}
+                        className="inline-flex items-center gap-1 font-semibold text-teal hover:text-ink"
+                      >
+                        Ask this yourself
+                        <ArrowRight size={12} aria-hidden />
+                      </Link>
+                      <Link
+                        href={`/intents/${encodeURIComponent(answer.desk.intent)}`}
+                        className="text-ink-soft underline decoration-edge-strong underline-offset-4 hover:text-ink"
+                      >
+                        See the route
+                      </Link>
+                      {data && textOf(data.source) && (
+                        <span className="min-w-0 truncate text-[10.5px] text-ink-faint" title={textOf(data.source) ?? undefined}>
+                          {textOf(data.source)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Who is winning */}
+      <section className="border-b border-edge">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="max-w-2xl">
+            <p className="x-eyebrow">Who is winning</p>
+            <h2 className="x-display-1 mt-3 text-balance text-ink">The race behind each answer.</h2>
+            <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
+              For each kind of question, the miner with the highest latest evaluator score. A miner with no score
+              yet is not ranked. The gap shows how far second place is.
+            </p>
+          </div>
+
+          {leaders === null ? (
+            <div role="status" className="mt-8 flex items-start gap-3 rounded-2xl border border-amber/40 bg-amber-soft/40 p-5">
+              <CircleAlert size={16} aria-hidden className="mt-0.5 shrink-0 text-amber-deep" />
+              <div>
+                <p className="text-[13.5px] font-medium text-ink">The miner catalog could not be read just now.</p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                  The leaderboard is shown as unavailable, not as an empty field. Reload in a moment to try again.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-8 border-y border-edge">
+              <div className="x-label hidden gap-4 py-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_auto]">
+                <span>THE QUESTION TYPE</span>
+                <span>TOP SCORED MINER</span>
+                <span>SCORE</span>
+                <span>GAP TO #2 · PRICE</span>
+                <span className="text-right">ASK</span>
+              </div>
+              <ul className="divide-y divide-edge">
+                {leaders.map(({ desk, label, serving, top, second }) => {
+                  const Icon = DESK_ICONS[desk.key];
+                  const gap = scoreGap(top, second);
+                  const gapLabel =
+                    gap === null
+                      ? "No second score"
+                      : gap <= 0.00005
+                        ? "Tied for first"
+                        : `+${gap.toFixed(3)} ahead`;
+                  const rowPrice = livePrice ?? usdFromMicros(top?.miner.min_price_usdc);
+                  const pct = top?.score !== null && top?.score !== undefined ? Math.max(4, Math.min(100, Math.round(top.score * 100))) : 0;
+                  return (
+                    <li
+                      key={desk.key}
+                      className="grid gap-x-4 gap-y-3 py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_auto] md:items-center"
+                    >
+                      <div className="min-w-0">
+                        <p className="inline-flex items-center gap-2 text-[12px] font-semibold text-ink-soft">
+                          <span aria-hidden className="grid size-6 place-items-center rounded-md border border-edge bg-panel-2 text-ink-soft">
+                            <Icon size={12} strokeWidth={1.8} />
+                          </span>
+                          {desk.label}
+                        </p>
+                        <p className="mt-1.5 truncate text-[11.5px] text-ink-faint">
+                          {label} · {serving.toLocaleString()} miner{serving === 1 ? "" : "s"}
+                        </p>
+                      </div>
+
+                      <div className="min-w-0">
+                        {top ? (
+                          <Link
+                            href={`/miners/${top.miner.slug}`}
+                            className="block min-w-0 truncate text-[13.5px] font-semibold text-ink underline decoration-edge-strong underline-offset-4 transition-colors hover:text-teal"
+                          >
+                            {top.miner.name}
+                          </Link>
+                        ) : (
+                          <span className="text-[13px] text-ink-faint">No miner on record</span>
+                        )}
+                        {top && (
+                          <p className="mt-0.5 text-[11px] text-ink-faint">
+                            {top.epoch !== null ? `Latest score · epoch ${top.epoch}` : "Latest score"}
+                            {top.rank !== null ? ` · rank #${top.rank}` : ""}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        {top?.score !== null && top?.score !== undefined ? (
+                          <>
+                            <p className="tabular text-[16px] font-semibold leading-none text-ink">{top.score.toFixed(3)}</p>
+                            <div aria-hidden className="mt-2 h-1 w-full max-w-[8rem] overflow-hidden rounded-full bg-panel-3">
+                              <div className="h-full rounded-full bg-teal" style={{ width: `${pct}%` }} />
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-[12px] text-ink-faint">Not scored yet</span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="text-[11.5px] text-ink-soft">{gapLabel}</p>
+                        <p className="tabular mt-0.5 text-[11px] text-ink-faint">
+                          {rowPrice ? `${rowPrice} per ask` : "price unavailable"}
+                        </p>
+                      </div>
+
+                      <div className="md:justify-self-end">
+                        <Link
+                          href={terminalHref(
+                            top?.miner.supported_intents?.find((i) => i.toUpperCase() === desk.intent) ?? desk.intent,
+                            desk.question,
+                            top?.miner.slug,
+                          )}
+                          aria-label={top ? `Ask ${top.miner.name} a ${label} question` : `Ask a ${label} question`}
+                          className="btn-quiet !min-h-9 !px-3 !text-[12px]"
+                        >
+                          {top ? "Ask this miner" : "Ask"}
+                          <ArrowUpRight size={12} aria-hidden />
+                        </Link>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
         </div>
-      </details>
+      </section>
+
+      {/* Recent answers on the record */}
+      <section className="border-b border-edge bg-panel/40">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+            <div className="max-w-2xl">
+              <p className="x-eyebrow">On the record</p>
+              <h2 className="x-display-1 mt-3 text-balance text-ink">Answers from the last few minutes.</h2>
+              <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
+                Direct answers and feed answers the node has recently recorded. Open any row to read the stored signal
+                and its verification record.
+              </p>
+            </div>
+            <Link href="/signals" className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-teal hover:text-ink">
+              All signals
+              <ArrowRight size={13} aria-hidden />
+            </Link>
+          </div>
+
+          {recentResult.status === "unavailable" ? (
+            <div role="status" className="mt-7 flex items-start gap-3 rounded-2xl border border-edge bg-panel p-5">
+              <CircleAlert size={16} aria-hidden className="mt-0.5 shrink-0 text-ink-faint" />
+              <div>
+                <p className="text-[13.5px] font-medium text-ink">The signal feed could not be read just now.</p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                  No rows are shown instead of an invented feed. Detail: <span className="tabular text-[11px]">{recentResult.detail}</span>
+                </p>
+              </div>
+            </div>
+          ) : recentResult.rows.length === 0 ? (
+            <p className="mt-7 rounded-2xl border border-edge bg-panel p-5 text-[13px] text-ink-soft">
+              The node has no recent answer with readable text in its feed. This is an empty feed, not an outage.
+            </p>
+          ) : (
+            <ul className="mt-7 divide-y divide-edge border-y border-edge">
+              {recentResult.rows.map((row: RecentAnswer) => (
+                <li key={row.hash}>
+                  <Link
+                    href={`/signals/${row.hash}`}
+                    className="group grid gap-x-6 gap-y-2 py-4 transition-colors sm:px-2 sm:hover:rounded-lg sm:hover:bg-panel"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <p className="line-clamp-2 text-[14px] leading-snug text-ink transition-colors group-hover:text-teal">
+                        {row.answer}
+                      </p>
+                      <ArrowUpRight size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-faint transition-colors group-hover:text-teal" />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-ink-faint">
+                      <span className="rounded-[6px] border border-edge bg-panel px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wide text-ink-soft">
+                        {row.kind === "daemon" ? "Daemon" : "Direct"}
+                      </span>
+                      {row.intent && <span className="text-ink-soft">{shortIntent(row.intent)}</span>}
+                      {row.miner && (
+                        <span>
+                          Miner: <span className="text-ink-soft">{row.miner}</span>
+                        </span>
+                      )}
+                      <span className="tabular">{stampUtc(row.at)}</span>
+                      <span className="tabular">signal {row.hash.slice(0, 10)}…</span>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {/* The network directory, kept quiet and at the bottom */}
+      <section id="network" aria-label="The Telegraph network" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-10 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+          <div className="max-w-md">
+            <p className="x-eyebrow">Explore the network</p>
+            <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
+              Every miner, question type, validator, evaluator, signal and developer doc in the network.
+            </p>
+          </div>
+          <nav aria-label="Network directories" className="flex flex-wrap gap-x-5 gap-y-2">
+            {NETWORK_DIRECTORIES.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="text-[13px] font-medium text-ink-soft underline decoration-edge-strong underline-offset-4 transition-colors hover:text-teal"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+        <p className="mt-5 border-t border-edge pt-5 text-[11.5px] leading-relaxed text-ink-faint">
+          Your own records live in{" "}
+          <Link href="/activity" className="text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-teal">
+            Activity
+          </Link>
+          ,{" "}
+          <Link href="/investigations" className="text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-teal">
+            Investigations
+          </Link>
+          ,{" "}
+          <Link href="/money" className="text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-teal">
+            Money
+          </Link>{" "}
+          and{" "}
+          <Link href="/funds" className="text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-teal">
+            Wallet
+          </Link>
+          . Reliability and service status live at{" "}
+          <Link href="/reliability" className="text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-teal">
+            Reliability
+          </Link>
+          .
+        </p>
+      </section>
     </div>
   );
 }
