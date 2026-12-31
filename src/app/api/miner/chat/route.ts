@@ -27,10 +27,17 @@ import { nvidiaChat } from "@/lib/nvidia/client";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-/** Per-provider budget and the whole chain's, chosen so a run ends inside a caller's 30 s ask. A model that fails fast
- *  uses little of its budget, so the last one in the chain usually gets the full hop. */
-const HOP_BUDGET_MS = 12_000;
-const CHAIN_TOTAL_MS = 26_000;
+/** Each model's budget, and the whole chain's, chosen so a run ends inside a caller's 30 s ask. A model that fails
+ *  fast uses little of its budget, so in practice the last model in the chain gets most of the chain's budget: on the
+ *  deployed site the last model answered in 3 to 11 seconds and was cut off at 12 twice in ten asks (31 December
+ *  2026), so it is given more. The per-model budget can be set with NIGHTSHIFT_CHAT_HOP_MS (2,500 to 26,000). */
+const DEFAULT_HOP_BUDGET_MS = 20_000;
+const CHAIN_TOTAL_MS = 28_000;
+/** Read at each ask, so a deployment can change it without a restart of the code path. */
+function hopBudgetMs(): number {
+  const setting = Number(process.env.NIGHTSHIFT_CHAT_HOP_MS);
+  return Number.isFinite(setting) && setting >= 2_500 && setting <= 26_000 ? setting : DEFAULT_HOP_BUDGET_MS;
+}
 /** A question past this is not a question; it is a document. */
 const MAX_QUESTION_CHARS = 12_000;
 const MAX_OUTPUT_TOKENS = 1_200;
@@ -38,7 +45,8 @@ const SYSTEM =
   "You are a direct assistant. Carry out the request you are given exactly as written. " +
   "If it asks for JSON, reply with only the JSON and nothing else. " +
   "Finish every list you start: never cut your reply short, and do not add an introduction, a note or a code fence. " +
-   "If the request names a fixed reply for some case (for example, to reply with a given object when it describes nothing), use exactly that reply in that case.";
+  "Where the request itself names a fixed reply for a case, use exactly that reply in that case and nothing else: " +
+  "for example, if it says to reply with a given object when the words it quotes are random letters or say nothing about anyone's work, home, study or place, then that is the whole of your reply whenever that is so.";
 
 type ModelInput = { system: string; user: string; temperature?: number; maxTokens?: number; jsonMode?: boolean };
 type ModelOutput = { content: string; model: string; finishReason: string | null };
@@ -105,7 +113,7 @@ type Reply = Pick<ChatAnswer, "verdict" | "answer" | "brief" | "model" | "provid
 
 async function reply(question: string, jsonMode: boolean): Promise<{ out: Reply } | { failures: string[] }> {
   const chainStart = Date.now();
-  const hopBudget = (): number => Math.max(2_500, Math.min(HOP_BUDGET_MS, CHAIN_TOTAL_MS - (Date.now() - chainStart)));
+  const hopBudget = (): number => Math.max(2_500, Math.min(hopBudgetMs(), CHAIN_TOTAL_MS - (Date.now() - chainStart)));
   const input: ModelInput = { system: SYSTEM, user: question, temperature: 0.2, maxTokens: MAX_OUTPUT_TOKENS, jsonMode };
   const failures: string[] = [];
   for (const { provider, run } of CHAIN) {

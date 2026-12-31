@@ -12,7 +12,7 @@ import { setNvidiaTransportForTests } from "@/lib/nvidia/client";
  * provider is called, and no credential is present in this environment.
  */
 
-const KEYS = ["HUNYUAN_API_KEY", "BYTEDANCE_API_KEY", "NVIDIA_API_KEY", "HUNYUAN_PROVIDER", "HUNYUAN_RETRY_DELAY_MS", "BYTEDANCE_RETRY_DELAY_MS", "NVIDIA_RETRY_DELAY_MS"];
+const KEYS = ["HUNYUAN_API_KEY", "BYTEDANCE_API_KEY", "NVIDIA_API_KEY", "HUNYUAN_PROVIDER", "HUNYUAN_RETRY_DELAY_MS", "BYTEDANCE_RETRY_DELAY_MS", "NVIDIA_RETRY_DELAY_MS", "NIGHTSHIFT_CHAT_HOP_MS"];
 const saved: Record<string, string | undefined> = {};
 
 const ok = (content: string, finish = "stop") =>
@@ -26,7 +26,7 @@ const QUESTION = 'Reply with minified JSON only: {"ok":true} for a cafe in Hobar
 beforeEach(() => {
   for (const k of KEYS) {
     saved[k] = process.env[k];
-    process.env[k] = k.endsWith("API_KEY") ? "test-key" : k.endsWith("DELAY_MS") ? "0" : "";
+    process.env[k] = k.endsWith("API_KEY") ? "test-key" : k.endsWith("DELAY_MS") ? "0" : k === "NIGHTSHIFT_CHAT_HOP_MS" ? "2500" : "";
   }
   setHunyuanTransportForTests(null);
   setBytedanceTransportForTests(null);
@@ -91,11 +91,11 @@ describe("nightshift-chat miner", () => {
     const started = Date.now();
     const { body } = await read(await ask(`?question=${encodeURIComponent(QUESTION + " 4")}`));
     expect(body.answer).toBe("seed after a hung first model");
-    // The first model is given its 12 second budget, no longer.
+    // The first model is given only the per-model budget (2.5 s here, 20 s on the site), no longer.
     const waited = Date.now() - started;
-    expect(waited).toBeGreaterThan(11_000);
-    expect(waited).toBeLessThan(16_000);
-  }, 25_000);
+    expect(waited).toBeGreaterThanOrEqual(2_400);
+    expect(waited).toBeLessThan(6_000);
+  });
 
   it("refuses a question that is missing, and one that is a document", async () => {
     const none = await read(await GET(new NextRequest("https://miner.test/api/miner/chat")));
@@ -141,7 +141,14 @@ describe("nightshift-chat miner", () => {
     expect(shapes).toEqual([false, true, true]);
     const sent = bodies.map((b) => (b.messages as { content: string }[]).at(-1)?.content);
     expect(sent[1]).toBe(sent[0]);
-    expect(sent[2]).toBe(QUESTION + " 6");
+    expect(sent[2]).toBe(QUESTION + " 6";
+  });
+
+  it("gives each model 20 seconds unless the deployment sets another budget", async () => {
+    const { readFileSync } = await import("node:fs");
+    const route = readFileSync("src/app/api/miner/chat/route.ts", "utf8");
+    expect(route).toMatch(/NIGHTSHIFT_CHAT_HOP_MS/);
+    expect(route).toMatch(/DEFAULT_HOP_BUDGET_MS = 20_000/);
   });
 
   it("is in the fleet roster, for both of its intents, pending its registration", () => {
