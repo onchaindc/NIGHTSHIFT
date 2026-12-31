@@ -23,12 +23,15 @@ import { __resetMinerxCacheForTests } from "@/lib/minerx";
 
 /* ------------------------------------------------------------------ fixtures */
 
+// The route marks a quote stale when its trade date is more than 5 days old.
+// Keep the fixture's trade date relative to today so this test does not rot.
+const SA_TODAY = new Date().toISOString().slice(0, 10);
 const SA_BHP = {
   status: 200,
   data: {
-    c: 0.85, e: false, h: 58.95, l: 58.41, o: 58.5, p: 58.66, u: "Dec 24, 2026, 2:15 PM AEDT",
+    c: 0.85, e: false, h: 58.95, l: 58.41, o: 58.5, p: 58.66, u: "2:15 PM AEDT",
     v: 3603370, cl: 57.81, cp: 1.47, ex: "ASX", mc: 206201708251, ms: "closed",
-    pd: 58.66, td: "2026-12-24", ts: 1798082101000, cdr: 1, ets: 0, h52: 68.77, l52: 55.21,
+    pd: 58.66, td: SA_TODAY, ts: Date.now(), cdr: 1, ets: 0, h52: 68.77, l52: 55.21,
   },
 };
 
@@ -127,7 +130,7 @@ describe("asx — STOCK_PRICE_ASX_EQUITY", () => {
     const { body } = await call("asx", `query=${encodeURIComponent("What is the current share price of BHP.AX in AUD?")}`);
     expect(body.verdict).toBe("quoted");
     expect(body.price_aud).toBe(58.66);
-    expect(body.trade_date).toBe("2026-12-24");
+    expect(body.trade_date).toBe(SA_TODAY);
     expect(body.week52_high).toBe(68.77);
     expect(String(body.answer)).toContain("A$58.66");
     expect(String(body.reason)).toContain("ASX-suffixed ticker");
