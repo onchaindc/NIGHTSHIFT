@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bookmark, CircleAlert, FlaskConical, Loader2, Play, ShieldCheck } from "lucide-react";
+import { ArrowRight, Bookmark, CircleAlert, CircleHelp, FlaskConical, Loader2, Play, ShieldCheck, CheckCircle2 } from "lucide-react";
 
 /**
  * Work today — the task-first Overview panel.
@@ -81,6 +81,12 @@ const STATUS_TONE: Record<DryStatus, string> = {
   confirm: "border-teal/40 bg-teal/10 text-teal",
   conflict: "border-amber/40 bg-amber-soft text-amber-deep",
   unknown: "border-edge bg-panel-2 text-ink-soft",
+};
+
+const STATUS_ICON: Record<DryStatus, typeof CheckCircle2> = {
+  confirm: CheckCircle2,
+  conflict: CircleAlert,
+  unknown: CircleHelp,
 };
 
 function totalCents(rows: PlanRow[]): number {
@@ -248,8 +254,17 @@ export function WorkToday() {
                 <span className="tabular w-4 shrink-0 text-[11px] text-ink-faint">{index + 1}</span>
                 <span className="min-w-0">
                   <span className="font-medium text-ink">{row.check}</span>
-                  <span className="block truncate text-[11px] text-ink-faint">
-                    {row.miner} · {row.intent}
+                  <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                    {row.miner.split(" · ").map((miner) => (
+                      <Link
+                        key={miner}
+                        href={`/miners/${miner}`}
+                        className="rounded-[5px] border border-edge bg-panel px-1.5 py-0.5 text-[10.5px] text-ink-soft transition-colors hover:border-teal/50 hover:text-teal"
+                      >
+                        {miner}
+                      </Link>
+                    ))}
+                    <span className="truncate text-[9.5px] uppercase tracking-wide text-ink-faint">{row.intent}</span>
                   </span>
                 </span>
               </span>
@@ -299,6 +314,13 @@ export function WorkToday() {
       </div>
       )}
 
+      {dryResults === null && task.trim().length > 0 && (
+        <p className="mt-3 text-[11.5px] leading-relaxed text-ink-faint">
+          Run the free dry run to see confirm, conflict or unknown per check — nothing is charged, and a paid run
+          only leaves through the Desk&apos;s approval gate.
+        </p>
+      )}
+
       {/* Results after the dry run */}
       {dryResults && (
         <div className="mt-5">
@@ -311,18 +333,24 @@ export function WorkToday() {
             )}
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {dryResults.map((result) => (
-              <div key={result.check} className={`rounded-xl border p-3.5 ${STATUS_TONE[result.status]}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[12.5px] font-semibold text-ink">{result.check}</p>
-                  <span className="rounded-[6px] border border-current/30 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
-                    {result.status}
-                  </span>
+            {dryResults.map((result) => {
+              const Icon = STATUS_ICON[result.status];
+              return (
+                <div key={result.check} className={`rounded-xl border p-3.5 ${STATUS_TONE[result.status]}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+                      <Icon size={13} aria-hidden />
+                      {result.check}
+                    </p>
+                    <span className="rounded-[6px] border border-current/30 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
+                      {result.status}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed opacity-80">{result.note}</p>
+                  <p className="mt-1.5 truncate text-[10.5px] opacity-70">{result.miner} · no receipt (free read)</p>
                 </div>
-                <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed opacity-80">{result.note}</p>
-                <p className="mt-1.5 truncate text-[10.5px] opacity-70">{result.miner} · no receipt (free read)</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <p className="mt-3 text-[12px] leading-relaxed text-ink-soft">
             Brief: <span className="font-medium text-ink">confirmed</span> ·{" "}
