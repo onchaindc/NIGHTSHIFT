@@ -517,7 +517,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     // The intents' published field list, from the same citation ledger.
     source_count: citations.length,
     sources: citations.map((c) => c.url),
-    brief: data.answer ? data.answer.replace(/\s+/g, " ").trim().slice(0, 160) : null,
+    brief: data.answer ? data.answer.replace(/\s+/g, " ").trim().slice(0, 80) : null,
     verification,
     coverage_ratio: citations.length ? Math.round(coverage * 100) / 100 : null,
     model: outcome.model,

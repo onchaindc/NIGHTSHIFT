@@ -274,6 +274,58 @@ function readGame(ev: EspnEvent): { home: string; away: string; homeScore: numbe
   };
 }
 
+/** Read a game from an ESPN team-schedule event. Schedule events carry the
+ *  score under `competitor.score.value` / `displayValue` instead of a plain
+ *  string, so readGame's score parsing (which expects a string) yields null
+ *  there. Override the two score fields from the nested object. */
+function readScheduleGame(ev: EspnEvent): ReturnType<typeof readGame> {
+  const base = readGame(ev);
+  if (!base) return null;
+  const comp = ev.competitions?.[0];
+  const comps = comp?.competitors ?? [];
+  const home = comps.find((c) => c.homeAway === "home") ?? comps[1];
+  const away = comps.find((c) => c.homeAway === "away") ?? comps[0];
+  const num = (c: EspnCompetitor | undefined) => {
+    const s = c?.score as unknown;
+    if (s && typeof s === "object") {
+      const o = s as { value?: unknown; displayValue?: unknown };
+      const v = o.value ?? o.displayValue;
+      if (v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v))) return Number(v);
+    }
+    if (typeof s === "string" && s.trim() && Number.isFinite(Number(s))) return Number(s);
+    return null;
+  };
+  base.homeScore = num(home);
+  base.awayScore = num(away);
+  return base;
+}
+
+async function espnJson(path: string): Promise<unknown> {
+  const hosts = ["https://site.api.espn.com", "https://site.web.api.espn.com"];
+  let last: unknown;
+  for (const h of hosts) {
+    try {
+      return await getJson<unknown>(`${h}${path}`);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last));
+}
+
+async function teamIdForLeague(leaguePath: string, needle: string): Promise<string | null> {
+  try {
+    const body = (await espnJson(`/apis/site/v2/sports/${leaguePath}/teams`)) as { sports?: { leagues?: { teams?: { team?: { id?: string; displayName?: string } }[] }[] }[] };
+    const canon = canonicalTeam(needle);
+    const teams: { id?: string; displayName?: string }[] = [];
+    for (const s of body.sports ?? []) for (const l of s.leagues ?? []) for (const t of l.teams ?? []) if (t.team) teams.push(t.team);
+    const hit = teams.find((t) => canonicalTeam(t.displayName ?? "").includes(canon) || canon.includes(canonicalTeam(t.displayName ?? "")));
+    return hit?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const query = param(url, ["query", "q"]);
@@ -415,7 +467,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // today's board may have other games while the team played days ago.
   let lastMeeting: NonNullable<ReturnType<typeof readGame>> | null = null;
   if (needles.length && (!game || (wantsResult && game.state === "pre") || (!wantsResult && pairWanted && game.state === "pre")) && !statedDate && !dateFromQuery(query)) {
-    for (let back = 1; back <= (pairWanted ? 7 : 1); back += 1) {
+    // Recent-game backfill: a result/score question about a team that is
+    // not on today's board still deserves its most recent game, so walk back
+    // a full week for single teams too (not just head-to-head pairs) — the
+    // previous 1-day window refused "last Lakers game" style questions.
+    const backLimit = wantsResult ? 7 : pairWanted ? 7 : 1;
+    for (let back = 1; back <= backLimit; back += 1) {
       try {
         const y = new Date(Date.now() - back * 86_400_000);
         const ymd = `${y.getUTCFullYear()}${String(y.getUTCMonth() + 1).padStart(2, "0")}${String(y.getUTCDate()).padStart(2, "0")}`;
@@ -454,6 +511,30 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       if (nextMeeting) game = nextMeeting;
     } catch {
       // range read unavailable — keep the honest refusal path
+    }
+  }
+  // Pair with no game in the short window: fall back to the team's season
+  // schedule so "last X vs Y match" resolves to the most recent meeting
+  // (which may be weeks or months ago) instead of refusing.
+  if (!game && pairWanted && needles.length >= 2) {
+    try {
+      const teamId = await teamIdForLeague(LEAGUES[league.key].path, needles[0]);
+      if (teamId) {
+        const body = (await espnJson(`/apis/site/v2/sports/${LEAGUES[league.key].path}/teams/${teamId}/schedule`)) as { events?: EspnEvent[] };
+        const sched = (body.events ?? []).map(readScheduleGame).filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
+        const matches = sched.filter((g) => coversAll(g));
+        const finished = matches.filter((g) => g.state === "post").sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")));
+        const chosen = finished[0] ?? matches.sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")))[0];
+        if (chosen) {
+          game = chosen;
+          if (chosen.date) {
+            const m = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(chosen.date);
+            if (m) date = `${m[1]}${m[2]}${m[3]}`;
+          }
+        }
+      }
+    } catch {
+      // schedule read unavailable — keep the honest refusal path
     }
   }
   if (!game && !teamNeedle) {
