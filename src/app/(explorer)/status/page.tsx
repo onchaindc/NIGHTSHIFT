@@ -95,7 +95,7 @@ export default async function StatusPage() {
 
       <p className="mt-4 text-[12.5px] leading-relaxed text-ink-faint">
         Want to check us yourself instead? Every endpoint is free and keyless — see the{" "}
-        <Link className="underline decoration-edge-strong underline-offset-2 hover:text-ink" href="/developers#mcp">
+        <Link className="underline decoration-edge-strong underline-offset-2 hover:text-ink" href="/developers#connect">
           Connect
         </Link>{" "}
         page for the MCP server and the plain curl, or the{" "}

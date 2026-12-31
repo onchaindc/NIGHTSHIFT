@@ -140,70 +140,7 @@ export const MINER_RUNNERS: Record<AnswerDesk["key"], MinerRunner> = {
  * blocks the page past its individual timeout or turns into filler content.
  */
 export async function loadLiveAnswers(): Promise<LiveAnswer[]> {
-  return Promise.all(
-    ANSWER_DESKS.map(async (desk): Promise<LiveAnswer> => {
-      const started = Date.now();
-      try {
-        const req = new NextRequest(new URL(desk.path, "http://nightshift.local"));
-        const res = await Promise.race([
-          Promise.resolve(MINER_RUNNERS[desk.key](req)),
-          new Promise<never>((_, reject) => {
-            const timer = setTimeout(() => reject(new Error("miner call timed out")), 9_000);
-            timer.unref?.();
-          }),
-        ]);
-        if (!res.ok) {
-          return {
-            desk,
-            ok: false,
-            data: null,
-            error: `miner answered HTTP ${res.status}`,
-            ms: Date.now() - started,
-            checkedAt: new Date().toISOString(),
-          };
-        }
-        let data = recordOf(await res.json());
-        if (!data) {
-          return {
-            desk,
-            ok: false,
-            data: null,
-            error: "miner returned no JSON object",
-            ms: Date.now() - started,
-            checkedAt: new Date().toISOString(),
-          };
-        }
-        // The Freebuff dev sandbox's egress IP is blocked by ESPN (HTTP 403),
-        // while the public deployment's same miner answers. In local dev only,
-        // retry an unclaimed sample against the public deployment so the
-        // preview shows the live worker output instead of a sandbox artefact.
-        // Production and preview deployments never take this path.
-        if (process.env.NODE_ENV === "development" && unclaimed(data)) {
-          try {
-            const publicRes = await fetch(`https://nightshift-telegraph.vercel.app${desk.path}`, {
-              cache: "no-store",
-              headers: { Accept: "application/json" },
-              signal: AbortSignal.timeout(9_000),
-            });
-            const publicData = publicRes.ok ? recordOf(await publicRes.json()) : null;
-            if (publicData && !unclaimed(publicData)) data = publicData;
-          } catch {
-            // keep the local miner's honest unavailable result
-          }
-        }
-        return { desk, ok: true, data, error: null, ms: Date.now() - started, checkedAt: new Date().toISOString() };
-      } catch (err) {
-        return {
-          desk,
-          ok: false,
-          data: null,
-          error: err instanceof Error ? err.message : String(err),
-          ms: Date.now() - started,
-          checkedAt: new Date().toISOString(),
-        };
-      }
-    }),
-  );
+  return Promise.all(ANSWER_DESKS.map((desk) => runLiveMiner(desk)));
 }
 
 export function shortIntent(intent: string): string {
@@ -538,52 +475,58 @@ export interface ConcurrentAnswer {
   secondary: LiveAnswer;
 }
 
-function recordOf2(value: unknown): MinerAnswer | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as MinerAnswer) : null;
-}
-
-function unclaimed2(data: MinerAnswer): boolean {
-  const verdict = typeof data.verdict === "string" ? data.verdict : null;
-  return data.available === false || verdict === "upstream_error" || verdict === "lookup_failed";
-}
-
-export async function runLiveMiner(desk: AnswerDesk): Promise<LiveAnswer> {
+export async function runLiveMiner(desk: AnswerDesk, timeoutMs = 9_000): Promise<LiveAnswer> {
   const started = Date.now();
   try {
     const req = new NextRequest(new URL(desk.path, "http://nightshift.local"));
     const res = await Promise.race([
       Promise.resolve(MINER_RUNNERS[desk.key](req)),
       new Promise<never>((_, reject) => {
-        const timer = setTimeout(() => reject(new Error("miner call timed out")), 9_000);
+        const timer = setTimeout(() => reject(new Error("miner call timed out")), timeoutMs);
         timer.unref?.();
       }),
     ]);
     if (!res.ok) {
       return { desk, ok: false, data: null, error: `miner answered HTTP ${res.status}`, ms: Date.now() - started, checkedAt: new Date().toISOString() };
     }
-    let data = recordOf2(await res.json());
+    let data = recordOf(await res.json());
     if (!data) {
       return { desk, ok: false, data: null, error: "miner returned no JSON object", ms: Date.now() - started, checkedAt: new Date().toISOString() };
     }
-    if (process.env.NODE_ENV === "development" && unclaimed2(data)) {
+    if (process.env.NODE_ENV === "development" && unclaimed(data)) {
       try {
-        const publicRes = await fetch(`https://nightshift-telegraph.vercel.app${desk.path}`, { cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(9_000) });
-        const publicData = publicRes.ok ? recordOf2(await publicRes.json()) : null;
-        if (publicData && !unclaimed2(publicData)) data = publicData;
+        const publicRes = await fetch(`https://nightshift-telegraph.vercel.app${desk.path}`, {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        const publicData = publicRes.ok ? recordOf(await publicRes.json()) : null;
+        if (publicData && !unclaimed(publicData)) data = publicData;
       } catch {
-        // keep
+        // keep the local miner's honest unavailable result
       }
     }
     return { desk, ok: true, data, error: null, ms: Date.now() - started, checkedAt: new Date().toISOString() };
   } catch (err) {
-    return { desk, ok: false, data: null, error: err instanceof Error ? err.message : String(err), ms: Date.now() - started, checkedAt: new Date().toISOString() };
+    return {
+      desk,
+      ok: false,
+      data: null,
+      error: err instanceof Error ? err.message : String(err),
+      ms: Date.now() - started,
+      checkedAt: new Date().toISOString(),
+    };
   }
 }
 
+// Trimmed: run the concurrent comparison on a small subset so the overview
+// stays fast; the full live answer set is still shown above.
+const CONCURRENT_DESKS = ANSWER_DESKS.slice(0, 3);
+
 export async function loadConcurrentAnswers(): Promise<ConcurrentAnswer[]> {
   return Promise.all(
-    ANSWER_DESKS.map(async (desk): Promise<ConcurrentAnswer> => {
-      const [primary, secondary] = await Promise.all([runLiveMiner(desk), runLiveMiner(desk)]);
+    CONCURRENT_DESKS.map(async (desk): Promise<ConcurrentAnswer> => {
+      const [primary, secondary] = await Promise.all([runLiveMiner(desk, 4_000), runLiveMiner(desk, 4_000)]);
       return { desk, primary, secondary };
     }),
   );

@@ -264,7 +264,7 @@ export default async function OverviewPage() {
                 Explore
                 <ArrowRight size={14} aria-hidden />
               </Link>
-              <Link href="/developers#mcp" className="btn-secondary !min-h-11 !px-5">
+              <Link href="/developers#connect" className="btn-secondary !min-h-11 !px-5">
                 <Plug size={14} aria-hidden />
                 Use via MCP / API
               </Link>
