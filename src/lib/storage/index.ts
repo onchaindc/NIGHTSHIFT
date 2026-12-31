@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { TaskRecord } from "@/lib/engine/types";
@@ -151,9 +152,17 @@ async function readJsonFile<T>(file: string, fallback: T): Promise<T> {
 
 async function atomicWrite(file: string, content: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = file + ".tmp";
-  await fs.writeFile(tmp, content);
-  await fs.rename(tmp, file);
+  // A fixed `.tmp` name collided when several miner handlers saved at once:
+  // one rename won and the others failed with ENOENT. Each write gets its own
+  // temp file so concurrent saves cannot remove each other's source file.
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tmp, content);
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
+    throw err;
+  }
 }
 
 class FilePersistence implements Persistence {
@@ -292,6 +301,7 @@ class FilePersistence implements Persistence {
 
   // miner execution log — bounded append-only file store
   private minerRunsCache: MinerRunRecord[] | null = null;
+  private minerRunChain: Promise<unknown> = Promise.resolve();
   private minerRunFile(): string {
     return path.join(/*turbopackIgnore: true*/ dataDir(), "miner-runs.json");
   }
@@ -300,14 +310,21 @@ class FilePersistence implements Persistence {
     this.minerRunsCache = await readJsonFile<MinerRunRecord[]>(this.minerRunFile(), []);
     return this.minerRunsCache;
   }
-  async appendMinerRun(run: MinerRunRecord): Promise<void> {
-    const rows = await this.ensureMinerRunsLoaded();
-    rows.push(run);
-    // Bounded: keep the newest 500. A log that grows without limit is a
-    // slow write-amplification failure; 500 executions of history is more
-    // than the activity views read.
-    this.minerRunsCache = rows.slice(-500);
-    await atomicWrite(this.minerRunFile(), JSON.stringify(this.minerRunsCache));
+  appendMinerRun(run: MinerRunRecord): Promise<void> {
+    // Serialize the read-modify-write per process so two miners finishing at
+    // the same moment do not overwrite each other's row. The promise chain is
+    // the same pattern used for updateNamed and Telegram update claims.
+    const next = this.minerRunChain.then(async () => {
+      const rows = await this.ensureMinerRunsLoaded();
+      rows.push(run);
+      // Bounded: keep the newest 500. A log that grows without limit is a
+      // slow write-amplification failure; 500 executions of history is more
+      // than the activity views read.
+      this.minerRunsCache = rows.slice(-500);
+      await atomicWrite(this.minerRunFile(), JSON.stringify(this.minerRunsCache));
+    });
+    this.minerRunChain = next.catch(() => undefined);
+    return next;
   }
   async listMinerRuns(limit: number): Promise<MinerRunRecord[]> {
     const rows = await this.ensureMinerRunsLoaded();

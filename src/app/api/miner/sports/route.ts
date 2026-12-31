@@ -232,8 +232,25 @@ function shiftYmd(ymd: string, days: number): string {
 async function scoreboard(path: string, date: string | null): Promise<EspnEvent[]> {
   return cached(`espn:${path}:${date ?? "now"}`, 30_000, async () => {
     const qs = date ? `?dates=${date}` : "";
-    const body = await getJson<{ events?: EspnEvent[] }>(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard${qs}`);
-    return body.events ?? [];
+    const apiPath = `/apis/site/v2/sports/${path}/scoreboard${qs}`;
+    try {
+      const body = await getJson<{ events?: EspnEvent[] }>(`https://site.api.espn.com${apiPath}`);
+      return body.events ?? [];
+    } catch (primaryErr) {
+      // ESPN's primary host blocks some server egress IPs with HTTP 403 while
+      // the same public scoreboard API answers on site.web.api.espn.com. Keep
+      // the primary host first and retry only after it fails; if the fallback
+      // also fails, throw the fallback error so the honest upstream_error
+      // verdict names what actually happened.
+      try {
+        const body = await getJson<{ events?: EspnEvent[] }>(`https://site.web.api.espn.com${apiPath}`);
+        return body.events ?? [];
+      } catch (fallbackErr) {
+        const primary = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+        const fallback = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+        throw new Error(`primary ${primary}; fallback ${fallback}`);
+      }
+    }
   });
 }
 
