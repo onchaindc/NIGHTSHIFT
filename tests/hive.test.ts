@@ -1,0 +1,287 @@
+/**
+ * Beehive orchestration layer (step 1) — hermetic tests, no network.
+ *
+ * Contract under test:
+ *  - the planner assigns only real NIGHTSHIFT miners that serve the matched
+ *    live intent; simple tasks target 1-2 agents, hard tasks target 3-4;
+ *  - no match or no fleet miner → an honest unavailable plan, never invented;
+ *  - the runner records answered / refused / unavailable outcomes verbatim;
+ *  - the verifier verdict maps honestly and an unreachable verifier is
+ *    "unavailable", never "verified";
+ *  - a run spends $0 (free keyless fleet only) and persists.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import type { NetworkIntent } from "@/lib/explorer/network";
+import { fleetServesIntent, planHive, questionClauses } from "@/lib/hive/plan";
+import { getHiveRun, listHiveRuns, runHive, saveHiveRun, type HiveDeps } from "@/lib/hive/run";
+import { FLEET_REGISTRY } from "@/lib/fleet-registry";
+import type { HiveRun } from "@/lib/hive/types";
+
+const intents: NetworkIntent[] = [
+  { intent_id: "CRYPTO_PRICE_USD", intent_name: "CRYPTO_PRICE_USD", miner_count: 5, lifecycle_state: "active", canonical: true },
+  { intent_id: "CVE_LOOKUP_CVSS", intent_name: "CVE_LOOKUP_CVSS", miner_count: 4, lifecycle_state: "active", canonical: true },
+  { intent_id: "WEATHER_CHECK_TEMPERATURE", intent_name: "WEATHER_CHECK_TEMPERATURE", miner_count: 3, lifecycle_state: "active", canonical: true },
+  { intent_id: "ACADEMIC_SEARCH_GENERAL", intent_name: "ACADEMIC_SEARCH_GENERAL", miner_count: 6, lifecycle_state: "active", canonical: true },
+];
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+describe("hive planner", () => {
+  it("splits a multi-part question into clauses", () => {
+    const clauses = questionClauses("What is the BTC price? What is the CVSS score of CVE-2024-3094?");
+    expect(clauses.length).toBeGreaterThanOrEqual(2);
+    expect(clauses.some((c) => /BTC price/i.test(c))).toBe(true);
+    expect(clauses.some((c) => /CVE-2024-3094/.test(c))).toBe(true);
+  });
+
+  it("matches fleet entries by intent, ignoring the _GENERAL/_VERIFY suffix", () => {
+    const cve = FLEET_REGISTRY.find((e) => e.slug === "cve")!;
+    expect(fleetServesIntent(cve, "CVE_LOOKUP_CVSS")).toBe(true);
+    expect(fleetServesIntent(cve, "CRYPTO_PRICE_USD")).toBe(false);
+  });
+
+  it("plans 1-2 real agents for a simple task", () => {
+    const plan = planHive("What is the price of BTC right now?", intents);
+    expect(plan.unavailable).toBeUndefined();
+    expect(plan.complexity).toBe("simple");
+    expect(plan.targetSize).toBe(2);
+    expect(plan.teamSize).toBeGreaterThanOrEqual(1);
+    expect(plan.teamSize).toBeLessThanOrEqual(2);
+    expect(plan.agents.every((a) => a.endpoint.startsWith("/api/miner/"))).toBe(true);
+    expect(plan.agents.some((a) => a.intent === "CRYPTO_PRICE_USD")).toBe(true);
+    expect(plan.agents.some((a) => a.minerSlug === "crypto")).toBe(true);
+  });
+
+  it("plans 3-4 agents across matched intents for a harder task", () => {
+    const plan = planHive(
+      "What is the price of BTC? What is the CVSS score of CVE-2024-3094? What is the weather in London?",
+      intents,
+    );
+    expect(plan.unavailable).toBeUndefined();
+    expect(plan.complexity).toBe("hard");
+    expect(plan.targetSize).toBe(4);
+    expect(plan.teamSize).toBeGreaterThanOrEqual(3);
+    expect(plan.teamSize).toBeLessThanOrEqual(4);
+    const assigned = new Set(plan.agents.map((a) => a.minerSlug));
+    expect(assigned.has("crypto")).toBe(true);
+    expect(assigned.has("cve")).toBe(true);
+    expect(assigned.has("weather")).toBe(true);
+  });
+
+  it("never invents an agent when no live intent matches", () => {
+    const plan = planHive("zzzz qqqq xxxx", intents);
+    expect(plan.agents).toEqual([]);
+    expect(plan.teamSize).toBe(0);
+    expect(plan.unavailable).toMatch(/No live intent matched/i);
+  });
+
+  it("reports an honest unavailable plan when the intent catalog is unavailable", () => {
+    const plan = planHive("What is the price of BTC?", []);
+    expect(plan.unavailable).toMatch(/intent catalog could not be read/i);
+    expect(plan.agents).toEqual([]);
+  });
+
+  it("names matched intents that no NIGHTSHIFT miner serves instead of guessing", () => {
+    const unsupported: NetworkIntent[] = [
+      { intent_id: "PURCHASE_ORDER_VERIFY_GENERAL", intent_name: "PURCHASE_ORDER_VERIFY_GENERAL", miner_count: 2, lifecycle_state: "active", canonical: true },
+    ];
+    const plan = planHive("Is purchase order PO-2026-1042 verified?", unsupported);
+    expect(plan.agents).toEqual([]);
+    expect(plan.teamSize).toBe(0);
+    expect(plan.uncovered.length).toBe(1);
+    expect(plan.uncovered[0].intent).toBe("PURCHASE_ORDER_VERIFY_GENERAL");
+    expect(plan.uncovered[0].reason).toMatch(/paid Telegraph ask/i);
+    expect(plan.unavailable).toMatch(/No NIGHTSHIFT keyless miner serves/i);
+  });
+});
+
+describe("hive runner, verifier and store", () => {
+  const baseDeps = (overrides: Partial<HiveDeps> = {}): Partial<HiveDeps> => ({
+    now: () => 1_700_000_000_000,
+    timeoutMs: 1_000,
+    ...overrides,
+  });
+
+  it("runs agents in parallel, records answers, and verifies with the verifier's own verdict", async () => {
+    let calls = 0;
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      calls += 1;
+      const url = String(input);
+      if (url.includes("/api/miner/crypto")) {
+        return jsonResponse({
+          available: true,
+          verdict: "quoted",
+          answer: "BTC is trading at $100,000 USD.",
+          confidence: 0.99,
+          source: "median of 5 exchanges",
+        });
+      }
+      if (url.includes("/api/miner/cve")) {
+        return jsonResponse({
+          available: true,
+          verdict: "looked_up",
+          answer: "CVE-2024-3094 has CVSS 10.0.",
+          confidence: 0.98,
+        });
+      }
+      return jsonResponse({ available: true, answer: "London is 12 °C." });
+    }) as unknown as typeof fetch;
+
+    const verify = async () => ({
+      verdict: "SUPPORTED",
+      approved: true,
+      summary: "All claims verified against supplied evidence.",
+      reason: "ok",
+      model: "deterministic-verifier",
+      minerId: "6314",
+      counts: { verified: 3, contradicted: 0, missingEvidence: 0 },
+    });
+
+    const run = await runHive(
+      "What is the price of BTC? What is the CVSS score of CVE-2024-3094?",
+      intents,
+      { origin: "https://nightshift.test", deps: baseDeps({ fetchImpl, verify }) },
+    );
+
+    expect(run.status).toBe("completed");
+    expect(run.answered).toBe(run.agents.length);
+    expect(run.spendUsdCents).toBe(0);
+    expect(run.agents.every((a) => a.status === "answered")).toBe(true);
+    expect(calls).toBe(run.agents.length);
+    expect(run.verification.status).toBe("verified");
+    expect(run.verification.verdict).toBe("SUPPORTED");
+    expect(run.verification.verifierMinerId).toBe("6314");
+    expect(run.note).toMatch(/Free keyless run; \$0 spent/);
+  });
+
+  it("records a refusing or failing agent honestly and still completes when another answers", async () => {
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/miner/crypto")) {
+        return jsonResponse({ available: false, verdict: "symbol_not_identified", reason: "No crypto asset in the question." });
+      }
+      if (url.includes("/api/miner/cve")) {
+        throw new Error("upstream down");
+      }
+      return jsonResponse({ available: true, answer: "ok" });
+    }) as unknown as typeof fetch;
+    const verify = async () => ({
+      verdict: "HOLD_FOR_MISSING_EVIDENCE",
+      approved: false,
+      summary: "Missing evidence.",
+      reason: "not enough",
+      model: null,
+      minerId: "6314",
+      counts: { verified: 0, contradicted: 0, missingEvidence: 1 },
+    });
+
+    const run = await runHive(
+      "What is the price of BTC? What is the CVSS score of CVE-2024-3094? What is the weather in London?",
+      intents,
+      { origin: "https://nightshift.test", deps: baseDeps({ fetchImpl, verify }) },
+    );
+
+    const crypto = run.agents.find((a) => a.minerSlug === "crypto")!;
+    const cve = run.agents.find((a) => a.minerSlug === "cve")!;
+    const weather = run.agents.find((a) => a.minerSlug === "weather")!;
+    expect(crypto.status).toBe("refused");
+    expect(crypto.available).toBe(false);
+    expect(crypto.answer).toMatch(/No crypto asset/);
+    expect(cve.status).toBe("unavailable");
+    expect(cve.error).toMatch(/upstream down/);
+    expect(weather.status).toBe("answered");
+    expect(run.answered).toBe(1);
+    expect(run.verification.status).toBe("hold");
+  });
+
+  it("marks verification unavailable (never verified) when the verifier is unreachable", async () => {
+    const fetchImpl = (async () =>
+      jsonResponse({ available: true, answer: "BTC is $100,000." })) as unknown as typeof fetch;
+    const verify = async () => {
+      throw new Error("Verifier unreachable");
+    };
+
+    const run = await runHive("What is the price of BTC right now?", intents, {
+      origin: "https://nightshift.test",
+      deps: baseDeps({ fetchImpl, verify }),
+    });
+
+    expect(run.answered).toBeGreaterThan(0);
+    expect(run.verification.status).toBe("unavailable");
+    expect(run.verification.error).toMatch(/Verifier unreachable/);
+    expect(run.status).toBe("completed");
+  });
+
+  it("returns an honest unavailable run with $0 spent when plan has no agents", async () => {
+    let called = false;
+    const fetchImpl = (async () => {
+      called = true;
+      return jsonResponse({ available: true, answer: "nope" });
+    }) as unknown as typeof fetch;
+    const verify = async () => {
+      throw new Error("should not be called");
+    };
+
+    const run = await runHive("zzzz qqqq xxxx", intents, {
+      origin: "https://nightshift.test",
+      deps: baseDeps({ fetchImpl, verify }),
+    });
+
+    expect(run.status).toBe("unavailable");
+    expect(run.agents).toEqual([]);
+    expect(run.answered).toBe(0);
+    expect(run.spendUsdCents).toBe(0);
+    expect(run.verification.status).toBe("not_run");
+    expect(called).toBe(false);
+  });
+
+  it("persists runs and reads them back newest first", async () => {
+    const make = (id: string): HiveRun => ({
+      id,
+      question: "test question",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      completedAt: "2026-01-01T00:00:01.000Z",
+      status: "unavailable",
+      plan: {
+        question: "test question",
+        complexity: "simple",
+        teamSize: 0,
+        targetSize: 0,
+        rationale: "no plan",
+        agents: [],
+        uncovered: [],
+      },
+      agents: [],
+      verification: {
+        status: "not_run",
+        verdict: null,
+        summary: null,
+        reason: "no plan",
+        verifier: null,
+        verifierMinerId: null,
+        counts: null,
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        error: null,
+      },
+      answered: 0,
+      spendUsdCents: 0,
+      note: "no plan",
+      error: "no plan",
+    });
+    const first = make("hive-test-first");
+    const second = make("hive-test-second");
+    await saveHiveRun(first);
+    await saveHiveRun(second);
+
+    const rows = await listHiveRuns(50);
+    const ids = rows.map((r) => r.id);
+    expect(ids.indexOf(second.id)).toBeLessThan(ids.indexOf(first.id));
+    expect((await getHiveRun(first.id))?.id).toBe(first.id);
+  });
+});
