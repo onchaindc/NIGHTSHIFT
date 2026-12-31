@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { Search } from "lucide-react";
 
 import { fetchIntents, fetchMiners, type NetworkMiner } from "@/lib/explorer/network";
 import { ParticipantCard } from "@/components/explorer/participant-card";
+import { MinerSearchForm } from "@/components/explorer/miner-search-form";
 
 export const metadata = { title: "Network" };
 export const dynamic = "force-dynamic";
@@ -170,21 +170,7 @@ export default async function MinersPage({
             ))}
           </div>
         </div>
-        <form action="/miners" method="GET" className="flex items-center gap-2">
-          {intentSlug && <input type="hidden" name="intent" value={intentSlug} />}
-          {sortKey !== "served" && <input type="hidden" name="sort" value={sortKey} />}
-          <input
-            type="search"
-            name="q"
-            defaultValue={qTrim}
-            placeholder="Search the miner catalog…"
-            aria-label="Search miners"
-            className="min-h-10 w-full max-w-xs rounded-lg border border-edge bg-panel px-3.5 text-[13.5px] text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-teal sm:w-64"
-          />
-          <button type="submit" aria-label="Search" className="btn-primary !min-h-10 !px-3">
-            <Search size={14} aria-hidden />
-          </button>
-        </form>
+        <MinerSearchForm q={qTrim} intent={intentSlug} sort={sortKey} />
       </div>
 
       {/* Quick intent filters when no explicit filter is chosen */}
