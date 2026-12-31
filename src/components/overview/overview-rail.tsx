@@ -32,7 +32,7 @@ type TaskLite = {
   result?: { mindIntel?: { disagreements?: unknown[] }; conflicts?: unknown[] } | null;
 };
 
-type WatchItem = { name?: string; target?: string; at?: string };
+type WatchItem = { name?: string; target?: string; at?: string; delta?: string | null };
 
 function usd(cents: number | null | undefined): string {
   if (cents === null || cents === undefined || !Number.isFinite(cents)) return "—";
@@ -56,6 +56,7 @@ export function OverviewRail() {
   const [loading, setLoading] = useState(true);
   const [killOn, setKillOn] = useState(false);
   const [watches, setWatches] = useState<WatchItem[]>([]);
+  const [watchError, setWatchError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -107,6 +108,30 @@ export function OverviewRail() {
       /* storage unavailable — the switch stays visual only */
     }
   }, [killOn]);
+
+  // Removing or clearing a watch writes the same browser-local list. A
+  // storage failure (quota, private mode) is reported instead of thrown.
+  const writeWatches = useCallback((next: WatchItem[]) => {
+    try {
+      window.localStorage.setItem("nightshift.watchlist", JSON.stringify(next));
+      setWatches(next);
+      setWatchError(null);
+      window.dispatchEvent(new Event("nightshift:watchlist"));
+    } catch {
+      setWatchError("This browser could not save the change (storage is full or blocked). The watch list is unchanged.");
+    }
+  }, []);
+
+  const removeWatch = useCallback(
+    (index: number) => {
+      writeWatches(watches.filter((_, i) => i !== index));
+    },
+    [watches, writeWatches],
+  );
+
+  const clearWatches = useCallback(() => {
+    writeWatches([]);
+  }, [writeWatches]);
 
   const approvals = tasks.filter((t) => t.state === "awaiting_approval").length;
   const failed = tasks.filter((t) => t.state === "failed").length;
@@ -187,8 +212,8 @@ export function OverviewRail() {
             )}
           </ul>
         )}
-        <Link href="/tasks" className="mt-2 inline-flex items-center gap-1 text-[11px] text-teal underline decoration-teal/30 underline-offset-2">
-          Open tasks →
+        <Link href="/activity" className="mt-2 inline-flex items-center gap-1 text-[11px] text-teal underline decoration-teal/30 underline-offset-2">
+          Open activity →
         </Link>
       </div>
 
@@ -202,20 +227,53 @@ export function OverviewRail() {
         </div>
         {watches.length === 0 ? (
           <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
-            Save a plan as a watch and its deltas appear here. The list lives in this browser for v1.
+            Save a plan as a watch and its deltas appear here. The list lives in this browser for v1; scheduled
+            re-checks come with Protocol Watch, not from this page.
           </p>
         ) : (
-          <ul className="mt-2 space-y-1.5">
-            {watches.slice(0, 5).map((watch, index) => (
-              <li key={`${watch.name}-${index}`} className="text-[12px] leading-relaxed">
-                <span className="font-medium text-ink">{watch.name ?? "Watch"}</span>
-                <span className="block truncate text-[11px] text-ink-faint">
-                  {watch.target ?? "—"} · {timeAgo(watch.at)}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="mt-2 space-y-1.5">
+              {watches.slice(0, 5).map((watch, index) => (
+                <li key={`${watch.name}-${index}`} className="text-[12px] leading-relaxed">
+                  <span className="flex items-start justify-between gap-2">
+                    <span className="min-w-0">
+                      <span className="font-medium text-ink">{watch.name ?? "Watch"}</span>
+                      <span className="block truncate text-[11px] text-ink-faint">
+                        {watch.target ?? "—"} · {timeAgo(watch.at)}
+                      </span>
+                      <span className="block text-[10.5px] text-ink-faint">
+                        {watch.delta ? `Changed: ${watch.delta}` : "Watching — no change checked yet."}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeWatch(index)}
+                      aria-label={`Remove watch ${watch.name ?? "item"}`}
+                      className="shrink-0 rounded-[6px] border border-edge bg-panel px-1.5 py-0.5 text-[10.5px] text-ink-faint transition-colors hover:border-edge-strong hover:text-ink"
+                    >
+                      Remove
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={clearWatches}
+              className="mt-2 inline-flex items-center gap-1 text-[11px] text-ink-faint underline decoration-edge-strong underline-offset-2 hover:text-ink-soft"
+            >
+              Clear all
+            </button>
+          </>
         )}
+        {watchError && (
+          <p className="mt-2 rounded-lg border border-amber/40 bg-amber-soft/40 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-deep">
+            {watchError}
+          </p>
+        )}
+        <p className="mt-2 text-[10.5px] leading-relaxed text-ink-faint">
+          Browser-local for v1 — no server cron runs from this list. Scheduled re-checks are a Protocol Watch feature.
+        </p>
         <Link
           href="/watch"
           className="mt-2 inline-flex items-center gap-1 text-[11px] text-teal underline decoration-teal/30 underline-offset-2"
