@@ -3,6 +3,12 @@ import { cached, getJson, jsonHeaders, param, roundNum } from "@/lib/minerx";
 import { postToGet } from "@/lib/minerx";
 import { minerRoute } from "@/lib/miner-activity";
 
+// SEC EDGAR egress can be blocked by cloud-provider IP ranges. Set
+// EDGAR_PROXY_URL to a non-blocked origin that mirrors SEC's path layout
+// (e.g. a proxy) to route every EDGAR read through it.
+const EDGAR_WWW = (process.env.EDGAR_PROXY_URL?.trim().replace(/\/$/, "") || "https://www.sec.gov");
+const EDGAR_DATA = (process.env.EDGAR_PROXY_URL?.trim().replace(/\/$/, "") || "https://data.sec.gov");
+
 /**
  * Track 1 specialist — serves the canonical intent REGULATORY_FILING_MONITOR_GENERAL.
  *
@@ -114,7 +120,7 @@ interface Submissions {
 async function tickerMap(): Promise<CompanyTickers> {
   return cached("sec-company-tickers", 24 * 60 * 60_000, async () => {
     const raw = await getJson<Record<string, { cik_str: number; ticker: string; title: string }>>(
-      "https://www.sec.gov/files/company_tickers.json",
+      `${EDGAR_WWW}/files/company_tickers.json`,
       20_000,
       { "User-Agent": SEC_USER_AGENT },
     );
@@ -306,7 +312,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
     resolvedTicker = entry.ticker;
 
     const sub = await cached(`sec-submissions-${cikPad(entry.cik_str)}`, 15 * 60_000, async () =>
-      getJson<Submissions>(`https://data.sec.gov/submissions/CIK${cikPad(entry.cik_str)}.json`, 15_000, {
+      getJson<Submissions>(`${EDGAR_DATA}/submissions/CIK${cikPad(entry.cik_str)}.json`, 15_000, {
         "User-Agent": SEC_USER_AGENT,
       }),
     );
@@ -331,7 +337,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         recentForms.push({
           form,
           date,
-          url: accessions[i] && docs[i] ? `https://www.sec.gov/Archives/edgar/data/${entry.cik_str}/${accessions[i].replace(/-/g, "")}/${docs[i]}` : "",
+          url: accessions[i] && docs[i] ? `${EDGAR_WWW}/Archives/edgar/data/${entry.cik_str}/${accessions[i].replace(/-/g, "")}/${docs[i]}` : "",
         });
       }
     }
@@ -357,7 +363,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       .slice(0, 10)
       .map((i) =>
         accessions[i] && docs[i]
-          ? `https://www.sec.gov/Archives/edgar/data/${entry.cik_str}/${accessions[i].replace(/-/g, "")}/${docs[i]}`
+          ? `${EDGAR_WWW}/Archives/edgar/data/${entry.cik_str}/${accessions[i].replace(/-/g, "")}/${docs[i]}`
           : "",
       )
       .filter(Boolean);
