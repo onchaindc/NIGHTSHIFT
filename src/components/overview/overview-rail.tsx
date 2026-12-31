@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CircleAlert, Loader2, Pause, Play, Plus, ShieldCheck } from "lucide-react";
+import { Bookmark, CircleAlert, Coins, Loader2, Pause, Play, Plus, ShieldCheck } from "lucide-react";
 
 /**
  * The Overview right rail — the operational surface the old page replaced
@@ -148,11 +148,18 @@ export function OverviewRail() {
       <div className="x-card p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="x-label">SPEND TODAY</p>
+            <p className="x-label flex items-center gap-1.5">
+              <Coins size={11} aria-hidden className="text-teal" /> SPEND TODAY
+            </p>
             <p className="tabular mt-1.5 text-[24px] font-semibold leading-none tracking-[-0.02em] text-ink">
               {loading && !spend ? "…" : usd(spent)}
               {cap !== null ? <span className="text-[13px] font-normal text-ink-faint"> / {usd(cap)}</span> : null}
             </p>
+            {cap !== null && (
+              <p className="mt-1 text-[10.5px] text-ink-faint">
+                {usd(Math.max(0, cap - spent))} left in the rolling {spend?.windowHours ?? 24}h window
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -181,7 +188,9 @@ export function OverviewRail() {
 
       {/* Needs attention */}
       <div className="x-card p-5">
-        <p className="x-label">NEEDS ATTENTION</p>
+        <p className="x-label flex items-center gap-1.5">
+          <CircleAlert size={11} aria-hidden className="text-amber" /> NEEDS ATTENTION
+        </p>
         {loading ? (
           <p className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-faint">
             <Loader2 size={12} className="animate-spin" aria-hidden /> Reading tasks…
@@ -220,7 +229,9 @@ export function OverviewRail() {
       {/* Watchlist · what changed */}
       <div className="x-card p-5">
         <div className="flex items-center justify-between gap-2">
-          <p className="x-label">WATCHLIST · WHAT CHANGED</p>
+          <p className="x-label flex items-center gap-1.5">
+            <Bookmark size={11} aria-hidden className="text-teal" /> WATCHLIST · WHAT CHANGED
+          </p>
           <span className="rounded-[6px] border border-edge bg-panel-2 px-1.5 py-0.5 text-[9.5px] uppercase tracking-wide text-ink-faint">
             browser-local · v1
           </span>
