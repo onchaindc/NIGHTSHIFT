@@ -64,7 +64,11 @@ describe("the depth facts carry through the rest of the explorer", () => {
 
   it("the miner catalog links the full searchable intent registry", () => {
     const miners = readFileSync("src/app/(explorer)/miners/page.tsx", "utf8");
-    expect(miners).toContain('href="/intents"');
-    expect(miners).toContain("intents, searchable");
+    const browser = readFileSync("src/components/explorer/miners-browser.tsx", "utf8");
+    // The catalog page renders MinersBrowser; the registry link lives in the
+    // browser component since the instant client-side search refactor.
+    expect(miners).toContain("MinersBrowser");
+    expect(browser).toContain('href="/intents"');
+    expect(browser).toContain("intents, searchable");
   });
 });

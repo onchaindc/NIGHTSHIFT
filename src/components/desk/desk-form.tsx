@@ -17,10 +17,16 @@ import { WalletSignIn, type SessionState } from "@/components/wallet-sign-in";
  * the caller knows what a filled field will buy, and the plan meter up top
  * counts the optional routes the answers so far have unlocked.
  */
-export function DeskForm({ workflow }: { workflow: DeskWorkflowSummary }) {
+export function DeskForm({ workflow, initialTask }: { workflow: DeskWorkflowSummary; initialTask?: string }) {
   const router = useRouter();
   const [session, setSession] = useState<SessionState>({ mode: "loading" });
-  const [subject, setSubject] = useState<Record<string, string>>({});
+  // A task carried from the Overview's "Run plan" prefills the first required
+  // free-text answer (the subject of the file); everything else stays blank.
+  // The person edits it before opening the file — nothing is submitted for them.
+  const firstTextField = workflow.fields.find((f) => f.required && f.kind === "text");
+  const [subject, setSubject] = useState<Record<string, string>>(
+    () => (initialTask && firstTextField ? { [firstTextField.name]: initialTask } : {}),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -166,6 +172,15 @@ export function DeskForm({ workflow }: { workflow: DeskWorkflowSummary }) {
           </button>
         )}
       </div>
+
+      {initialTask && (
+        <p className="mt-4 rounded-lg border border-teal/30 bg-teal/5 px-3.5 py-2 text-[12px] leading-relaxed text-ink-soft">
+          From Overview: <span className="font-medium text-ink">{initialTask}</span>
+          {firstTextField
+            ? " — the first required answer was prefilled from it; edit it before opening the file."
+            : " — answer the subject below to open the file."}
+        </p>
+      )}
 
       <section aria-label="Guided form" className="mt-4 overflow-hidden rounded-3xl border border-edge bg-panel">
         <form
