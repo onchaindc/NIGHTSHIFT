@@ -230,7 +230,7 @@ const ROUTING_RULES: Array<{ intent: string; pattern: RegExp }> = [
   { intent: "GAS_PRICE_GENERAL", pattern: /\bgas price\b|\bgwei\b|\bgas fee\b/i },
   { intent: "CURRENCY_EXCHANGE_CONVERT", pattern: /\bexchange rate\b|\bconvert\b.*\b(?:to|into)\b|\busd to\b|\beur to\b|\bgbp to\b/i },
   { intent: "STOCK_PRICE_US_EQUITY", pattern: /\bstock price\b|\bshare price\b|\bticker\b|\$[a-z]{1,5}\b|\btrading at\b/i },
-  { intent: "CRYPTO_PRICE_USD", pattern: /\bcrypto\b|\bbitcoin\b|\bbtc\b|\bethereum\b|\bether\b|\beth\b|\bsolana\b|\bsol\b|\bxrp\b|\bdogecoin\b|\bdoge\b|\bcardano\b|\bada\b|\bprice of\b.*\b(?:coin|token)\b/i },
+  { intent: "CRYPTO_PRICE_USD", pattern: /\bcrypto\b|\bbitcoin\b|\bbtc\b|\bethereum\b|\bether\b|\beth\b|\bsolana\b|\bsol\b|\bxrp\b|\bdogecoin\b|\bdoge\b|\bcardano\b|\bada\b|\bavalanche\b|\bavax\b|\bpolkadot\b|\bdot\b|\bchainlink\b|\blink\b|\blitecoin\b|\bltc\b|\btron\b|\btrx\b|\buniswap\b|\buni\b|\bstellar\b|\bxlm\b|\bshiba\b|\bshib\b|\bpolygon\b|\bpol\b|\btether\b|\busdt\b|\bpepe\b|\bbonk\b|\bnotcoin\b|\btoncoin\b|\b(?:price|worth|value)\s+(?:of|for)\b|\bhow much (?:is|are|does)\b|\bwhat(?:'s| is)\b.*\b(?:worth|price)\b/i },
 ];
 
 const STOP_WORDS = new Set([

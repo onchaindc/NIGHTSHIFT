@@ -64,6 +64,23 @@ const ASSET_ALIASES: Record<string, string> = {
   "internet computer": "ICP",
   pepe: "PEPE",
   bonk: "BONK",
+  notcoin: "NOT",
+  "not coin": "NOT",
+  toncoin: "TON",
+  "ton coin": "TON",
+  floki: "FLOKI",
+  wif: "WIF",
+  jupiter: "JUP",
+  jup: "JUP",
+  pyth: "PYTH",
+  render: "RNDR",
+  rndr: "RNDR",
+  injective: "INJ",
+  inj: "INJ",
+  arbitrum: "ARB",
+  arb: "ARB",
+  optimism: "OP",
+  sol: "SOL",
 };
 
 export interface CryptoMinerAnswer {
