@@ -277,8 +277,11 @@ export default function TerminalClient({
   const [bodyPlan, setBodyPlan] = useState<{ path: string; body: unknown } | null>(null);
   const [challenge, setChallenge] = useState<{ offer: Offer; payment: ChallengeInfo } | null>(null);
   const [approvedOffer, setApprovedOffer] = useState<Offer | null>(null);
-  const [approvalBox, setApprovalBox] = useState(false);
   const [executing, setExecuting] = useState(false);
+  /** The payment was refused only because the node's escrow ledger lags. */
+  const [autoWaiting, setAutoWaiting] = useState(false);
+  /** A deposit was mined here and the node's ledger has not shown it yet. */
+  const [escrowDepositPending, setEscrowDepositPending] = useState(false);
   const [answer, setAnswer] = useState<{ answer: AnswerInfo; signalHash: string; receipt: ReceiptInfo; settlement: string | null } | null>(null);
   const [failure, setFailure] = useState<{ heading: string; detail: string; node?: unknown } | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -298,6 +301,12 @@ export default function TerminalClient({
   const executingRef = useRef<HTMLElement>(null);
   const failureRef = useRef<HTMLElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  const runExecuteRef = useRef<(() => Promise<void>) | null>(null);
+  const autoRetryRef = useRef<{ active: boolean; attempts: number; nextAt: number }>({
+    active: false,
+    attempts: 0,
+    nextAt: 0,
+  });
 
   const scrollToTarget = useCallback((target: HTMLElement | null) => {
     if (!target || typeof window === "undefined") return;
@@ -310,7 +319,9 @@ export default function TerminalClient({
       setStage("compose");
       setChallenge(null);
       setApprovedOffer(null);
-      setApprovalBox(false);
+      setAutoWaiting(false);
+      setEscrowDepositPending(false);
+      autoRetryRef.current = { active: false, attempts: 0, nextAt: 0 };
       setPreviewStatus(null);
       setNodeVerdict(null);
       setPreviewHttp(null);
@@ -445,13 +456,13 @@ export default function TerminalClient({
             .catch(() => {});
           if (amount !== null && available >= amount) {
             setEscrowCovered(true);
-            pushLog("The node's escrow ledger caught up — your deposit now covers this ask. Approve again.", "good");
+            pushLog("The node's escrow ledger caught up — your deposit now covers this ask.", "good");
           }
         })
         .catch(() => {});
-    }, 15_000);
+    }, autoWaiting ? 4_000 : 15_000);
     return () => window.clearInterval(id);
-  }, [challenge, escrowCovered, nodeUrl, pushLog, signerWallet]);
+  }, [challenge, escrowCovered, nodeUrl, pushLog, signerWallet, autoWaiting]);
 
   /* ---- compose helpers --------------------------------------------- */
 
@@ -534,7 +545,9 @@ export default function TerminalClient({
     setComposeError(null);
     setStage("preview");
     setFailure(null);
-    setApprovalBox(false);
+    setAutoWaiting(false);
+    setEscrowDepositPending(false);
+    autoRetryRef.current = { active: false, attempts: 0, nextAt: 0 };
     setVerifyStatus(null);
     setAnswer(null);
     setActivitySaved(null);
@@ -602,24 +615,40 @@ export default function TerminalClient({
 
   /* ---- execute ------------------------------------------------------ */
 
+  const armAutoRetry = useCallback(() => {
+    setAutoWaiting(true);
+    // Only the in-app wallet signs silently. A connected external wallet must
+    // not pop a signature prompt every few seconds; its owner taps Try again.
+    if (!signerWallet || signerWallet.walletClientType !== "privy") {
+      autoRetryRef.current.active = false;
+      return;
+    }
+    const st = autoRetryRef.current;
+    if (!st.active) {
+      st.active = true;
+      st.attempts = 0;
+    }
+    st.nextAt = Date.now() + 6_000;
+  }, [signerWallet]);
+
   const runExecute = useCallback(async () => {
     if (!challenge || !approvedOffer) return;
     vibrate("select");
     if (!signerWallet) {
-      setApprovalBox(false);
       setFailure({
         heading: "Connect a wallet to pay",
-        detail: "This terminal pays from your wallet, never from the server. Open Wallet to create the free in-app wallet or connect one, then approve this same offer again.",
+        detail: "This terminal pays from your wallet, never from the server. Open Wallet to create the free in-app wallet or connect one, then tap Pay for this offer.",
       });
       setStage("preview");
       return;
     }
-    // Keep the approval after a failed attempt: the offer is unchanged and
-    // re-checked for drift before signing, so the person can retry directly.
+    // Clicking Pay is the approval: the offer was shown on the price card and
+    // is re-checked for drift before anything is signed.
     setFailure(null);
+    setAutoWaiting(false);
     setExecuting(true);
     setStage("executing");
-    pushLog("Approval recorded for this exact offer. Executing the paid request…", "info");
+    pushLog("Paying this exact offer. Executing the paid request…", "info");
     /* No answer is also an answer: stop waiting instead of holding the UI on
        "Executing…" until the platform kills the function. */
     const controller = new AbortController();
@@ -669,10 +698,18 @@ export default function TerminalClient({
             if (/insufficient escrow/i.test(detail) && signerWallet) {
               // Same remedy as the delivery step: a short escrow gets the
               // top-up card, not a dead end.
-              setEscrowCovered(false);
+              armAutoRetry();
+              const need = /^\d+$/.test(String(approvedOffer?.amount ?? "")) ? BigInt(approvedOffer.amount) : null;
               void fetchEscrowAccount(nodeUrl, signerWallet.address)
-                .then((acct) => acct && setEscrowLedger(acct))
-                .catch(() => {});
+                .then((acct) => {
+                  if (!acct) {
+                    setEscrowCovered(false);
+                    return;
+                  }
+                  setEscrowLedger(acct);
+                  setEscrowCovered(need !== null && acct.available !== null && acct.available >= need);
+                })
+                .catch(() => setEscrowCovered(false));
             }
             setFailure({ heading: "Could not get payment challenge", detail });
             return;
@@ -793,6 +830,9 @@ export default function TerminalClient({
                 /* keep the locally known values */
               }
             }
+            autoRetryRef.current = { active: false, attempts: 0, nextAt: 0 };
+            setAutoWaiting(false);
+            setEscrowDepositPending(false);
             setAnswer({
               answer: {
                 result: minerResult,
@@ -811,15 +851,23 @@ export default function TerminalClient({
           }
           const failureDetail = result.error ?? JSON.stringify(result.body ?? result).slice(0, 300);
           if (typeof failureDetail === "string" && /insufficient escrow/i.test(failureDetail)) {
-            setEscrowCovered(false);
-            // Pull the node's own ledger so the failure can show WHY: how much
-            // of the deposit is held against unbilled deliveries, not just
-            // "not enough". Unavailable stays unavailable — never zeros.
-            if (signerWallet) {
-              void fetchEscrowAccount(nodeUrl, signerWallet.address)
-                .then((acct) => acct && setEscrowLedger(acct))
-                .catch(() => {});
-            }
+            // A delivery can be refused while the node's billing has not yet
+            // released the unbilled hold, or while a fresh deposit has not
+            // reached its ledger. Refused payments charge nothing, so wait a
+            // few seconds and retry: silently for the in-app wallet, and with
+            // a ready button for a connected external wallet.
+            armAutoRetry();
+            const need = /^\d+$/.test(String(challenge.payment.amount)) ? BigInt(challenge.payment.amount) : null;
+            void fetchEscrowAccount(nodeUrl, signerWallet.address)
+              .then((acct) => {
+                if (!acct) {
+                  setEscrowCovered(false);
+                  return;
+                }
+                setEscrowLedger(acct);
+                setEscrowCovered(need !== null && acct.available !== null && acct.available >= need);
+              })
+              .catch(() => setEscrowCovered(false));
           }
           vibrate("error");
           setFailure({ heading: "Payment from your wallet failed", detail: failureDetail });
@@ -844,7 +892,65 @@ export default function TerminalClient({
       clearTimeout(deadline);
       setExecuting(false);
     }
-  }, [challenge, approvedOffer, mode, rawJson, minerId, buildSpec, pushLog, signerWallet, signMessage, signTypedData, nodeUrl, bodyPlan]);
+  }, [challenge, approvedOffer, mode, rawJson, minerId, buildSpec, pushLog, signerWallet, signMessage, signTypedData, nodeUrl, bodyPlan, armAutoRetry]);
+
+  useEffect(() => {
+    runExecuteRef.current = runExecute;
+  }, [runExecute]);
+
+  // Auto-retry a delivery refused for a lagging escrow ledger. Only the
+  // in-app wallet is armed, and each retry signs a fresh authorization for
+  // the same, drift-checked offer. A refusal charges nothing.
+  useEffect(() => {
+    if (!autoWaiting || !challenge || answer) return;
+    if (!autoRetryRef.current.active) return;
+    const id = window.setInterval(() => {
+      const st = autoRetryRef.current;
+      if (!st.active || executing) return;
+      if (Date.now() < st.nextAt) return;
+      if (st.attempts >= 15) {
+        st.active = false;
+        setAutoWaiting(false);
+        return;
+      }
+      st.attempts += 1;
+      st.nextAt = Date.now() + 6_000;
+      void runExecuteRef.current?.();
+    }, 1_500);
+    return () => window.clearInterval(id);
+  }, [autoWaiting, challenge, answer, executing]);
+
+  // A mined deposit takes a few seconds to appear in the node's ledger. Poll
+  // it here, then continue the payment automatically once it is covered so the
+  // person never has to guess how long to wait or deposit twice.
+  useEffect(() => {
+    if (!escrowDepositPending || !challenge || !signerWallet || answer) return;
+    if (!/^\d+$/.test(String(challenge.payment.amount))) return;
+    const required = BigInt(challenge.payment.amount);
+    let cancelled = false;
+    const tick = async () => {
+      const acct = await fetchEscrowAccount(nodeUrl, signerWallet.address);
+      if (cancelled || !acct) return;
+      setEscrowLedger(acct);
+      if (acct.available !== null && acct.available >= required) {
+        cancelled = true;
+        setEscrowDepositPending(false);
+        setEscrowCovered(true);
+        setEscrowNotice(
+          `Added test USDC — the node now reports ${formatMicroUsd(acct.available) ?? "an updated"} spendable. Paying this ask now…`,
+        );
+        vibrate("payment");
+        pushLog("Balance topped up. Signing the payment for this ask…", "good");
+        void runExecuteRef.current?.();
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 2_500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [escrowDepositPending, challenge, signerWallet, nodeUrl, pushLog, answer]);
 
   const handleFundEscrow = useCallback(async () => {
     if (!challenge || challenge.payment.scheme !== "escrow" || !signerWallet) return;
@@ -878,23 +984,16 @@ export default function TerminalClient({
         sendTransaction,
       });
 
-      const after = await escrowAvailable(nodeUrl, signerWallet.address);
-      if (after !== null && after < required) {
-        setEscrowNotice(
-          `Deposit sent, but the node still reports ${Number(after) / 1_000_000} test USDC spendable — not enough for this ask.`,
-        );
-        pushLog("The deposit is mined, but the node's ledger does not cover this ask yet.", "warn");
-        return;
-      }
-      setEscrowCovered(true);
+      // The deposit is mined, but the node's ledger often takes a few seconds
+      // to show it. Wait automatically instead of asking for a second deposit
+      // or sending the person back to a failing Pay button.
+      setEscrowDepositPending(true);
+      setFailure(null);
+      setStage("preview");
       setEscrowNotice(
-        `Added test USDC — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Paying this ask now…`,
+        "Deposit is on-chain. Waiting for the network's ledger to show it — this usually takes a few seconds. The payment will continue automatically.",
       );
-      vibrate("payment");
-      pushLog("Balance topped up. Signing the payment for this ask…", "good");
-      // Funding was the last consent step, and the offer being paid is the one
-      // already approved — runExecute re-checks it for drift before signing.
-      void runExecute();
+      pushLog("Deposit mined; waiting for the node's ledger to catch up.", "info");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const gasHint = /insufficient funds for gas|gas \* price/i.test(msg)
@@ -1399,20 +1498,16 @@ export default function TerminalClient({
         <section ref={payRef} className="scroll-mt-24 mt-6 rounded-2xl border border-amber/50 bg-panel p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="max-w-[62ch]">
-              <p className="x-label">Approve the payment</p>
+              <p className="x-label">Pay for this answer</p>
               <p className="mt-2 text-[13px] font-medium leading-relaxed text-ink">
                 Pay <span className="tabular text-ink">${(challenge.payment.amountUsdCents / 100).toFixed(2)}</span>{" "}
                 in {challenge.payment.assetName ?? "USDC"} on {chainName(challenge.payment.network)}.
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
-                One payment for one answer. The price is checked again at the moment of signing; if it has changed, the
-                payment is refused and you are charged nothing.
+                One tap approves this exact offer and signs one payment. The price is checked again at the moment of
+                signing; if it has changed, the payment is refused and you are charged nothing.
               </p>
             </div>
-            <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] text-ink">
-              <input type="checkbox" checked={approvalBox} onChange={(e) => setApprovalBox(e.target.checked)} className="mt-0.5 size-4 accent-[var(--color-amber)]" />
-              <span className="max-w-[36ch]">I approve paying this exact amount for this exact request.</span>
-            </label>
           </div>
           {signerWallet && (
             <p className="mt-2 text-[11.5px] text-ink-faint">
@@ -1422,7 +1517,15 @@ export default function TerminalClient({
               </span>
             </p>
           )}
-          {challenge.payment.scheme === "escrow" && signerWallet && escrowCovered === false && (
+          {challenge.payment.scheme === "escrow" && signerWallet && escrowDepositPending && (
+            <div className="mt-3 rounded-lg border border-teal/30 bg-teal/5 px-3 py-2.5" role="status">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-teal">
+                <Loader2 size={12} className="animate-spin" aria-hidden /> Waiting for the network&apos;s ledger to show your deposit…
+              </p>
+              {escrowNotice && <p className="mt-1.5 text-[11px] leading-relaxed text-ink-soft">{escrowNotice}</p>}
+            </div>
+          )}
+          {challenge.payment.scheme === "escrow" && signerWallet && escrowCovered === false && !escrowDepositPending && (
             <div className="mt-3 rounded-lg border border-teal/30 bg-teal/5 px-3 py-2.5">
               <p className="text-[11.5px] leading-relaxed text-ink-soft">
                 Your Telegraph test USDC balance is short for this ask. Add it once and the payment goes through
@@ -1455,7 +1558,7 @@ export default function TerminalClient({
             </p>
           )}
           <div className="mt-4 flex flex-wrap gap-3">
-            <button onClick={runExecute} disabled={!approvalBox || executing || !signerWallet} className="btn-primary min-w-56 !justify-center">
+            <button onClick={() => void runExecute()} disabled={executing || !signerWallet || escrowDepositPending} className="btn-primary min-w-56 !justify-center">
               {executing ? (
                 <><Loader2 size={14} className="animate-spin" aria-hidden /> Executing…</>
               ) : (
@@ -1509,6 +1612,21 @@ export default function TerminalClient({
                 : "A wallet payment is rejected when it has no test USDC for the offered rail. Check the Wallet page, then try the same ask again."}
             </p>
           )}
+          {autoWaiting && challenge?.payment.scheme === "escrow" && (
+            <div className="mt-3 rounded-lg border border-teal/30 bg-teal/5 px-3 py-2.5 text-[11.5px] leading-relaxed text-ink-soft" role="status">
+              {signerWallet?.walletClientType === "privy"
+                ? "The network's escrow ledger is still settling. Retrying automatically every few seconds — nothing is charged while a payment is refused."
+                : "The network's escrow ledger is still settling. Tap Try again in a moment — nothing is charged while a payment is refused."}
+            </div>
+          )}
+          {escrowDepositPending && challenge?.payment.scheme === "escrow" && (
+            <div className="mt-3 rounded-lg border border-teal/30 bg-teal/5 px-3 py-2.5 text-[11.5px] leading-relaxed text-ink-soft" role="status">
+              <p className="flex items-center gap-1.5 font-medium text-teal">
+                <Loader2 size={12} className="animate-spin" aria-hidden /> Waiting for the network&apos;s ledger to show your deposit…
+              </p>
+              {escrowNotice && <p className="mt-1.5">{escrowNotice}</p>}
+            </div>
+          )}
           {challenge?.payment.scheme === "escrow" && escrowLedger && (escrowLedger.balance !== null || escrowLedger.unbilled !== null) && (
             <div className="mt-3 rounded-lg border border-edge bg-panel-2 px-3.5 py-3">
               <p className="x-tag">THE NODE&apos;S ESCROW LEDGER</p>
@@ -1529,20 +1647,20 @@ export default function TerminalClient({
               {escrowLedger.unbilled !== null && escrowLedger.unbilled > 0n && (
                 <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
                   The node reserves every delivered-but-unsettled answer against your deposit until its billing settles
-                  it — spendable can read 0.00 while your wallet still holds plenty of test USDC. Adding test USDC to
-                  the escrow below is what unblocks the next ask.
+                  it — spendable can read 0.00 while your wallet still holds plenty of test USDC. It usually clears on
+                  its own after a few seconds; add test USDC only if the spendable amount stays below the price.
                 </p>
               )}
               {escrowCovered === false && (
                 <p className="mt-2 text-[11px] leading-relaxed text-ink-faint">
-                  These numbers refresh every 15 seconds while the payment is refused — the node&apos;s ledger can lag its
-                  own deposits briefly, and nothing is ever charged on a refused payment. If your deposit is on-chain,
-                  the ledger catches up to it here and the ask becomes payable again.
+                  These numbers refresh while the payment is refused — the node&apos;s ledger can lag its own deposits
+                  briefly, and nothing is ever charged on a refused payment. A newly mined deposit is picked up here
+                  automatically and the payment continues once it clears.
                 </p>
               )}
             </div>
           )}
-          {challenge?.payment.scheme === "escrow" && signerWallet && escrowCovered !== true && (
+          {challenge?.payment.scheme === "escrow" && signerWallet && escrowCovered !== true && !escrowDepositPending && (
             <div className="mt-3 rounded-lg border border-teal/30 bg-teal/5 px-3 py-2.5">
               <button
                 type="button"
@@ -1560,13 +1678,14 @@ export default function TerminalClient({
               <button
                 type="button"
                 onClick={() => void runExecute()}
+                disabled={fundingEscrow || escrowDepositPending || executing}
                 className="btn-primary mt-3 !min-h-9 !px-4 !text-[12.5px]"
               >
                 Try the payment again — ${(challenge.payment.amountUsdCents / 100).toFixed(2)}
               </button>
               <p className="mt-2 max-w-[68ch] text-[11.5px] leading-relaxed text-ink-faint">
-                The approved offer is unchanged. Retrying signs a fresh authorization for it, and the price and
-                recipient are checked again before anything is signed.
+                The offer is unchanged. Retrying signs a fresh authorization for it, and the price and recipient are
+                checked again before anything is signed. Nothing is charged while a payment is refused.
               </p>
             </>
           )}

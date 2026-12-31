@@ -589,6 +589,170 @@ function unavailableOf(value: unknown): Unavailable | null {
  * claimed. Rendered as its own state so a paid unavailable result never
  * masquerades as a bare success field.
  */
+type SportsCard = {
+  available: boolean;
+  verdict: string | null;
+  league: string | null;
+  home: string | null;
+  away: string | null;
+  homeScore: number | null;
+  awayScore: number | null;
+  status: string | null;
+  winner: string | null;
+  gameTime: string | null;
+  venue: string | null;
+  answer: string | null;
+  reason: string | null;
+  source: string | null;
+  retrieved: string | null;
+};
+
+const SPORTS_VERDICTS = new Set([
+  "league_not_identified",
+  "team_not_playing",
+  "no_games",
+  "no_finished_games",
+  "upstream_error",
+]);
+
+function sportsOf(value: unknown): SportsCard | null {
+  if (!isRecord(value)) return null;
+  const verdict = text(value.verdict);
+  const hasTeams = typeof value.home_team === "string" || typeof value.away_team === "string";
+  const hasSportsVerdict = verdict !== null && SPORTS_VERDICTS.has(verdict) && "league" in value;
+  if (!hasTeams && !hasSportsVerdict) return null;
+  return {
+    available: value.available !== false,
+    verdict,
+    league: text(value.league),
+    home: text(value.home_team),
+    away: text(value.away_team),
+    homeScore: typeof value.home_score === "number" ? value.home_score : null,
+    awayScore: typeof value.away_score === "number" ? value.away_score : null,
+    status: text(value.status),
+    winner: text(value.winner),
+    gameTime: text(value.game_time) ?? text(value.date),
+    venue: text(value.venue),
+    answer: text(value.answer),
+    reason: text(value.reason),
+    source: text(value.source),
+    retrieved: text(value.retrieved_at),
+  };
+}
+
+function formatGameTime(value: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** A plain scoreboard card for the sports miner's structured result. */
+function SportsView({ sports }: { sports: SportsCard }) {
+  if (!sports.available) {
+    const heading =
+      sports.verdict === "league_not_identified"
+        ? "Tell me the league or two teams"
+        : sports.verdict === "team_not_playing"
+          ? "No game found for that team"
+          : sports.verdict === "no_games"
+            ? "No games scheduled"
+            : sports.verdict === "no_finished_games"
+              ? "No finished game yet"
+              : sports.verdict === "upstream_error"
+                ? "The score feed is unavailable"
+                : "No score available";
+    return (
+      <div className="rounded-xl border border-amber/40 bg-amber-soft/40 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="x-label">SPORTS SCORE — NO SCORE CLAIMED</p>
+          {sports.verdict ? (
+            <span className="rounded-[6px] border border-amber/40 bg-panel/60 px-2 py-0.5 text-[10.5px] text-amber-deep">
+              {sports.verdict.replaceAll("_", " ")}
+            </span>
+          ) : null}
+        </div>
+        <p className="mt-2 text-[15px] font-medium text-ink">{heading}</p>
+        {sports.reason ? (
+          <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">{sports.reason}</p>
+        ) : null}
+        {sports.verdict === "league_not_identified" ? (
+          <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
+            Try: <span className="text-ink">Arsenal vs Chelsea</span>, <span className="text-ink">Lakers score</span>, or{" "}
+            <span className="text-ink">Chiefs game</span>.
+          </p>
+        ) : null}
+        {(sports.source || sports.retrieved) && (
+          <p className="mt-2 text-[11px] text-ink-faint">
+            {sports.source ? `Source: ${sports.source}` : null}
+            {sports.source && sports.retrieved ? " · " : null}
+            {sports.retrieved ? `Checked at ${sports.retrieved}` : null}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const scoreKnown = sports.homeScore !== null && sports.awayScore !== null;
+  const when = formatGameTime(sports.gameTime);
+  const statusLabel =
+    sports.status && sports.status !== "pre" && sports.status !== "post" && sports.status !== "in"
+      ? sports.status
+      : sports.verdict === "ok"
+        ? scoreKnown
+          ? sports.status ?? "Score"
+          : "Scheduled"
+        : null;
+
+  return (
+    <div className="rounded-xl border border-edge bg-panel-2 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="x-label">{sports.league ?? "SPORTS SCORE"}</p>
+        {statusLabel ? (
+          <span className="rounded-[6px] border border-edge bg-panel px-2 py-0.5 text-[10.5px] text-ink-soft">
+            {statusLabel}
+          </span>
+        ) : null}
+      </div>
+      <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <div className="min-w-0 text-right">
+          <p className="text-[10.5px] uppercase tracking-wide text-ink-faint">Away</p>
+          <p className="mt-0.5 break-words text-[15px] font-semibold leading-snug text-ink">{sports.away ?? "—"}</p>
+        </div>
+        <div className="tabular shrink-0 text-center text-[28px] font-semibold leading-none text-ink">
+          {scoreKnown ? `${sports.awayScore} – ${sports.homeScore}` : "vs"}
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10.5px] uppercase tracking-wide text-ink-faint">Home</p>
+          <p className="mt-0.5 break-words text-[15px] font-semibold leading-snug text-ink">{sports.home ?? "—"}</p>
+        </div>
+      </div>
+      {sports.winner ? (
+        <p className="mt-3 text-center text-[12.5px] font-medium text-teal">Winner: {sports.winner}</p>
+      ) : null}
+      {sports.answer ? (
+        <p className="mt-3 text-[12.5px] leading-relaxed text-ink-soft">{sports.answer}</p>
+      ) : sports.reason ? (
+        <p className="mt-3 text-[12.5px] leading-relaxed text-ink-soft">{sports.reason}</p>
+      ) : null}
+      {(when || sports.venue) && (
+        <p className="mt-2 text-[11.5px] text-ink-faint">
+          {when ? when : null}
+          {when && sports.venue ? " · " : null}
+          {sports.venue ? sports.venue : null}
+        </p>
+      )}
+      {sports.source ? <p className="mt-2 text-[11px] text-ink-faint">Source: {sports.source}</p> : null}
+    </div>
+  );
+}
+
 function UnavailableView({ unavailable }: { unavailable: Unavailable }) {
   return (
     <div className="rounded-xl border border-amber/40 bg-amber-soft/40 p-4">
@@ -709,6 +873,9 @@ export function ResultView({ result }: { result: unknown }) {
   const value = normalize(result);
   const fact = factCheckOf(value);
   if (fact) return <FactCheckView fact={fact} />;
+
+  const sports = sportsOf(value);
+  if (sports) return <SportsView sports={sports} />;
 
   const unavailable = unavailableOf(value);
   if (unavailable) return <UnavailableView unavailable={unavailable} />;

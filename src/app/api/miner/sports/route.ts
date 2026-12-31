@@ -147,6 +147,25 @@ function normalizeDate(d: string): string | null {
  *  is unaffected. */
 const TEAM_ALIASES: [RegExp, string][] = [
   [/\bman(?:chester)?\s+utd\b/g, "manchester united"],
+  // Common short forms people type in a score question ("che vs ars").
+  [/\bars\b/g, "arsenal"],
+  [/\bche\b/g, "chelsea"],
+  [/\bliv\b/g, "liverpool"],
+  [/\bmci\b/g, "manchester city"],
+  [/\bmun\b/g, "manchester united"],
+  [/\btot\b/g, "tottenham"],
+  [/\bspurs\b/g, "tottenham"],
+  [/\bavl\b/g, "aston villa"],
+  [/\bbha\b/g, "brighton"],
+  [/\beve\b/g, "everton"],
+  [/\bful\b/g, "fulham"],
+  [/\bwhu\b/g, "west ham"],
+  [/\bcry\b/g, "crystal palace"],
+  [/\bbou\b/g, "bournemouth"],
+  [/\bnfo\b/g, "nottingham forest"],
+  [/\bbur\b/g, "burnley"],
+  [/\bbre\b/g, "brentford"],
+  [/\bwol\b/g, "wolves"],
 ];
 
 function normalizeTeamAliases(q: string): string {
@@ -273,7 +292,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const league = detectLeague(normalizeTeamAliases(gameText), statedLeague);
   if (!league) {
     return NextResponse.json(
-      answer({ verdict: "league_not_identified", confidence: 0.01, reason: "No recognizable sport/league (NFL, NBA, MLB, NHL, NCAAF, NCAAB, Premier League, MLS, Champions League, La Liga, Serie A, Bundesliga, Ligue 1) in the question — no score is guessed." }),
+      answer({ verdict: "league_not_identified", confidence: 0.01, reason: "I could not tell which sport, league or teams this is about. Name a league (NFL, NBA, MLB, NHL, Premier League, MLS, Champions League, La Liga, Serie A, Bundesliga, Ligue 1) or two teams, for example \"Arsenal vs Chelsea\" — no score is guessed." }),
       { headers: jsonHeaders(60, 600) },
     );
   }
@@ -400,6 +419,24 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       } catch {
         // that day's board unavailable; keep walking
       }
+    }
+  }
+  // Pair not on today's board or in the last week: look at the next 7 days so
+  // "che vs ars" can name the upcoming fixture instead of only refusing.
+  if (!game && pairWanted && !date && !statedDate && !dateFromQuery(query)) {
+    try {
+      const ymdOf = (t: number) => {
+        const d = new Date(t);
+        return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+      };
+      const upcomingEvents = await scoreboard(LEAGUES[league.key].path, `${ymdOf(Date.now())}-${ymdOf(Date.now() + 7 * 86_400_000)}`);
+      const upcomingParsed = upcomingEvents
+        .map(readGame)
+        .filter((g): g is NonNullable<ReturnType<typeof readGame>> => g !== null);
+      const nextMeeting = upcomingParsed.find((g) => coversAll(g) && g.state === "pre");
+      if (nextMeeting) game = nextMeeting;
+    } catch {
+      // range read unavailable — keep the honest refusal path
     }
   }
   if (!game && !teamNeedle) {
