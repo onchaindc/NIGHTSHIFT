@@ -236,7 +236,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(header).not.toContain("/reliability");
   });
 
-  it("the Network family band lives on the Overview and carries all six directories", async () => {
+  it("the Network directories stay a nav contract; the Overview no longer hosts the band", async () => {
     const { NETWORK_DIRECTORIES } = await import("@/lib/explorer/nav");
     expect(NETWORK_DIRECTORIES.map((d: { href: string }) => d.href)).toEqual([
       "/miners",
@@ -254,12 +254,11 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
       "Signals",
       "Developers",
     ]);
+    // The redesign opens on the work; the six directories are Anjoman's
+    // catalog and stay out of the task-first Overview.
     const overview = src("src/app/(explorer)/overview/page.tsx");
-    expect(overview).toContain('id="network"');
-    expect(overview).toContain("NETWORK_DIRECTORIES");
-    // The band is one clearly marked section, not scattered cards.
-    expect(overview).toContain('aria-label="The Telegraph network"');
-    // The move is real: Minds no longer carries the section it used to host.
+    expect(overview).not.toContain('id="network"');
+    expect(overview).not.toContain("NETWORK_DIRECTORIES");
     const minds = src("src/app/(explorer)/minds/page.tsx");
     expect(minds).not.toContain("NETWORK_DIRECTORIES");
     expect(minds).not.toContain('id="network"');
@@ -294,30 +293,35 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(workRedirect).toContain('destination: "/investigations"');
   });
 
-  it("Overview is the live Answer Board, built from live network sources", () => {
+  it("Overview is the task-first Work today page, not the old Answer Board", () => {
     const overview = src("src/app/(explorer)/overview/page.tsx");
-    // It reads live catalogs, the live challenge, real miner endpoints and the
-    // signal feed — never the old personal command-centre stores.
-    expect(overview).toContain("fetchMiners");
-    expect(overview).toContain("fetchIntents");
-    expect(overview).toContain("fetchLiveOffer");
-    expect(overview).toContain("loadLiveAnswers");
-    expect(overview).toContain("loadRecentAnswers");
-    expect(overview).toContain("The Answer Board");
-    expect(overview).toContain("Who is winning");
-    // The ask console is the interactive route check; it uses the live route API
-    // in place instead of a full-page reload.
-    const askConsole = src("src/components/overview/ask-console.tsx");
-    expect(askConsole).toContain("Find the route");
-    expect(askConsole).toContain("/api/overview/route?q=");
-    expect(overview).not.toContain("listTasks");
-    expect(overview).not.toContain("WalletCard");
-    expect(overview).not.toContain("PayerCard");
-    expect(overview).not.toContain("mindsByStatus");
+    // The page opens on the work: a task, a plan preview with each check's
+    // miner and list price, a free dry run, and a paid run that only leaves
+    // through the Desk's approval gate.
+    expect(overview).toContain("WorkToday");
+    expect(overview).toContain("OverviewRail");
     expect(overview).toContain('dynamic = "force-dynamic"');
-    // Catalog failures and failed miner calls render honest unavailable states.
-    expect(overview).toContain("could not be read just now");
-    expect(overview).toContain("NO ANSWER CLAIMED");
+    expect(overview).toContain("/investigations");
+    expect(overview).toContain("/buyer");
+    expect(overview).toContain("/money");
+    // Network readiness, the live-answer gallery and the two-miner demo are
+    // Anjoman's catalog and the desks' job — the Overview no longer reads the
+    // live miner catalog or the signal feed.
+    expect(overview).not.toContain("fetchMiners");
+    expect(overview).not.toContain("fetchIntents");
+    expect(overview).not.toContain("fetchLiveOffer");
+    expect(overview).not.toContain("loadLiveAnswers");
+    expect(overview).not.toContain("The Answer Board");
+    const work = src("src/components/overview/work-today.tsx");
+    expect(work).toContain("What do you need done?");
+    expect(work).toContain("Plan preview · dry run · nothing paid");
+    expect(work).toContain("Modelled at list price — not earnings");
+    expect(work).toContain("Run plan");
+    expect(work).toContain("Save as watch");
+    const rail = src("src/components/overview/overview-rail.tsx");
+    expect(rail).toContain("SPEND TODAY");
+    expect(rail).toContain("NEEDS ATTENTION");
+    expect(rail).toContain("WATCHLIST · WHAT CHANGED");
     // The stale pre-pivot redirect no longer shadows the page.
     const config = src("next.config.ts");
     expect(config).not.toContain('source: "/overview"');
