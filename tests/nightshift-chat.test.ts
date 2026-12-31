@@ -141,7 +141,7 @@ describe("nightshift-chat miner", () => {
     expect(shapes).toEqual([false, true, true]);
     const sent = bodies.map((b) => (b.messages as { content: string }[]).at(-1)?.content);
     expect(sent[1]).toBe(sent[0]);
-    expect(sent[2]).toBe(QUESTION + " 6";
+    expect(sent[2]).toBe(QUESTION + " 6");
   });
 
   it("gives each model 20 seconds unless the deployment sets another budget", async () => {
