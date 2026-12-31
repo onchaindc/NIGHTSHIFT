@@ -58,6 +58,8 @@ const nextConfig: NextConfig = {
       // settlement files by their stored record type.
       { source: "/desk/i/:id", destination: "/desk/:id", permanent: false },
       { source: "/settings", destination: "/developers", permanent: false },
+      // Connect (MCP / API) is now a section of the Developers page.
+      { source: "/connect", destination: "/developers", permanent: false },
       // The tab says Wallet; keep the old-ish path working for links and bookmarks.
       { source: "/wallet", destination: "/funds", permanent: false },
       // The primary tab is Investigations now; /work was its old name and old

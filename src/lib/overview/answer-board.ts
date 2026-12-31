@@ -123,7 +123,7 @@ function unclaimed(data: MinerAnswer): boolean {
 type MinerRunner = (req: NextRequest) => Response | Promise<Response>;
 
 /** Direct in-process call to the same route handlers the network calls. */
-const MINER_RUNNERS: Record<AnswerDesk["key"], MinerRunner> = {
+export const MINER_RUNNERS: Record<AnswerDesk["key"], MinerRunner> = {
   sports: sportsGET,
   crypto: tvlGET,
   companies: registryGET,
@@ -530,4 +530,61 @@ export function summarizeMinerScores(miners: NetworkMiner[]): MinerScoreSummary 
     tape,
     widest: widestRow ? { name: widestRow.name, slug: widestRow.slug, scored: widestRow.scored, perfect: widestRow.perfect } : null,
   };
+}
+
+export interface ConcurrentAnswer {
+  desk: AnswerDesk;
+  primary: LiveAnswer;
+  secondary: LiveAnswer;
+}
+
+function recordOf2(value: unknown): MinerAnswer | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as MinerAnswer) : null;
+}
+
+function unclaimed2(data: MinerAnswer): boolean {
+  const verdict = typeof data.verdict === "string" ? data.verdict : null;
+  return data.available === false || verdict === "upstream_error" || verdict === "lookup_failed";
+}
+
+export async function runLiveMiner(desk: AnswerDesk): Promise<LiveAnswer> {
+  const started = Date.now();
+  try {
+    const req = new NextRequest(new URL(desk.path, "http://nightshift.local"));
+    const res = await Promise.race([
+      Promise.resolve(MINER_RUNNERS[desk.key](req)),
+      new Promise<never>((_, reject) => {
+        const timer = setTimeout(() => reject(new Error("miner call timed out")), 9_000);
+        timer.unref?.();
+      }),
+    ]);
+    if (!res.ok) {
+      return { desk, ok: false, data: null, error: `miner answered HTTP ${res.status}`, ms: Date.now() - started, checkedAt: new Date().toISOString() };
+    }
+    let data = recordOf2(await res.json());
+    if (!data) {
+      return { desk, ok: false, data: null, error: "miner returned no JSON object", ms: Date.now() - started, checkedAt: new Date().toISOString() };
+    }
+    if (process.env.NODE_ENV === "development" && unclaimed2(data)) {
+      try {
+        const publicRes = await fetch(`https://nightshift-telegraph.vercel.app${desk.path}`, { cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(9_000) });
+        const publicData = publicRes.ok ? recordOf2(await publicRes.json()) : null;
+        if (publicData && !unclaimed2(publicData)) data = publicData;
+      } catch {
+        // keep
+      }
+    }
+    return { desk, ok: true, data, error: null, ms: Date.now() - started, checkedAt: new Date().toISOString() };
+  } catch (err) {
+    return { desk, ok: false, data: null, error: err instanceof Error ? err.message : String(err), ms: Date.now() - started, checkedAt: new Date().toISOString() };
+  }
+}
+
+export async function loadConcurrentAnswers(): Promise<ConcurrentAnswer[]> {
+  return Promise.all(
+    ANSWER_DESKS.map(async (desk): Promise<ConcurrentAnswer> => {
+      const [primary, secondary] = await Promise.all([runLiveMiner(desk), runLiveMiner(desk)]);
+      return { desk, primary, secondary };
+    }),
+  );
 }

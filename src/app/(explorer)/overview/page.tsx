@@ -28,6 +28,7 @@ import { NETWORK_DIRECTORIES } from "@/lib/explorer/nav";
 import {
   ANSWER_DESKS,
   loadLiveAnswers,
+  loadConcurrentAnswers,
   loadRecentAnswers,
   rankMinersForIntent,
   scoreGap,
@@ -35,6 +36,7 @@ import {
   summarizeMinerScores,
   usdFromMicros,
   type AnswerDesk,
+  type ConcurrentAnswer,
   type LiveAnswer,
   type MinerAnswer,
   type RecentAnswer,
@@ -388,11 +390,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const { q = "" } = await searchParams;
   const qTrim = q.trim().slice(0, 300);
 
-  const [minersResult, intentsResult, offerResult, liveAnswers, recentResult, initialRoute] = await Promise.all([
+  const [minersResult, intentsResult, offerResult, liveAnswers, concurrentAnswers, recentResult, initialRoute] = await Promise.all([
     fetchMiners(),
     fetchIntents(),
     fetchLiveOffer(),
     loadLiveAnswers(),
+    loadConcurrentAnswers(),
     loadRecentAnswers(),
     qTrim ? lookupRoute(qTrim) : Promise.resolve(null),
   ]);
@@ -574,6 +577,40 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         </div>
       </section>
 
+      {/* Workflow & automation */}
+      <section className="bg-panel/40">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+            <div className="max-w-2xl">
+              <p className="x-eyebrow">Workflow & automation</p>
+              <h2 className="x-display-1 mt-3 text-balance text-ink">Automated route, run and verify.</h2>
+              <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
+                The Answer Board runs as an automated pipeline: match the question to a question type, read the live
+                price, run the miners, then verify the signal. Each step is live and reports unavailable instead of
+                guessing.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-teal/40 bg-teal/10 px-3 py-1 text-[11px] font-semibold text-teal">
+              <span aria-hidden className="x-live-dot h-1.5 w-1.5 rounded-full bg-teal" />
+              AUTOMATED
+            </span>
+          </div>
+          <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { n: "01", title: "ASK", body: "Type a question or pick an example. The route check runs by itself." },
+              { n: "02", title: "ROUTE", body: `Match to one of ${intentCount !== null ? intentCount.toLocaleString() : "—"} question types and read the live price.` },
+              { n: "03", title: "RUN", body: `Run ${minerCount !== null ? minerCount.toLocaleString() : "—"} miners in parallel and collect two answers.` },
+              { n: "04", title: "VERIFY", body: "Re-derive the signal hash. Nothing is paid until you approve." },
+            ].map((step) => (
+              <li key={step.n} className="x-card p-4 sm:p-5">
+                <p className="x-label">{step.n} · {step.title}</p>
+                <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">{step.body}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
       {/* The Answer Board */}
       <section className="bg-panel/40">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
@@ -660,6 +697,63 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                         </span>
                       )}
                     </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Concurrent miners */}
+      <section className="bg-panel/40">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+            <div className="max-w-2xl">
+              <p className="x-eyebrow">Concurrent miners</p>
+              <h2 className="x-display-1 mt-3 text-balance text-ink">Two miners, one question, two answers.</h2>
+              <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
+                Each sample question runs two miners at the same time. Both answers are shown with their own latency,
+                so you can compare them side by side. A failed run is shown as unavailable, not as a filler answer.
+              </p>
+            </div>
+            <p className="text-[12px] text-ink-faint">
+              {concurrentAnswers.filter((c) => claimedAnswer(c.primary) && claimedAnswer(c.secondary)).length} of{" "}
+              {concurrentAnswers.length} pairs answered
+            </p>
+          </div>
+          <div className="mt-8 grid gap-4 md:grid-cols-2">
+            {concurrentAnswers.map((entry) => {
+              const Icon = DESK_ICONS[entry.desk.key];
+              return (
+                <article key={entry.desk.key} className="x-card p-5 sm:p-6">
+                  <div className="flex items-center gap-2">
+                    <span aria-hidden className="grid size-7 place-items-center rounded-lg border border-edge bg-panel-2 text-ink-soft">
+                      <Icon size={13} strokeWidth={1.8} />
+                    </span>
+                    <h3 className="text-[13px] font-semibold text-ink">{entry.desk.question}</h3>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    {[entry.primary, entry.secondary].map((ans, i) => {
+                      const claimed = claimedAnswer(ans);
+                      return (
+                        <div key={i} className="rounded-xl border border-edge bg-panel-2 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="x-label">MINER {i + 1}</span>
+                            <span className={claimed ? "x-tag x-tag-muted" : "x-tag x-tag-amber"}>
+                              <span aria-hidden className={`x-dot ${claimed ? "bg-teal" : "bg-amber"}`} />
+                              {claimed ? "LIVE" : "UNAVAILABLE"}
+                            </span>
+                          </div>
+                          <p className="mt-2 line-clamp-4 text-[12px] leading-relaxed text-ink-soft">
+                            {ans.ok && ans.data
+                              ? (textOf(ans.data.answer) ?? textOf(ans.data.reason) ?? "Answer received.")
+                              : (ans.error ?? "No answer.")}
+                          </p>
+                          <p className="mt-2 tabular text-[10.5px] text-ink-faint">{ans.ms} ms</p>
+                        </div>
+                      );
+                    })}
                   </div>
                 </article>
               );
@@ -785,6 +879,70 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                   );
                 })}
               </ul>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Comparison graph */}
+      <section>
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+          <div className="max-w-2xl">
+            <p className="x-eyebrow">Comparison graph</p>
+            <h2 className="x-display-1 mt-3 text-balance text-ink">Scores side by side.</h2>
+            <p className="mt-3 text-[14px] leading-relaxed text-pretty text-ink-soft">
+              The top score for each question type, compared on one scale. The gap to second place shows how far ahead
+              the leader is.
+            </p>
+          </div>
+          {leaders === null ? (
+            <div role="status" className="mt-8 rounded-2xl border border-amber/40 bg-amber-soft/40 p-5 text-[13px] text-ink-soft">
+              The miner catalog could not be read just now. The comparison graph is unavailable, not empty.
+            </div>
+          ) : (
+            <div className="mt-8 space-y-3">
+              {leaders.map(({ desk, top, second }) => {
+                const Icon = DESK_ICONS[desk.key];
+                const topScore = top?.score ?? 0;
+                const secondScore = second?.score ?? 0;
+                const gap = scoreGap(top, second);
+                return (
+                  <div key={desk.key} className="x-card p-4 sm:p-5">
+                    <div className="flex items-center gap-2">
+                      <span aria-hidden className="grid size-6 place-items-center rounded-md border border-edge bg-panel-2 text-ink-soft">
+                        <Icon size={12} strokeWidth={1.8} />
+                      </span>
+                      <span className="text-[12px] font-semibold text-ink-soft">{desk.label}</span>
+                      {top && (
+                        <span className="ml-auto truncate text-[11px] text-ink-faint">{top.miner.name}</span>
+                      )}
+                    </div>
+                    <div className="mt-3 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-14 shrink-0 text-[10.5px] text-ink-faint">#1</span>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-panel-2">
+                          <div className="h-full rounded-full bg-teal" style={{ width: `${Math.max(2, Math.round(topScore * 100))}%` }} />
+                        </div>
+                        <span className="tabular w-12 shrink-0 text-right text-[11px] text-ink">
+                          {top?.score !== null && top?.score !== undefined ? top.score.toFixed(3) : "—"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-14 shrink-0 text-[10.5px] text-ink-faint">#2</span>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-panel-2">
+                          <div className="h-full rounded-full bg-ink/40" style={{ width: `${Math.max(2, Math.round(secondScore * 100))}%` }} />
+                        </div>
+                        <span className="tabular w-12 shrink-0 text-right text-[11px] text-ink-soft">
+                          {second?.score !== null && second?.score !== undefined ? second.score.toFixed(3) : "—"}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-[10.5px] text-ink-faint">
+                      {gap === null ? "No second score" : `Gap ${gap.toFixed(3)}`}
+                    </p>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

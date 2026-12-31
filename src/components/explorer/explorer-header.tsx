@@ -38,9 +38,9 @@ export function ExplorerHeader() {
         <div className="flex items-center gap-2 justify-self-end">
           <ThemeToggle />
           <Link
-            href="/connect"
-            aria-label="Connect"
-            title="Connect"
+            href="/developers"
+            aria-label="Developers"
+            title="Developers"
             className="btn-quiet !min-h-10 !w-10 !justify-center !px-0 sm:!min-h-9 sm:!w-9"
           >
             <Plug size={15} aria-hidden />
