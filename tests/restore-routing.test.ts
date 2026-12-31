@@ -318,10 +318,20 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(work).toContain("Modelled at list price — not earnings");
     expect(work).toContain("Run plan");
     expect(work).toContain("Save as watch");
+    // An empty task shows the empty state instead of a payable-looking plan.
+    expect(work).toContain("Type a task to see the plan");
     const rail = src("src/components/overview/overview-rail.tsx");
     expect(rail).toContain("SPEND TODAY");
     expect(rail).toContain("NEEDS ATTENTION");
     expect(rail).toContain("WATCHLIST · WHAT CHANGED");
+    // The needs-attention link targets the live activity page, not the retired
+    // /tasks route; the watchlist can remove and clear items and says that
+    // scheduled re-checks are a Protocol Watch feature.
+    expect(rail).toContain('href="/activity"');
+    expect(rail).not.toContain('href="/tasks"');
+    expect(rail).toContain("Clear all");
+    expect(rail).toContain("Remove watch");
+    expect(rail).toContain("Scheduled re-checks are a Protocol Watch feature");
     // The stale pre-pivot redirect no longer shadows the page.
     const config = src("next.config.ts");
     expect(config).not.toContain('source: "/overview"');
