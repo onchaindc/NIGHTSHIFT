@@ -174,7 +174,7 @@ export interface SpendSummary {
   spentUsdCents: number;
 }
 
-/** Recorded engine spend over the tasks the caller can see — real sums only. */
+/** Recorded engine spend over the tasks the caller can see — actual sums only. */
 export function buildSpendSummary(input: OverviewInput): SpendSummary {
   let spentUsdCents = 0;
   let runs = 0;
@@ -454,7 +454,7 @@ export function buildRecentActivity(input: OverviewInput): ActivityRow[] {
     });
   }
   // Watches are deployment-level monitors; a configured or re-checked watch
-  // is a real workspace event even though it is not a per-wallet record.
+  // is an actual workspace event even though it is not a per-wallet record.
   for (const w of input.watches ?? []) {
     const lastSummary = Object.values(w.fingerprints ?? {}).find((f) => f.summary)?.summary;
     const checked = w.lastCheckedAt ?? 0;
@@ -798,7 +798,7 @@ const DIRECTORY_META: ReadonlyArray<{
 ];
 
 /**
- * The network family, built for the Overview's band: real live counts where
+ * The network family, built for the Overview's band: live counts where
  * the node publishes a registry, honest "unavailable" where a read FAILED,
  * and a stated "none published" where no registry exists. Same availability
  * honesty as the snapshot — a failed node read never renders as zero.

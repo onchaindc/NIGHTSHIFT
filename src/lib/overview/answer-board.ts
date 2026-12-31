@@ -13,9 +13,9 @@ import type { MinerScore, NetworkIntent, NetworkMiner } from "@/lib/explorer/net
  * The Answer Board's data layer.
  *
  * The overview is not a dashboard of counters. It shows the network doing its
- * job: real questions answered live by this deployment's own miners, the live
+ * job: questions answered live by this deployment's own miners, the live
  * price of an ask, and the miners leading each intent's latest evaluation.
- * Every read here is real: a failed call resolves to an unavailable card, not
+ * Every read here is live: a failed call resolves to an unavailable card, not
  * to invented content.
  */
 
@@ -176,7 +176,7 @@ export async function loadLiveAnswers(): Promise<LiveAnswer[]> {
         // The Freebuff dev sandbox's egress IP is blocked by ESPN (HTTP 403),
         // while the public deployment's same miner answers. In local dev only,
         // retry an unclaimed sample against the public deployment so the
-        // preview shows the real worker output instead of a sandbox artefact.
+        // preview shows the live worker output instead of a sandbox artefact.
         // Production and preview deployments never take this path.
         if (process.env.NODE_ENV === "development" && unclaimed(data)) {
           try {
@@ -310,7 +310,7 @@ export interface QuestionMatch {
 
 /**
  * Match a plain question to a canonical intent. A short job-keyword table
- * handles the common real-world phrasings; the catalog search is the fallback
+ * handles the common day-to-day phrasings; the catalog search is the fallback
  * for everything else and only wins when at least two meaningful words match
  * (or the only word matches) in a live canonical intent.
  */

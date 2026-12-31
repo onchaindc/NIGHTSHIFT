@@ -305,7 +305,11 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(overview).toContain("loadRecentAnswers");
     expect(overview).toContain("The Answer Board");
     expect(overview).toContain("Who is winning");
-    expect(overview).toContain("Find the route");
+    // The ask console is the interactive route check; it uses the live route API
+    // in place instead of a full-page reload.
+    const askConsole = src("src/components/overview/ask-console.tsx");
+    expect(askConsole).toContain("Find the route");
+    expect(askConsole).toContain("/api/overview/route?q=");
     expect(overview).not.toContain("listTasks");
     expect(overview).not.toContain("WalletCard");
     expect(overview).not.toContain("PayerCard");
