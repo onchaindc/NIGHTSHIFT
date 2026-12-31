@@ -91,11 +91,11 @@ describe("nightshift-chat miner", () => {
     const started = Date.now();
     const { body } = await read(await ask(`?question=${encodeURIComponent(QUESTION + " 4")}`));
     expect(body.answer).toBe("seed after a hung first model");
-    // The first model is given its 9 second budget, no longer.
+    // The first model is given its 12 second budget, no longer.
     const waited = Date.now() - started;
-    expect(waited).toBeGreaterThan(8_000);
-    expect(waited).toBeLessThan(13_000);
-  }, 20_000);
+    expect(waited).toBeGreaterThan(11_000);
+    expect(waited).toBeLessThan(16_000);
+  }, 25_000);
 
   it("refuses a question that is missing, and one that is a document", async () => {
     const none = await read(await GET(new NextRequest("https://miner.test/api/miner/chat")));
@@ -128,18 +128,20 @@ describe("nightshift-chat miner", () => {
     expect(String(body.reason)).toMatch(/incomplete/);
   });
 
-  it("asks for JSON output only when the caller says so, and sends the same question either way", async () => {
+  it("asks the model for JSON when the caller says so or the request asks for a JSON reply, and sends the question unchanged either way", async () => {
     const bodies: Record<string, unknown>[] = [];
     setHunyuanTransportForTests(async (_url, init) => {
       bodies.push(JSON.parse(String(init.body)));
       return ok("{}");
     });
+    await ask(`?question=${encodeURIComponent("Write two sentences about Hobart.")}`);
+    await ask(`?question=${encodeURIComponent("Write two sentences about Hobart.")}&json=true`);
     await ask(`?question=${encodeURIComponent(QUESTION + " 6")}`);
-    await ask(`?question=${encodeURIComponent(QUESTION + " 6")}&json=true`);
     const shapes = bodies.map((b) => "response_format" in b);
-    expect(shapes[0]).toBe(false);
-    expect(shapes[1]).toBe(true);
-    expect((bodies[0].messages as { content: string }[]).at(-1)?.content).toBe((bodies[1].messages as { content: string }[]).at(-1)?.content);
+    expect(shapes).toEqual([false, true, true]);
+    const sent = bodies.map((b) => (b.messages as { content: string }[]).at(-1)?.content);
+    expect(sent[1]).toBe(sent[0]);
+    expect(sent[2]).toBe(QUESTION + " 6");
   });
 
   it("is in the fleet roster, for both of its intents, pending its registration", () => {
