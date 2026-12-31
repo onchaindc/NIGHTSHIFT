@@ -203,7 +203,7 @@ async function resolveFallbacks(name: string): Promise<LiteProtocol | null> {
     const hit =
       list.find((p) => p.name && normName(p.name) === target) ??
       list.find((p) => p.slug?.toLowerCase() === slugify(lower)) ??
-      list.find((p) => p.symbol?.toLowerCase() === lower) ??
+      (lower.length >= 2 && lower.length <= 12 && !["the", "a", "an", "of", "for", "in", "to", "and", "or", "is", "it"].includes(lower) ? list.find((p) => p.symbol?.toLowerCase() === lower) : null) ??
       list.find((p) => p.name && normName(p.name).startsWith(target) && target.length >= 4) ??
       list.find((p) => p.name && normName(p.name).includes(target) && target.length >= 4);
     if (hit?.name) return hit;
