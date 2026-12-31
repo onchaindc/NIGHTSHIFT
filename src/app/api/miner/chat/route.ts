@@ -27,16 +27,18 @@ import { nvidiaChat } from "@/lib/nvidia/client";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-/** Per-provider budget and the whole chain's, chosen so a run ends inside a caller's 30 s ask. */
-const HOP_BUDGET_MS = 9_000;
-const CHAIN_TOTAL_MS = 24_000;
+/** Per-provider budget and the whole chain's, chosen so a run ends inside a caller's 30 s ask. A model that fails fast
+ *  uses little of its budget, so the last one in the chain usually gets the full hop. */
+const HOP_BUDGET_MS = 12_000;
+const CHAIN_TOTAL_MS = 26_000;
 /** A question past this is not a question; it is a document. */
 const MAX_QUESTION_CHARS = 12_000;
 const MAX_OUTPUT_TOKENS = 1_200;
 const SYSTEM =
   "You are a direct assistant. Carry out the request you are given exactly as written. " +
   "If it asks for JSON, reply with only the JSON and nothing else. " +
-  "Finish every list you start: never cut your reply short, and do not add an introduction, a note or a code fence.";
+  "Finish every list you start: never cut your reply short, and do not add an introduction, a note or a code fence. " +
+   "If the request names a fixed reply for some case (for example, to reply with a given object when it describes nothing), use exactly that reply in that case.";
 
 type ModelInput = { system: string; user: string; temperature?: number; maxTokens?: number; jsonMode?: boolean };
 type ModelOutput = { content: string; model: string; finishReason: string | null };
@@ -145,8 +147,12 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       { status: 413, headers: NO_STORE },
     );
   }
-  // A caller that wants only JSON can ask for it; the question itself is sent unchanged either way.
-  const jsonMode = /^(1|true|yes|on)$/i.test(url.searchParams.get("json") ?? url.searchParams.get("json_mode") ?? "");
+  // The model is asked for strict JSON output when the caller says so, or when the request itself asks for a JSON
+  // reply: a small model otherwise hands back JSON with a stray quote or a note after it. The question is sent
+  // unchanged either way.
+  const jsonMode =
+    /^(1|true|yes|on)$/i.test(url.searchParams.get("json") ?? url.searchParams.get("json_mode") ?? "") ||
+    (/\bjson\b/i.test(question) && /\b(reply|respond|answer|return|output|give)\b/i.test(question));
   const got = await reply(question, jsonMode);
   if ("failures" in got) {
     console.error("nightshift-chat: no provider answered", got.failures.join(" | "));
