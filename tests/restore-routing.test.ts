@@ -224,15 +224,13 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect((nav as { SECONDARY_NAV?: unknown }).SECONDARY_NAV).toBeUndefined();
   });
 
-  it("Reliability lives on the Overview as a live Service Assurance card, not a header link", () => {
+  it("Reliability keeps its own page and the Answer Board stays free of the old operational cards", () => {
     const overview = src("src/app/(explorer)/overview/page.tsx");
-    // The card reads the live fleet and links to the full workflow.
-    expect(overview).toContain("collectFleet");
-    expect(overview).toContain('aria-label="Service assurance"');
+    // The Overview is the live Answer Board now; the Service Assurance card
+    // moved off it rather than returning as another dashboard tile.
+    expect(overview).not.toContain("collectFleet");
+    expect(overview).not.toContain('aria-label="Service assurance"');
     expect(overview).toContain('href="/reliability"');
-    // The honest-failure discipline holds for the watch too: a failed fleet
-    // read renders unavailable, never an all-clear.
-    expect(overview).toContain("not as\n            all-clear");
     const header = src("src/components/explorer/explorer-header.tsx");
     expect(header).not.toContain("SECONDARY_NAV");
     expect(header).not.toContain("/reliability");
@@ -258,7 +256,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     ]);
     const overview = src("src/app/(explorer)/overview/page.tsx");
     expect(overview).toContain('id="network"');
-    expect(overview).toContain("buildNetworkDirectory");
+    expect(overview).toContain("NETWORK_DIRECTORIES");
     // The band is one clearly marked section, not scattered cards.
     expect(overview).toContain('aria-label="The Telegraph network"');
     // The move is real: Minds no longer carries the section it used to host.
@@ -296,27 +294,26 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(workRedirect).toContain('destination: "/investigations"');
   });
 
-  it("Overview is its own page showing records, not navigation", () => {
+  it("Overview is the live Answer Board, built from live network sources", () => {
     const overview = src("src/app/(explorer)/overview/page.tsx");
-    // No navbar destination re-listed as shortcut cards, no wallet card, no
-    // Minds or Network directory — the primary tabs appear exactly once.
-    for (const href of ["/minds", "/buyer", "/funds", "/miners", "/signals", "/developers"]) {
-      expect(overview).not.toContain(`href: "${href}"`);
-    }
+    // It reads live catalogs, the live challenge, real miner endpoints and the
+    // signal feed — never the old personal command-centre stores.
+    expect(overview).toContain("fetchMiners");
+    expect(overview).toContain("fetchIntents");
+    expect(overview).toContain("fetchLiveOffer");
+    expect(overview).toContain("loadLiveAnswers");
+    expect(overview).toContain("loadRecentAnswers");
+    expect(overview).toContain("The Answer Board");
+    expect(overview).toContain("Who is winning");
+    expect(overview).toContain("Find the route");
+    expect(overview).not.toContain("listTasks");
     expect(overview).not.toContain("WalletCard");
     expect(overview).not.toContain("PayerCard");
     expect(overview).not.toContain("mindsByStatus");
-    // It reads the real stores through the SAME caller projections the APIs
-    // use — never more than this caller may see, never fabricated rows.
-    expect(overview).toContain("listTasks");
-    expect(overview).toContain("listDeskInvestigations");
-    expect(overview).toContain("listInvestigations");
-    expect(overview).toContain("tasksForCaller");
-    expect(overview).toContain("investigationsForCaller");
-    // Every store read runs under a deadline: a stalled read degrades the page
-    // to an honest partial view — it can never hang the RSC stream again.
-    expect(overview).toContain("readBounded");
     expect(overview).toContain('dynamic = "force-dynamic"');
+    // Catalog failures and failed miner calls render honest unavailable states.
+    expect(overview).toContain("could not be read just now");
+    expect(overview).toContain("NO ANSWER CLAIMED");
     // The stale pre-pivot redirect no longer shadows the page.
     const config = src("next.config.ts");
     expect(config).not.toContain('source: "/overview"');

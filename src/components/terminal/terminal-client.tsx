@@ -229,6 +229,8 @@ export default function TerminalClient({
   intentsUnavailable = false,
   initialIntent,
   initialMiner,
+  initialQuery,
+  initialParams,
   nodeUrl,
 }: {
   intents: TerminalIntentSummary[];
@@ -237,6 +239,10 @@ export default function TerminalClient({
   intentsUnavailable?: boolean;
   initialIntent?: string;
   initialMiner?: string;
+  /** Question carried over from the Answer Board's ask bar. */
+  initialQuery?: string;
+  /** Named fields extracted from that question for intents that take params. */
+  initialParams?: Record<string, string>;
   nodeUrl: string;
 }) {
   const [mode, setMode] = useState<"guided" | "advanced">("guided");
@@ -248,8 +254,8 @@ export default function TerminalClient({
   const [selectedIntent, setSelectedIntent] = useState<string | null>(initialIntent?.toUpperCase() ?? null);
   const [intentDetail, setIntentDetail] = useState<IntentDetail | null>(null);
   const [intentDetailError, setIntentDetailError] = useState<string | null>(null);
-  const [paramValues, setParamValues] = useState<Record<string, string>>({});
-  const [queryText, setQueryText] = useState("");
+  const [paramValues, setParamValues] = useState<Record<string, string>>({ ...(initialParams ?? {}) });
+  const [queryText, setQueryText] = useState(initialQuery ?? "");
   const [minerId, setMinerId] = useState<string | null>(null); // null = auto-route
   const { wallets } = useWallets();
   const { signTypedData } = useSignTypedData();
@@ -360,7 +366,7 @@ export default function TerminalClient({
     let alive = true;
     setIntentDetail(null);
     setIntentDetailError(null);
-    setParamValues({});
+    setParamValues(selectedIntent === initialIntent?.toUpperCase() && initialParams ? { ...initialParams } : {});
     (async () => {
       try {
         const res = await fetch(`/api/terminal/intents/${encodeURIComponent(selectedIntent)}`);
