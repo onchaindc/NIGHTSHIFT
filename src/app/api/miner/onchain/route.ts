@@ -108,6 +108,7 @@ interface OnchainAnswer {
   metric: string | null;
   source: string;
   retrieved_at: string;
+  as_of: string | null;
   answer: string | null;
   confidence: number;
   reason: string;
@@ -146,6 +147,7 @@ function blank(): OnchainAnswer {
     metric: null,
     source: "chain JSON-RPC via keyless public endpoints (sentio, nodies, blastapi, thirdweb multichain archive, flashbots, cloudflare-eth, drpc, publicnode)",
     retrieved_at: new Date().toISOString(),
+    as_of: null,
     answer: null,
     confidence: 0,
     reason: "",
@@ -164,6 +166,7 @@ const LABELS: Record<OnchainAnswer["verdict"], string> = {
 
 function finish(partial: Partial<OnchainAnswer>): OnchainAnswer {
   const out = { ...blank(), ...partial };
+  if (out.as_of == null) out.as_of = out.retrieved_at;
   if (out.verdict === "ok" && out.status === "not_found") out.label = "not found";
   else out.label = LABELS[out.verdict] ?? out.verdict;
   if (!out.answer && out.reason) out.answer = out.reason;

@@ -37,6 +37,7 @@ interface TvlAnswer {
   /** The intent contract's schema name for the subject (format_version 3). */
   protocol_or_chain: string | null;
   tvl_usd: number | null;
+  chain_tvl_usd: number | null;
   tvl: number | null;
   total_value_locked_usd: number | null;
   total_tvl_usd: number | null;
@@ -59,6 +60,7 @@ function answer(partial: Partial<TvlAnswer> & Pick<TvlAnswer, "verdict" | "confi
     protocol_or_chain: null,
     slug: null,
     tvl_usd: null,
+    chain_tvl_usd: null,
     tvl: null,
     total_value_locked_usd: null,
     total_tvl_usd: null,
@@ -137,7 +139,12 @@ function resolveProtocolName(name: string, list: LiteProtocol[]): LiteProtocol |
 
 function resolveProtocolExact(name: string, list: LiteProtocol[]): LiteProtocol | null {
   const lower = name.toLowerCase().trim();
-  return resolveProtocolName(name, list) ?? list.find((p) => p.symbol?.toLowerCase() === lower) ?? null;
+  // Symbol matches are only meaningful when the candidate is a real ticker —
+  // a common word like "the" must never resolve to a protocol whose symbol
+  // happens to be that word (e.g. THENA INTEGRAL, symbol THE).
+  const STOP_SYMBOLS = new Set(["the", "a", "an", "of", "for", "in", "to", "and", "or", "is", "it"]);
+  const symbolOk = lower.length >= 2 && lower.length <= 12 && !STOP_SYMBOLS.has(lower);
+  return resolveProtocolName(name, list) ?? (symbolOk ? list.find((p) => p.symbol?.toLowerCase() === lower) : null) ?? null;
 }
 
 function resolveProtocol(name: string, list: LiteProtocol[]): LiteProtocol | null {
@@ -295,6 +302,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       protocol: proto.name,
       slug,
       tvl_usd: v,
+      chain_tvl_usd: v,
       tvl: v,
       total_value_locked_usd: v,
       total_tvl_usd: v,

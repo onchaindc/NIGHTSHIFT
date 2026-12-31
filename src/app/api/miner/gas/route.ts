@@ -112,6 +112,8 @@ interface GasAnswer {
   verdict: "ok" | "chain_not_supported" | "upstream_error";
   chain: string | null;
   gas_price_gwei: number | null;
+  transfer_fee_usd: number | null;
+  as_of: string | null;
   gas_gwei: number | null;
   gas_price_wei: string | null;
   base_fee_gwei: number | null;
@@ -126,11 +128,29 @@ interface GasAnswer {
   reason: string;
 }
 
+let cachedEthPriceUsd: { at: number; value: number | null } | null = null;
+async function ethPriceUsd(): Promise<number | null> {
+  if (cachedEthPriceUsd && Date.now() - cachedEthPriceUsd.at < 10 * 60_000) return cachedEthPriceUsd.value;
+  try {
+    const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd", { signal: AbortSignal.timeout(5_000), cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = (await res.json()) as { ethereum?: { usd?: number } };
+    const v = body?.ethereum?.usd;
+    cachedEthPriceUsd = { at: Date.now(), value: typeof v === "number" ? v : null };
+    return cachedEthPriceUsd.value;
+  } catch {
+    cachedEthPriceUsd = { at: Date.now(), value: null };
+    return null;
+  }
+}
+
 function answer(partial: Partial<GasAnswer> & Pick<GasAnswer, "verdict" | "confidence" | "reason">): GasAnswer {
   const out: GasAnswer = {
     available: false,
     chain: null,
     gas_price_gwei: null,
+    transfer_fee_usd: null,
+    as_of: null,
     gas_gwei: null,
     gas_price_wei: null,
     base_fee_gwei: null,
@@ -198,6 +218,8 @@ async function rpcAny<T>(rpcs: string[], method: string, params: unknown[]): Pro
 async function evmGas(def: EvmChain): Promise<FeePart> {
   const { value: gasWei, url: liveRpc } = await rpcAny<string>(def.rpcs, "eth_gasPrice", []);
   const gasGwei = weiToGwei(gasWei);
+  const ethUsd = await ethPriceUsd();
+  const transferFeeUsd = ethUsd !== null ? roundNum((gasGwei * 21000) / 1e9 * ethUsd) : null;
   let baseGwei: number | null = null;
   let prioGwei: number | null = null;
   let baseWei: string | null = null;
@@ -218,6 +240,8 @@ async function evmGas(def: EvmChain): Promise<FeePart> {
     verdict: "ok",
     chain: def.label,
     gas_price_gwei: gasGwei,
+    transfer_fee_usd: transferFeeUsd,
+    as_of: new Date().toISOString(),
     gas_gwei: gasGwei,
     gas_price_wei: gasWei,
     base_fee_gwei: baseGwei,
@@ -314,6 +338,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
         ...part,
         verdict: "ok",
         available: true,
+        as_of: part.as_of ?? new Date().toISOString(),
         source:
           def.kind === "evm"
             ? "chain public RPCs — keyless chainlist catalog, endpoints verified live (eth_gasPrice + eth_feeHistory)"
