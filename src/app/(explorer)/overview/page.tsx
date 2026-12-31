@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { NetworkBadge } from "@/components/explorer/network-badge";
+import { LiveAnswerSpotlight, type SpotlightSlide } from "@/components/overview/live-spotlight";
 import {
   fetchIntents,
   fetchLiveOffer,
@@ -32,12 +33,14 @@ import {
   rankMinersForIntent,
   scoreGap,
   shortIntent,
+  summarizeMinerScores,
   usdFromMicros,
   type AnswerDesk,
   type LiveAnswer,
   type MinerAnswer,
   type RankedMiner,
   type RecentAnswer,
+  type ScoreTapeEntry,
 } from "@/lib/overview/answer-board";
 
 export const metadata: Metadata = {
@@ -117,6 +120,31 @@ function terminalHref(intent: string, question?: string, miner?: string): string
   if (question) qs.set("q", question);
   if (miner) qs.set("miner", miner);
   return `/terminal?${qs.toString()}`;
+}
+
+const BAND_TONES: Record<string, string> = {
+  perfect: "bg-[#6ee7d3]",
+  high: "bg-[#f4b266]",
+  mid: "bg-[#f4f0e8]/60",
+  low: "bg-[#f4f0e8]/30",
+  zero: "bg-[#f4f0e8]/12",
+};
+
+function ScoreTapeGroup({ items, duplicate = false }: { items: ScoreTapeEntry[]; duplicate?: boolean }) {
+  return (
+    <ul
+      className={`flex shrink-0 items-center gap-6 pr-6 ${duplicate ? "x-score-tape-dup" : ""}`}
+      aria-hidden={duplicate || undefined}
+    >
+      {items.map((entry, index) => (
+        <li key={`${entry.intent}-${entry.minerSlug}-${index}`} className="inline-flex items-center gap-2 whitespace-nowrap text-[11.5px]">
+          <span className="tabular font-semibold text-[#6ee7d3]">{entry.score.toFixed(3)}</span>
+          <span className="text-white/80">{entry.label}</span>
+          <span className="text-white/40">{entry.minerName}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -410,72 +438,264 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         })
       : null;
 
+  // Every score the catalog publishes, not just the six sample desks. The
+  // board uses this for the score field and the top-score tape.
+  const scoreSummary = miners ? summarizeMinerScores(miners) : null;
+  const loadedAt = timeUtc(new Date().toISOString());
+
+  const spotlightSlides: SpotlightSlide[] = liveAnswers.map((answer) => {
+    const deskMiner = miners?.find((m) => m.slug === answer.desk.minerSlug) ?? null;
+    const deskRank = deskMiner ? rankMinersForIntent([deskMiner], answer.desk.intent)[0] ?? null : null;
+    const data = answer.ok ? answer.data : null;
+    const retrieved = timeUtc(textOf(data?.retrieved_at) ?? textOf(data?.as_of));
+    const checked = timeUtc(answer.checkedAt);
+    const source = data ? textOf(data.source) : null;
+    return {
+      key: answer.desk.key,
+      label: answer.desk.label,
+      question: answer.desk.question,
+      claimed: claimedAnswer(answer),
+      minerName: deskMiner?.name ?? null,
+      minerSlug: deskMiner?.slug ?? null,
+      minerScore: deskRank?.score !== null && deskRank?.score !== undefined ? deskRank.score.toFixed(2) : null,
+      price: livePrice ?? usdFromMicros(deskMiner?.min_price_usdc),
+      timestamp: retrieved ?? checked,
+      source,
+      terminalHref: terminalHref(answer.desk.intent, answer.desk.question),
+      routeHref: `/intents/${encodeURIComponent(answer.desk.intent)}`,
+      body: <CardBody answer={answer} />,
+    };
+  });
+
   return (
     <div>
-      {/* Hero: the front door is a question, not a dashboard */}
-      <section className="relative overflow-hidden border-b border-edge">
+      {/* The board: live answers, the full score field and the route console */}
+      <section className="relative overflow-hidden border-b border-edge bg-[#171612] text-[#f4f0e8]">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0"
+          className="pointer-events-none absolute inset-0 opacity-70"
           style={{
             backgroundImage:
-              "radial-gradient(820px 320px at 92% -12%, rgba(180,83,9,0.10), transparent 70%), radial-gradient(700px 340px at 0% 8%, rgba(15,118,110,0.07), transparent 70%)",
+              "linear-gradient(rgba(244,240,232,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(244,240,232,0.045) 1px, transparent 1px)",
+            backgroundSize: "48px 48px",
+            maskImage: "linear-gradient(to bottom, black, transparent 82%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black, transparent 82%)",
           }}
         />
-        <div className="relative mx-auto max-w-6xl px-4 pb-14 pt-12 sm:px-6 sm:pb-16 sm:pt-16 lg:pb-20 lg:pt-20">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="x-eyebrow">NIGHTSHIFT / Live Answer Board</p>
-            <NetworkBadge live={allLive} />
-          </div>
-
-          <h1 className="x-display-hero mt-6 max-w-[15ch] text-balance text-ink">
-            The network is <span className="italic text-amber-deep">answering.</span>
-          </h1>
-          <p className="mt-6 max-w-[58ch] text-[16px] leading-relaxed text-pretty text-ink-soft">
-            Real questions. Live miners. Scored answers. Ask a question to see which kind of job it is, who answers it
-            best right now, and what one ask costs before anything is paid.
-          </p>
-
-          <form
-            action="/overview"
-            method="GET"
-            role="search"
-            aria-label="Ask the network"
-            className="x-card mt-8 flex max-w-4xl flex-col gap-2 p-2 transition-colors focus-within:border-teal sm:flex-row sm:items-center"
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5">
-              <Search size={17} aria-hidden className="shrink-0 text-ink-faint" />
-              <input
-                type="search"
-                name="q"
-                defaultValue={qTrim}
-                maxLength={300}
-                placeholder="Ask the network a real question…"
-                aria-label="Ask the network a question"
-                className="min-h-11 w-full min-w-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-faint"
-              />
+        <div className="relative mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-white/10 pb-5">
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-white/40">
+                NIGHTSHIFT / Live network
+              </p>
+              <h1 className="x-serif mt-1.5 text-[36px] leading-[1.02] tracking-[-0.02em] text-[#f4f0e8] sm:text-[48px]">
+                The Answer Board
+              </h1>
+              <p className="mt-2 max-w-[62ch] text-[13px] leading-relaxed text-white/55">
+                Real answers from working miners, the full score field behind them, and one live route to ask your own
+                question.
+              </p>
             </div>
-            <button type="submit" className="btn-primary !min-h-11 shrink-0 !px-5">
-              Find the route
-              <ArrowRight size={14} aria-hidden />
-            </button>
-          </form>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="x-label mr-1">TRY</span>
-            {ANSWER_DESKS.map((desk) => (
-              <Link
-                key={desk.key}
-                href={`/overview?q=${encodeURIComponent(desk.question)}`}
-                className="rounded-full border border-edge bg-panel px-3 py-1 text-[12px] text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
-              >
-                {desk.chip}
-              </Link>
-            ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tabular text-[10.5px] text-white/40">{loadedAt ? `read ${loadedAt}` : "read live"}</span>
+              <NetworkBadge live={allLive} />
+            </div>
           </div>
+
+          {scoreSummary && scoreSummary.tape.length > 0 && (
+            <div className="x-score-tape-wrap mt-4 overflow-hidden border-b border-white/10 pb-3">
+              <div className="flex items-center gap-4">
+                <p className="x-label shrink-0 !text-[#f4b266]">TOP SCORES · ALL MINERS</p>
+                <div className="x-score-tape-mask min-w-0 flex-1 overflow-hidden">
+                  <div className="x-score-tape flex w-max">
+                    <ScoreTapeGroup items={scoreSummary.tape} />
+                    <ScoreTapeGroup items={scoreSummary.tape} duplicate />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.95fr)] lg:gap-8">
+            <LiveAnswerSpotlight slides={spotlightSlides} />
+
+            <aside className="min-w-0 self-start border border-white/10 bg-white/[0.035] p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-2">
+                <p className="x-label !text-[#f4b266]">ALL MINER SCORES</p>
+                <span className="tabular inline-flex items-center gap-1.5 text-[10.5px] text-[#6ee7d3]">
+                  <span aria-hidden className="x-live-dot h-1.5 w-1.5 rounded-full bg-[#6ee7d3]" />
+                  read live
+                </span>
+              </div>
+
+              {scoreSummary ? (
+                <>
+                  <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4">
+                    <div>
+                      <p className="tabular text-[30px] font-semibold leading-none text-[#f4f0e8]">
+                        {scoreSummary.scoredMiners.toLocaleString()}
+                      </p>
+                      <p className="mt-1.5 text-[11px] leading-snug text-white/50">
+                        miners with a score
+                        <br />
+                        of {scoreSummary.totalMiners.toLocaleString()} in the catalog
+                      </p>
+                    </div>
+                    <div>
+                      <p className="tabular text-[30px] font-semibold leading-none text-[#f4f0e8]">
+                        {scoreSummary.scoreRows.toLocaleString()}
+                      </p>
+                      <p className="mt-1.5 text-[11px] leading-snug text-white/50">
+                        score rows across
+                        <br />
+                        {scoreSummary.scoredIntents.toLocaleString()} question types
+                      </p>
+                    </div>
+                    <div>
+                      <p className="tabular text-[22px] font-semibold leading-none text-[#f4f0e8]">
+                        {scoreSummary.perfectRows.toLocaleString()}
+                      </p>
+                      <p className="mt-1.5 text-[11px] leading-snug text-white/50">
+                        perfect 1.000 scores
+                        <br />
+                        from {scoreSummary.perfectMiners.toLocaleString()} miners
+                      </p>
+                    </div>
+                    <div>
+                      <p className="tabular text-[22px] font-semibold leading-none text-[#f4f0e8]">
+                        {scoreSummary.unscoredMiners.toLocaleString()}
+                      </p>
+                      <p className="mt-1.5 text-[11px] leading-snug text-white/50">
+                        miners not scored yet
+                        <br />
+                        shown as unranked
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                      <p className="text-[11px] text-white/50">Where every score sits</p>
+                      <span className="tabular text-[10px] text-white/35">
+                        latest epoch {scoreSummary.latestEpoch ?? "—"}
+                      </span>
+                    </div>
+                    <div
+                      role="img"
+                      aria-label={`Score bands: ${scoreSummary.bands.map((b) => `${b.label}: ${b.count}`).join(", ")}`}
+                      className="mt-2 flex h-2 overflow-hidden rounded-full bg-white/10"
+                    >
+                      {scoreSummary.bands.map((band) => (
+                        <span
+                          key={band.key}
+                          className={BAND_TONES[band.key] ?? "bg-white/20"}
+                          style={{ width: `${scoreSummary.scoreRows > 0 ? (band.count / scoreSummary.scoreRows) * 100 : 0}%` }}
+                        />
+                      ))}
+                    </div>
+                    <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
+                      {scoreSummary.bands.map((band) => (
+                        <li key={band.key} className="flex items-center justify-between gap-2 text-[10.5px]">
+                          <span className="inline-flex items-center gap-1.5 text-white/55">
+                            <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${BAND_TONES[band.key] ?? "bg-white/20"}`} />
+                            {band.range}
+                          </span>
+                          <span className="tabular text-white/80">{band.count.toLocaleString()}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {scoreSummary.widest && (
+                    <p className="mt-4 border-t border-white/10 pt-3 text-[11px] leading-relaxed text-white/45">
+                      Widest coverage:{" "}
+                      <Link
+                        href={`/miners/${scoreSummary.widest.slug}`}
+                        className="text-white/80 underline decoration-white/25 underline-offset-2 hover:text-white"
+                      >
+                        {scoreSummary.widest.name}
+                      </Link>{" "}
+                      — {scoreSummary.widest.scored.toLocaleString()} scored question types.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="mt-4 rounded-lg border border-[#f4b266]/30 bg-[#f4b266]/10 p-3 text-[12px] leading-relaxed text-[#f4b266]">
+                  The miner catalog could not be read just now. Scores are shown as unavailable, not as zero.
+                </p>
+              )}
+            </aside>
+          </div>
+
+          <div className="mt-8 border-t border-white/10 pt-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+              <p className="x-label !text-[#f4b266]">ASK A REAL QUESTION</p>
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-white/45">
+                <span>
+                  <strong className="tabular font-semibold text-white/80">
+                    {minerCount !== null ? minerCount.toLocaleString() : "—"}
+                  </strong>{" "}
+                  miners
+                </span>
+                <span>
+                  <strong className="tabular font-semibold text-white/80">
+                    {intentCount !== null ? intentCount.toLocaleString() : "—"}
+                  </strong>{" "}
+                  question types
+                </span>
+                <span>
+                  <strong className="tabular font-semibold text-white/80">{livePrice ?? "—"}</strong> per ask
+                </span>
+                <Link href="/terminal" className="inline-flex items-center gap-1 font-medium text-[#6ee7d3] hover:text-white">
+                  Open the Terminal
+                  <ArrowRight size={12} aria-hidden />
+                </Link>
+              </p>
+            </div>
+
+            <form
+              action="/overview"
+              method="GET"
+              role="search"
+              aria-label="Ask the network"
+              className="mt-3 flex max-w-4xl flex-col gap-2 rounded-xl border border-white/15 bg-white/[0.04] p-2 transition-colors focus-within:border-[#6ee7d3] sm:flex-row sm:items-center"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5">
+                <Search size={17} aria-hidden className="shrink-0 text-white/40" />
+                <input
+                  type="search"
+                  name="q"
+                  defaultValue={qTrim}
+                  maxLength={300}
+                  placeholder="Ask a real question — a score, a TVL, a CVE, a company…"
+                  aria-label="Ask the network a question"
+                  className="min-h-11 w-full min-w-0 bg-transparent text-[15px] text-[#f4f0e8] outline-none placeholder:text-white/35"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#f4f0e8] px-5 text-[13px] font-semibold text-[#171612] transition-colors hover:bg-white"
+              >
+                Find the route
+                <ArrowRight size={14} aria-hidden />
+              </button>
+            </form>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="x-label mr-1 !text-white/35">TRY</span>
+              {ANSWER_DESKS.map((desk) => (
+                <Link
+                  key={desk.key}
+                  href={`/overview?q=${encodeURIComponent(desk.question)}`}
+                  className="rounded-md border border-white/12 bg-white/[0.035] px-2.5 py-1 text-[11.5px] text-white/65 transition-colors hover:border-white/30 hover:text-white"
+                >
+                  {desk.chip}
+                </Link>
+              ))}
+            </div>
 
           {qTrim && (
-            <div className="x-card mt-5 max-w-4xl p-5 sm:p-6" aria-live="polite">
+            <div className="x-card mt-5 max-w-5xl p-5 text-ink sm:p-6" aria-live="polite">
               {intents === null ? (
                 <div>
                   <p className="x-label">ROUTE PREVIEW</p>
@@ -607,26 +827,6 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             </div>
           )}
 
-          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-edge pt-5 text-[12.5px] text-ink-soft">
-            <span className="inline-flex items-center gap-2 text-ink">
-              <span aria-hidden className="x-live-dot h-1.5 w-1.5 rounded-full bg-teal" />
-              Read live from the node and its miners
-            </span>
-            <span>
-              <strong className="tabular font-semibold text-ink">{minerCount !== null ? minerCount.toLocaleString() : "—"}</strong>{" "}
-              miners
-            </span>
-            <span>
-              <strong className="tabular font-semibold text-ink">{intentCount !== null ? intentCount.toLocaleString() : "—"}</strong>{" "}
-              question types
-            </span>
-            <span>
-              <strong className="tabular font-semibold text-ink">{livePrice ?? "—"}</strong> per ask
-            </span>
-            <Link href="/terminal" className="ml-auto inline-flex items-center gap-1.5 font-medium text-teal hover:text-ink">
-              Open the Terminal
-              <ArrowRight size={13} aria-hidden />
-            </Link>
           </div>
         </div>
       </section>

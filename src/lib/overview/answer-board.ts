@@ -399,3 +399,135 @@ export async function loadRecentAnswers(): Promise<
   }
   return { status: "ok", rows };
 }
+
+export type ScoreBandKey = "perfect" | "high" | "mid" | "low" | "zero";
+
+export interface ScoreBand {
+  key: ScoreBandKey;
+  label: string;
+  range: string;
+  count: number;
+}
+
+export interface ScoreTapeEntry {
+  intent: string;
+  label: string;
+  minerName: string;
+  minerSlug: string;
+  score: number;
+  rank: number | null;
+  epoch: number | null;
+}
+
+export interface MinerScoreSummary {
+  totalMiners: number;
+  scoredMiners: number;
+  unscoredMiners: number;
+  scoreRows: number;
+  scoredIntents: number;
+  perfectRows: number;
+  perfectMiners: number;
+  latestEpoch: number | null;
+  bands: ScoreBand[];
+  tape: ScoreTapeEntry[];
+  widest: { name: string; slug: string; scored: number; perfect: number } | null;
+}
+
+/**
+ * Read every miner's score rows, not only the six sample desks. The summary
+ * counts exactly what the catalog publishes: scored vs unscored miners, the
+ * full band distribution, one top score per question type (the score tape),
+ * and the miner with the widest scored coverage. Ties on score prefer the
+ * better numeric rank, then the newer epoch, and never invent a winner beyond
+ * what the node reported.
+ */
+export function summarizeMinerScores(miners: NetworkMiner[]): MinerScoreSummary {
+  const bandCounts: Record<ScoreBandKey, number> = { perfect: 0, high: 0, mid: 0, low: 0, zero: 0 };
+  const scoredSet = new Set<string>();
+  const perfectSet = new Set<string>();
+  const intentSet = new Set<string>();
+  const bestByIntent = new Map<string, ScoreTapeEntry>();
+  const perMiner = new Map<string, { name: string; slug: string; scored: number; perfect: number }>();
+  let scoreRows = 0;
+  let perfectRows = 0;
+  let latestEpoch: number | null = null;
+
+  for (const miner of miners) {
+    const minerKey = miner.slug || miner.id || miner.name;
+    let hadScore = false;
+    for (const s of miner.scores ?? []) {
+      if (typeof s.score !== "number" || !Number.isFinite(s.score)) continue;
+      hadScore = true;
+      scoredSet.add(minerKey);
+      scoreRows++;
+      const band: ScoreBandKey =
+        s.score >= 0.9995 ? "perfect" : s.score >= 0.9 ? "high" : s.score >= 0.5 ? "mid" : s.score > 0 ? "low" : "zero";
+      bandCounts[band]++;
+      const perfect = band === "perfect";
+      if (perfect) {
+        perfectRows++;
+        perfectSet.add(minerKey);
+      }
+      const stat = perMiner.get(minerKey) ?? { name: miner.name || miner.slug, slug: miner.slug, scored: 0, perfect: 0 };
+      stat.scored++;
+      if (perfect) stat.perfect++;
+      perMiner.set(minerKey, stat);
+
+      const epoch = typeof s.epoch_id === "number" ? s.epoch_id : null;
+      if (epoch !== null && (latestEpoch === null || epoch > latestEpoch)) latestEpoch = epoch;
+      const intent = typeof s.intent_id === "string" && s.intent_id ? s.intent_id : null;
+      if (!intent) continue;
+      intentSet.add(intent);
+      const candidate: ScoreTapeEntry = {
+        intent,
+        label: shortIntent(intent),
+        minerName: miner.name || miner.slug,
+        minerSlug: miner.slug || miner.id,
+        score: s.score,
+        rank: typeof s.rank === "number" ? s.rank : null,
+        epoch,
+      };
+      const current = bestByIntent.get(intent);
+      if (!current) {
+        bestByIntent.set(intent, candidate);
+        continue;
+      }
+      const better =
+        candidate.score > current.score ||
+        (candidate.score === current.score &&
+          ((candidate.rank !== null && current.rank === null) ||
+            (candidate.rank !== null && current.rank !== null && candidate.rank < current.rank) ||
+            ((candidate.rank ?? Number.MAX_SAFE_INTEGER) === (current.rank ?? Number.MAX_SAFE_INTEGER) &&
+              (candidate.epoch ?? -1) > (current.epoch ?? -1))));
+      if (better) bestByIntent.set(intent, candidate);
+    }
+    if (hadScore) scoredSet.add(minerKey);
+  }
+
+  const tape = Array.from(bestByIntent.values())
+    .sort((a, b) => (b.epoch ?? -1) - (a.epoch ?? -1) || b.score - a.score || a.label.localeCompare(b.label) || a.minerName.localeCompare(b.minerName))
+    .slice(0, 28);
+  const widestRow = Array.from(perMiner.values()).sort(
+    (a, b) => b.scored - a.scored || b.perfect - a.perfect || a.name.localeCompare(b.name),
+  )[0];
+
+  return {
+    totalMiners: miners.length,
+    scoredMiners: scoredSet.size,
+    unscoredMiners: Math.max(0, miners.length - scoredSet.size),
+    scoreRows,
+    scoredIntents: intentSet.size,
+    perfectRows,
+    perfectMiners: perfectSet.size,
+    latestEpoch,
+    bands: [
+      { key: "perfect", label: "1.000", range: "1.000", count: bandCounts.perfect },
+      { key: "high", label: "0.900–0.999", range: "0.900 – 0.999", count: bandCounts.high },
+      { key: "mid", label: "0.500–0.899", range: "0.500 – 0.899", count: bandCounts.mid },
+      { key: "low", label: "0.001–0.499", range: "0.001 – 0.499", count: bandCounts.low },
+      { key: "zero", label: "0.000", range: "0.000", count: bandCounts.zero },
+    ],
+    tape,
+    widest: widestRow ? { name: widestRow.name, slug: widestRow.slug, scored: widestRow.scored, perfect: widestRow.perfect } : null,
+  };
+}
