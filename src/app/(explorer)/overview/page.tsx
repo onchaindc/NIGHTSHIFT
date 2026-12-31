@@ -430,7 +430,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   return (
     <div>
       {/* Work first: ask the network a question, check the live route, see readiness */}
-      <section className="border-b border-edge">
+      <section>
         <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div className="min-w-0">
@@ -575,8 +575,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </section>
 
       {/* The Answer Board */}
-      <section className="border-b border-edge bg-panel/40">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+      <section className="bg-panel/40">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
             <div className="max-w-2xl">
               <p className="x-eyebrow">Live answers</p>
@@ -669,8 +669,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </section>
 
       {/* Who is winning */}
-      <section className="border-b border-edge">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+      <section>
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
           <div className="max-w-2xl">
             <p className="x-eyebrow">Who is winning</p>
             <h2 className="x-display-1 mt-3 text-balance text-ink">The race behind each answer.</h2>
@@ -791,8 +791,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </section>
 
       {/* Recent answers on the record */}
-      <section className="border-b border-edge bg-panel/40">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+      <section className="bg-panel/40">
+        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
             <div className="max-w-2xl">
               <p className="x-eyebrow">On the record</p>
