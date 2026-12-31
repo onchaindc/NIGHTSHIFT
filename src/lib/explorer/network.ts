@@ -161,19 +161,20 @@ async function getJson<T>(url: string, opts: { next: { revalidate: number } }): 
  *   fresh read is attempted on every TTL expiry. If the node is unreachable,
  *   the last good payload is served rather than a dead page.
  */
-const MINER_MEMO_TTL_MS = 60_000;
+const MINER_MEMO_TTL_MS = 5 * 60_000;
+const MINER_RETRY_AFTER_FAILURE_MS = 30_000;
 let minerMemo: { at: number; payload: NetworkMiner[] } | null = null;
 let minerStale: NetworkMiner[] | null = null;
+let minerInflight: Promise<Outcome<NetworkMiner[]>> | null = null;
+let minerNextAttemptAt = 0;
 
-const OFFER_MEMO_TTL_MS = 30_000;
+const OFFER_MEMO_TTL_MS = 2 * 60_000;
 let offerMemo: { at: number; payload: LiveChallengeOffer } | null = null;
 let offerStale: LiveChallengeOffer | null = null;
+let offerInflight: Promise<Outcome<LiveChallengeOffer>> | null = null;
+let offerNextAttemptAt = 0;
 
-export async function fetchMiners(): Promise<Outcome<NetworkMiner[]>> {
-  // Serve the memo inside its TTL — the node read is skipped entirely.
-  if (minerMemo && Date.now() - minerMemo.at < MINER_MEMO_TTL_MS) {
-    return { status: "ok", payload: minerMemo.payload };
-  }
+async function readMinersFromNode(): Promise<Outcome<NetworkMiner[]>> {
   // The catalog is large and changes independently of the intent registry. It
   // must never come from Next's data cache: an empty response cached during a
   // node deploy used to render as a real "0 miners" catalog for 15 minutes.
@@ -207,6 +208,7 @@ export async function fetchMiners(): Promise<Outcome<NetworkMiner[]>> {
       }
       minerMemo = { at: Date.now(), payload: miners };
       minerStale = miners;
+      minerNextAttemptAt = 0;
       return { status: "ok", payload: miners };
     } catch (err) {
       detail = err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160);
@@ -216,6 +218,32 @@ export async function fetchMiners(): Promise<Outcome<NetworkMiner[]>> {
   // catalog, and a stale page beats a dead one for a discovery read.
   if (minerStale) return { status: "ok", payload: minerStale };
   return { status: "unavailable", detail };
+}
+
+export async function fetchMiners(): Promise<Outcome<NetworkMiner[]>> {
+  // Serve the memo inside its TTL — the 7 MB node read is skipped entirely.
+  if (minerMemo && Date.now() - minerMemo.at < MINER_MEMO_TTL_MS) {
+    return { status: "ok", payload: minerMemo.payload };
+  }
+  // Stale-while-revalidate: return the last good catalog immediately and
+  // refresh in the background, so navigation never waits on the node read.
+  // Only a successful, non-empty read replaces the memo.
+  if (minerMemo) {
+    if (!minerInflight && Date.now() >= minerNextAttemptAt) {
+      minerNextAttemptAt = Date.now() + MINER_RETRY_AFTER_FAILURE_MS;
+      minerInflight = readMinersFromNode().finally(() => {
+        minerInflight = null;
+      });
+    }
+    return { status: "ok", payload: minerMemo.payload };
+  }
+  if (!minerInflight) {
+    minerNextAttemptAt = Date.now() + MINER_RETRY_AFTER_FAILURE_MS;
+    minerInflight = readMinersFromNode().finally(() => {
+      minerInflight = null;
+    });
+  }
+  return minerInflight;
 }
 
 export async function fetchValidators(): Promise<Outcome<NetworkValidator[]>> {
@@ -241,13 +269,7 @@ export async function fetchIntents(): Promise<Outcome<NetworkIntent[]>> {
  * is observable without spending anything: it is the network's own payment
  * contract. Nothing is signed, nothing is charged.
  */
-export async function fetchLiveOffer(): Promise<Outcome<LiveChallengeOffer>> {
-  // A short memo: the challenge contract is stable (the node republishes the
-  // same payTo/asset/amount for long stretches), and this read sits on the
-  // front page's critical path. Only a well-formed offer is memoized.
-  if (offerMemo && Date.now() - offerMemo.at < OFFER_MEMO_TTL_MS) {
-    return { status: "ok", payload: offerMemo.payload };
-  }
+async function readOfferFromNode(): Promise<Outcome<LiveChallengeOffer>> {
   try {
     const res = await fetch(`${NODE()}/engine/v1/ask`, {
       method: "POST",
@@ -270,9 +292,35 @@ export async function fetchLiveOffer(): Promise<Outcome<LiveChallengeOffer>> {
     const payload = { ...offer, assetName };
     offerMemo = { at: Date.now(), payload };
     offerStale = payload;
+    offerNextAttemptAt = 0;
     return { status: "ok", payload };
   } catch (err) {
     if (offerStale) return { status: "ok", payload: offerStale };
     return { status: "unavailable", detail: (err instanceof Error ? err.message : String(err)).slice(0, 160) };
   }
+}
+
+export async function fetchLiveOffer(): Promise<Outcome<LiveChallengeOffer>> {
+  // A short memo: the challenge contract is stable (the node republishes the
+  // same payTo/asset/amount for long stretches), and this read sits on the
+  // front page's critical path. Only a well-formed offer is memoized.
+  if (offerMemo && Date.now() - offerMemo.at < OFFER_MEMO_TTL_MS) {
+    return { status: "ok", payload: offerMemo.payload };
+  }
+  if (offerMemo) {
+    if (!offerInflight && Date.now() >= offerNextAttemptAt) {
+      offerNextAttemptAt = Date.now() + MINER_RETRY_AFTER_FAILURE_MS;
+      offerInflight = readOfferFromNode().finally(() => {
+        offerInflight = null;
+      });
+    }
+    return { status: "ok", payload: offerMemo.payload };
+  }
+  if (!offerInflight) {
+    offerNextAttemptAt = Date.now() + MINER_RETRY_AFTER_FAILURE_MS;
+    offerInflight = readOfferFromNode().finally(() => {
+      offerInflight = null;
+    });
+  }
+  return offerInflight;
 }

@@ -121,4 +121,13 @@ describe("the doctor's five sports phrasings agree", () => {
     const a = await ask(SPORTS.unknown);
     expect(a.verdict).toBe("league_not_identified");
   });
+
+  it("short club names resolve to the right league and fixture", async () => {
+    board([event("Chelsea", "Arsenal", "1", "2", "post")]);
+    const a = await ask("che vs ars");
+    expect(a.league).toBe("Premier League");
+    expect(a.verdict).toBe("ok");
+    expect(a.winner).toBe("Arsenal");
+    expect(a.score).toBe("2-1");
+  });
 });

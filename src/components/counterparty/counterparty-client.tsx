@@ -138,7 +138,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
   const [company, setCompany] = useState("");
   const [jurisdiction, setJurisdiction] = useState("");
   const [probe, setProbe] = useState<ProbeState>({ kind: "idle" });
-  const [approvedBox, setApprovedBox] = useState(false);
+
   const [paying, setPaying] = useState(false);
   const [failure, setFailure] = useState<{ heading: string; detail: string } | null>(null);
   const [answer, setAnswer] = useState<PaidAnswer | null>(null);
@@ -183,7 +183,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
     setFailure(null);
     setAnswer(null);
     setAnalysis(null);
-    setApprovedBox(false);
+
     setProbe({ kind: "probing" });
     try {
       const res = await fetch("/api/counterparty/probe", {
@@ -292,7 +292,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       }
       setEscrowShort(null);
       setEscrowNotice(
-        `Escrow funded — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Approve the offer and pay again; nothing was charged for the refused attempt.`,
+        `Escrow funded — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Tap Pay to send the ask; nothing was charged for the refused attempt.`,
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -312,17 +312,15 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
 
   const runPay = useCallback(async () => {
     if (probe.kind !== "challenge") return;
-    if (!approvedBox) {
-      setFailure({ heading: "Approval required", detail: "Tick the approval box for the displayed request and exact payment offer before signing." });
-      return;
-    }
+    // Tapping Pay is the approval: the offer shown on this card is checked for
+    // drift against the live challenge before anything is signed.
     const offer = probe.offer;
     setFailure(null);
     if (!signerWallet) {
       setFailure({
         heading: "Connect a wallet to pay",
         detail:
-          "This flow pays from your wallet, never from the server. Open the Wallet page to create the free in-app wallet or connect one, then approve this same offer again.",
+          "This flow pays from your wallet, never from the server. Open the Wallet page to create the free in-app wallet or connect one, then tap Pay for this offer.",
       });
       return;
     }
@@ -531,7 +529,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       setPaying(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [probe, approvedBox, signerWallet, signTypedData, signMessage, guarantees]);
+  }, [probe, signerWallet, signTypedData, signMessage, guarantees]);
 
   /* ---- analyze (verify + read the committed payload) ------------------ */
 
@@ -597,9 +595,9 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
   })();
 
   // State-first flow: the reader always knows where they are. Stages mirror
-  // the Terminal's tracker (Write → Price → Pay → Answer) plus the explicit
-  // approval gate this flow adds before the wallet signs.
-  const askStage: "compose" | "price" | "approve" | "pay" | "verify" | "done" =
+  // the Terminal's tracker (Write → Price → Pay → Answer); tapping Pay is the
+  // approval, with no separate checkbox stop.
+  const askStage: "compose" | "price" | "pay" | "verify" | "done" =
     answer
       ? analysis?.kind === "analyzed"
         ? "done"
@@ -607,7 +605,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
       : paying
         ? "pay"
         : probe.kind === "challenge"
-          ? "approve"
+          ? "pay"
           : probe.kind === "probing"
             ? "price"
             : probe.kind === "rejected" || probe.kind === "unavailable"
@@ -617,7 +615,6 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
   const ASK_STAGES: Array<{ key: typeof askStage; label: string }> = [
     { key: "compose", label: "Write" },
     { key: "price", label: "Price" },
-    { key: "approve", label: "Approve" },
     { key: "pay", label: "Pay" },
     { key: "verify", label: "Verify" },
   ];
@@ -635,18 +632,18 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
     if (answer || analysis?.kind === "analyzing")
       return { tone: "working" as const, title: "Answer returned — verifying against the signal…", sub: "The committed payload is being re-derived before anything is presented as a fact." };
     if (paying)
-      return { tone: "working" as const, title: "Paying from your wallet — one signed approval", sub: "The payment is pinned to the exact offer you approved; a drifted offer is refused, never signed." };
+      return { tone: "working" as const, title: "Paying from your wallet — one signed payment", sub: "The payment is pinned to the exact offer shown; a drifted offer is refused, never signed." };
     if (probe.kind === "challenge")
       return {
         tone: "attention" as const,
-        title: approvedBox ? "Approved — send the ask when ready" : "Waiting for your approval",
-        sub: `The ${guarantees.miner ? "pinned specialist" : "network"} prices this ask at $${probe.offer.priceUsd.toFixed(2)}. Nothing is charged until you approve exactly this offer.`,
+        title: "Price locked — tap Pay to send the ask",
+        sub: `The ${guarantees.miner ? "pinned specialist" : "network"} prices this ask at $${probe.offer.priceUsd.toFixed(2)}. Nothing is charged before you tap Pay; that one tap approves and signs this exact offer.`,
       };
     if (probe.kind === "probing")
       return { tone: "working" as const, title: "Pricing the ask…", sub: `An unpaid probe validates the request against ${guarantees.miner ? "the pinned specialist" : "the node's routing"} and returns the live price. Nothing is signed.` };
     // Idle is NOT a working state: a spinning loader here made the whole page
     // look permanently stuck before the user typed anything.
-    return { tone: "idle" as const, title: "Start with a free price check", sub: "Name the company, check the price, approve the exact offer — only then does your wallet pay." };
+    return { tone: "idle" as const, title: "Start with a free price check", sub: "Name the company, check the price, then tap Pay to approve and sign the exact offer." };
   })();
 
   const answeredBy =
@@ -884,22 +881,14 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
                 Sepolia ETH for gas — pick up free faucet ETH first. The test USDC itself mints free on
                 the Wallet page.
               </p>
-              <label className="mt-1 flex cursor-pointer items-start gap-2.5 rounded-lg border border-edge bg-panel-2 p-3">
-                <input
-                  type="checkbox"
-                  checked={approvedBox}
-                  onChange={(e) => setApprovedBox(e.target.checked)}
-                  className="mt-0.5 size-4 shrink-0"
-                />
-                <span className="text-[12.5px] leading-relaxed text-ink-soft">
-                  I approve exactly this offer: {probe.offer.approvedOffer.amount} units of the asset above,
-                  paid to the address above, on {probe.offer.approvedOffer.network}. If the live price or
-                  recipient has drifted by the time of signing, the request is refused — never signed.
-                </span>
-              </label>
-              <button type="button" onClick={runPay} disabled={!approvedBox || paying} className="btn-primary inline-flex items-center gap-2">
+              <p className="text-[11.5px] leading-relaxed text-ink-faint">
+                Tapping Pay approves exactly this offer: {probe.offer.approvedOffer.amount} units of the asset above,
+                paid to the address above, on {probe.offer.approvedOffer.network}. If the live price or recipient has
+                drifted by the time of signing, the payment is refused — never signed.
+              </p>
+              <button type="button" onClick={runPay} disabled={paying} className="btn-primary inline-flex items-center gap-2">
                 {paying ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ShieldCheck size={14} aria-hidden />}
-                {paying ? "Paying…" : `Approve & pay $${probe.offer.priceUsd.toFixed(2)}`}
+                {paying ? "Paying…" : `Pay $${probe.offer.priceUsd.toFixed(2)}`}
               </button>
             </div>
           </section>
