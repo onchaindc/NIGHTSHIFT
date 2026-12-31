@@ -1,0 +1,120 @@
+version: '1'
+kind: miner
+id: 0
+slug: nightshift-chat
+protocol: generic
+name: Nightshift Chat (server-side language models, reply verbatim)
+description: 'Answers one question or carries out one writing task with a server-side language model and returns the model''s reply unchanged. A caller that has composed its own instruction, such as a structured prompt that asks for minified JSON, gets exactly the text the model wrote: no research, no sources, no reformatting. The model chain is the research miner''s (Tencent Hunyuan, then ByteDance Seed, then NVIDIA NIM); the first one that answers is used. An empty question is refused, and when no model answers the miner says model_unavailable rather than inventing text. A reply is general knowledge with no source. Sources: none.'
+base_url: https://nightshift-telegraph.vercel.app
+rate_limit_per_sec: 2
+cache_ttl_sec: 0
+circuit_threshold: 5
+circuit_cooldown_seconds: 60
+docs:
+  repository: https://github.com/onchaindc/NIGHTSHIFT
+limitations:
+- code: MAX_BODY_SIZE
+  message: JSON body at most 65536 bytes
+  property: size_bytes
+  value_bytes: 65536
+  operator: lte
+- code: MAX_QUESTION_CHARS
+  message: The question is at most 12000 characters
+  property: question_length
+  value: 12000
+  operator: lte
+errors:
+  message_path: error
+endpoints:
+- path: /api/miner/chat
+  external_path: /api/miner/chat
+  method: GET
+  description: Answer one question or carry out one writing task with a language model, and return the reply verbatim.
+  intents:
+  - CHAT_COMPLETION_GENERAL
+  - LANGUAGE_GENERATION_GENERAL
+  params:
+    query:
+      optional:
+      - name: question
+        type: string
+        intents:
+        - '*'
+        description: The whole request, verbatim. Put the full text here even when another name is filled.
+      - name: query
+        type: string
+        intents:
+        - '*'
+        description: Alias of question
+      - name: prompt
+        type: string
+        intents:
+        - '*'
+        description: Alias of question
+      - name: message
+        type: string
+        intents:
+        - '*'
+        description: Alias of question
+      - name: q
+        type: string
+        intents:
+        - '*'
+        description: Alias of question
+      - name: json
+        type: string
+        intents:
+        - '*'
+        description: 'true to ask the model for JSON output only. The question is sent unchanged either way.'
+input_schema:
+  type: object
+  additionalProperties: true
+  properties:
+    question:
+      type: string
+      description: The whole request, verbatim
+    query:
+      type: string
+      description: Alias of question
+    prompt:
+      type: string
+      description: Alias of question
+    message:
+      type: string
+      description: Alias of question
+    q:
+      type: string
+      description: Alias of question
+    json:
+      type: string
+      description: 'true to ask the model for JSON output only'
+output_schema:
+  type: object
+  properties:
+    answer:
+      type: string
+    reply:
+      type: string
+    brief:
+      type: string
+    verdict:
+      type: string
+    confidence:
+      type: number
+    reason:
+      type: string
+    model:
+      type: string
+    provider:
+      type: string
+    finish_reason:
+      type: string
+    sources:
+      type: array
+semantics:
+  supported_intents:
+  - CHAT_COMPLETION_GENERAL
+  - LANGUAGE_GENERATION_GENERAL
+  signal_mapping:
+    label_field: answer
+    reason_field: answer
