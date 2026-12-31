@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Bookmark, CircleAlert, FlaskConical, Loader2, Play, ShieldCheck } from "lucide-react";
 
+import { DeskForm } from "@/components/desk/desk-form";
+import { describeDeskWorkflow } from "@/lib/desk/workflows";
+import type { DeskWorkflowSummary } from "@/lib/desk/workflows";
+
 /**
  * Work today — the task-first Overview panel.
  *
@@ -68,6 +72,12 @@ const PLAYBOOKS: Playbook[] = [
   },
 ];
 
+const PLAYBOOK_TO_WORKFLOW: Record<string, string> = {
+  vendor: "counterparty_due_diligence",
+  package: "asset_intelligence",
+  number: "asset_intelligence",
+};
+
 type DryStatus = "confirm" | "conflict" | "unknown";
 
 type DryResult = {
@@ -123,6 +133,9 @@ export function WorkToday() {
   const [dryRunning, setDryRunning] = useState(false);
   const [saved, setSaved] = useState(false);
   const [killOn, setKillOn] = useState(false);
+  const [spend, setSpend] = useState<{ spentCents?: number; capCents?: number | null; remainingCents?: number | null } | null>(null);
+  const [runOpen, setRunOpen] = useState(false);
+  const [runLoading, setRunLoading] = useState(false);
 
   const playbook = useMemo(() => PLAYBOOKS.find((p) => p.key === playbookKey) ?? PLAYBOOKS[0], [playbookKey]);
   const total = totalCents(playbook.rows);
@@ -140,6 +153,52 @@ export function WorkToday() {
       window.removeEventListener("nightshift:kill", read);
       window.removeEventListener("storage", read);
     };
+  }, []);
+
+  // Shareable plan URLs: read plan + task from the query string on mount.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const plan = params.get("plan");
+    const taskParam = params.get("task");
+    if (plan && PLAYBOOKS.some((p) => p.key === plan)) {
+      setPlaybookKey(plan);
+      const pb = PLAYBOOKS.find((p) => p.key === plan);
+      if (pb) setTask(taskParam ?? pb.task);
+    } else if (taskParam) {
+      setTask(taskParam);
+    }
+  }, []);
+
+  // Budget impact: pull the standing spend so the plan preview can show the
+  // remaining cap before anything is paid.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/spend/standing", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => {
+        if (!cancelled && body) setSpend(body as { spentCents?: number; capCents?: number | null; remainingCents?: number | null });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Keyboard shortcut: "/" focuses the task box.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.key === "/") {
+        e.preventDefault();
+        const el = document.querySelector<HTMLTextAreaElement>("textarea[aria-label='task-input']");
+        el?.focus();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
   }, []);
 
   const pickPlaybook = useCallback((p: Playbook) => {
@@ -205,6 +264,7 @@ export function WorkToday() {
             setSaved(false);
           }}
           rows={2}
+          aria-label="task-input"
           placeholder="What do you need done?"
           className="mt-1.5 w-full rounded-lg border border-edge bg-panel-2 px-3 py-2 text-[14px] text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-teal"
         />
@@ -253,6 +313,11 @@ export function WorkToday() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-edge pt-3">
           <p className="text-[12px] text-ink-soft">
             Total cap <span className="tabular font-semibold text-ink">{usd(total)}</span>
+            {spend && spend.remainingCents !== null && spend.remainingCents !== undefined ? (
+              <span className="ml-2 text-ink-faint">
+                · {usd(spend.remainingCents)} of your cap left
+              </span>
+            ) : null}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -277,19 +342,66 @@ export function WorkToday() {
                 <CircleAlert size={12} aria-hidden /> Kill switch on
               </span>
             ) : (
-              <Link
-                href={runHref}
+              <button
+                type="button"
+                onClick={() => {
+                  setRunLoading(true);
+                  setRunOpen(true);
+                  window.setTimeout(() => setRunLoading(false), 700);
+                }}
                 className="btn-primary !min-h-0 !px-3 !py-1.5 !text-[11.5px]"
               >
                 Run plan <ArrowRight size={12} aria-hidden />
-              </Link>
+              </button>
             )}
+            {!killOn ? (
+              <Link
+                href={runHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-edge bg-panel px-3 py-1.5 text-[11.5px] font-medium text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
+              >
+                Open in Desk tab <ArrowRight size={12} aria-hidden />
+              </Link>
+            ) : null}
           </div>
         </div>
         <p className="mt-2.5 text-[11px] leading-relaxed text-ink-faint">
           Dry run: {usd(total)} this run · ~{usd(monthly)}/mo if daily at $0.01/ask · Modelled at list price — not earnings.
         </p>
       </div>
+
+      {/* Inline run panel — the paid run happens here, not in another tab */}
+      {runOpen && (
+        <div className="mt-5 rounded-xl border border-edge bg-panel-2 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="x-label">Run plan · inline</p>
+            <button
+              type="button"
+              onClick={() => setRunOpen(false)}
+              className="text-[11px] text-ink-faint hover:text-ink"
+            >
+              Close
+            </button>
+          </div>
+          {runLoading ? (
+            <div className="mt-3 flex items-center gap-2 text-[12.5px] text-ink-soft">
+              <Loader2 size={14} className="animate-spin" aria-hidden />
+              Preparing the plan and opening the file…
+            </div>
+          ) : (
+            <div className="mt-3">
+              <DeskForm
+                workflow={
+                  describeDeskWorkflow(
+                    (PLAYBOOK_TO_WORKFLOW[playbookKey] ?? "counterparty_due_diligence") as Parameters<typeof describeDeskWorkflow>[0]
+                  )
+                }
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Results after the dry run */}
       {dryResults && (
@@ -326,6 +438,14 @@ export function WorkToday() {
             <Link href={runHref} className="btn-primary !min-h-0 !px-3 !py-1.5 !text-[11.5px]">
               <Play size={12} aria-hidden /> Run the paid plan (approval required)
             </Link>
+            {brief && (brief.conflict > 0 || brief.unknown > 0) ? (
+              <Link
+                href={runHref}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber/40 bg-amber-soft px-3 py-1.5 text-[11.5px] font-medium text-amber-deep transition-colors hover:border-amber"
+              >
+                <CircleAlert size={12} aria-hidden /> Investigate a conflict
+              </Link>
+            ) : null}
             <Link
               href="/investigations"
               className="inline-flex items-center gap-1.5 rounded-lg border border-edge bg-panel px-3 py-1.5 text-[11.5px] font-medium text-ink-soft transition-colors hover:border-edge-strong hover:text-ink"
