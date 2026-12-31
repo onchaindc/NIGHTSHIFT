@@ -71,12 +71,15 @@ describe("state-first run flow is product-wide", () => {
   it("the counterparty flagship uses the same state-first language for its wallet-paid ask", () => {
     const source = src("counterparty/counterparty-client.tsx");
     expect(source).toContain('aria-label="Ask stages"');
-    expect(source).toContain("Waiting for your approval");
+    // Tapping Pay is the approval — no separate approval stop.
+    expect(source).toContain("Price locked — tap Pay to send the ask");
     expect(source).toContain("Start with a free price check");
+    expect(source).not.toContain("Waiting for your approval");
     // Every stage is named before it happens — no hidden payment steps.
-    for (const stage of ["Write", "Price", "Approve", "Pay", "Verify"]) {
+    for (const stage of ["Write", "Price", "Pay", "Verify"]) {
       expect(source).toContain(`label: "${stage}"`);
     }
+    expect(source).not.toContain('label: "Approve"');
   });
 
   it("RunFlow itself stays the single source of stage and headline logic", () => {
