@@ -159,6 +159,7 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
   const signerAddress = signerWallet?.address ?? null;
   const [escrowShort, setEscrowShort] = useState<{ requiredUusdc: bigint; ledger: EscrowAccount | null } | null>(null);
   const [fundingEscrow, setFundingEscrow] = useState(false);
+  const [escrowDepositPending, setEscrowDepositPending] = useState(false);
   const [escrowNotice, setEscrowNotice] = useState<string | null>(null);
 
   /* ---- Praman Desk cross-verification (#55) prefill, frozen to the probed request ---- */
@@ -183,6 +184,9 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
     setFailure(null);
     setAnswer(null);
     setAnalysis(null);
+    setEscrowDepositPending(false);
+    setEscrowShort(null);
+    setEscrowNotice(null);
 
     setProbe({ kind: "probing" });
     try {
@@ -266,8 +270,47 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [escrowShort, signerAddress, guarantees.nodeUrl]);
 
+  // After a deposit, the node's ledger takes a few seconds to reflect it.
+  // Poll here and clear the funding card once the ledger covers the ask, so
+  // the ask can be paid. Bounded so a stale ledger cannot loop forever.
+  useEffect(() => {
+    if (!escrowDepositPending || !signerWallet || !escrowShort || probe.kind !== "challenge") return;
+    const required = escrowShort.requiredUusdc;
+    let cancelled = false;
+    let attempts = 0;
+    const tick = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      const after = await escrowAvailable(guarantees.nodeUrl, signerWallet.address);
+      if (cancelled) return;
+      if (after !== null && after >= required) {
+        cancelled = true;
+        setEscrowDepositPending(false);
+        setEscrowShort(null);
+        setEscrowNotice(
+          `Escrow funded — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Tap Pay to send the ask; nothing was charged for the refused attempt.`,
+        );
+        return;
+      }
+      if (attempts >= 12) {
+        cancelled = true;
+        setEscrowDepositPending(false);
+        setEscrowNotice(
+          `Deposit sent, but the node still reports ${formatMicroUsd(after) ?? "an updated"} spendable. Give it a moment, then tap "Add 0.10 test USDC to escrow" again only if it stays short.`,
+        );
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 2_500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escrowDepositPending, signerWallet, escrowShort, probe.kind, guarantees.nodeUrl]);
+
   const handleFundEscrow = useCallback(async () => {
-    if (!signerWallet || !escrowShort || probe.kind !== "challenge") return;
+    if (!signerWallet || !escrowShort || probe.kind !== "challenge" || escrowDepositPending) return;
     setFundingEscrow(true);
     setEscrowNotice(null);
     try {
@@ -284,15 +327,19 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
         sendTransaction,
       });
       const after = await escrowAvailable(guarantees.nodeUrl, signerWallet.address);
-      if (after !== null && after < required) {
+      if (after !== null && after >= required) {
+        setEscrowShort(null);
         setEscrowNotice(
-          `Deposit sent, but the node reports ${formatMicroUsd(after) ?? "an updated"} spendable — not enough for this ask yet. If it stays short, mint free test USDC on the Wallet page and fund again.`,
+          `Escrow funded — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Tap Pay to send the ask; nothing was charged for the refused attempt.`,
         );
         return;
       }
-      setEscrowShort(null);
+      // The deposit is mined, but the node's ledger often takes a few seconds
+      // to show it. Wait automatically instead of letting another deposit be
+      // fired while the ledger catches up (that is what looped before).
+      setEscrowDepositPending(true);
       setEscrowNotice(
-        `Escrow funded — the node now reports ${formatMicroUsd(after) ?? "an updated"} spendable. Tap Pay to send the ask; nothing was charged for the refused attempt.`,
+        `Deposit sent, but the node reports ${formatMicroUsd(after) ?? "an updated"} spendable so far — waiting for the ledger to catch up.`,
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -469,6 +516,9 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
           receipt,
           settlementHeader: result.paymentResponse ?? null,
         });
+        setEscrowShort(null);
+        setEscrowDepositPending(false);
+        setEscrowNotice(null);
         setProbe({ kind: "idle" });
         setAnalysis({ kind: "analyzing" });
         // The summary `result` is what disagreements are detected against —
@@ -814,11 +864,11 @@ export default function CounterpartyClient({ guarantees }: { guarantees: Counter
             <button
               type="button"
               onClick={() => void handleFundEscrow()}
-              disabled={fundingEscrow || paying}
+              disabled={fundingEscrow || paying || escrowDepositPending}
               className="btn-primary mt-3 inline-flex items-center gap-2"
             >
-              {fundingEscrow ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
-              {fundingEscrow ? "Funding the escrow…" : "Add 0.10 test USDC to escrow"}
+              {fundingEscrow || escrowDepositPending ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
+              {fundingEscrow ? "Funding the escrow…" : escrowDepositPending ? "Waiting for the ledger…" : "Add 0.10 test USDC to escrow"}
             </button>
           )}
           <p className="mt-2 text-[11.5px] leading-relaxed text-ink-faint">

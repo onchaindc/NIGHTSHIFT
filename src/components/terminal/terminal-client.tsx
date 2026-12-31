@@ -934,7 +934,10 @@ export default function TerminalClient({
     if (!/^\d+$/.test(String(challenge.payment.amount))) return;
     const required = BigInt(challenge.payment.amount);
     let cancelled = false;
+    let attempts = 0;
     const tick = async () => {
+      if (cancelled) return;
+      attempts += 1;
       const acct = await fetchEscrowAccount(nodeUrl, signerWallet.address);
       if (cancelled || !acct) return;
       setEscrowLedger(acct);
@@ -948,6 +951,15 @@ export default function TerminalClient({
         vibrate("payment");
         pushLog("Balance topped up. Signing the payment for this ask…", "good");
         void runExecuteRef.current?.();
+        return;
+      }
+      if (attempts >= 20) {
+        cancelled = true;
+        setEscrowDepositPending(false);
+        setEscrowNotice(
+          `Deposit sent, but the node still reports ${formatMicroUsd(acct.available) ?? "an updated"} spendable. Give it a moment, then tap Pay again.`,
+        );
+        pushLog("Escrow ledger has not caught up yet; stopped waiting. Try Pay again in a moment.", "warn");
       }
     };
     void tick();
