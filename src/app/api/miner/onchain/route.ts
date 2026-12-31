@@ -527,12 +527,12 @@ export async function handle(req: NextRequest): Promise<NextResponse> {
   const url = new URL(req.url);
   const p: OnchainParams = {
     intent: param(url, ["intent"]),
-    address: param(url, ["address", "wallet", "account"]),
+    address: (param(url, ["address", "wallet", "account"]) || "").trim() || (param(url, ["query", "q"])?.match(/0x[a-fA-F0-9]{40}/)?.[0] ?? ""),
     block: param(url, ["block", "block_number"]),
     chain: param(url, ["chain", "network"]),
     metric: param(url, ["metric"]),
     token: param(url, ["token", "symbol"]),
-    tx_hash: param(url, ["tx_hash", "txhash", "hash", "tx"]),
+    tx_hash: (param(url, ["tx_hash", "txhash", "hash", "tx"]) || "").trim() || (param(url, ["query", "q"])?.match(/0x[a-fA-F0-9]{64}/)?.[0] ?? ""),
     query: param(url, ["query", "q"]),
   };
   const out = await serve(p);
