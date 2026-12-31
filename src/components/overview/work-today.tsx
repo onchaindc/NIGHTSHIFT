@@ -4,9 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Bookmark, CircleAlert, FlaskConical, Loader2, Play, ShieldCheck } from "lucide-react";
 
-import { DeskForm } from "@/components/desk/desk-form";
-import { describeDeskWorkflow } from "@/lib/desk/workflows";
-import type { DeskWorkflowSummary } from "@/lib/desk/workflows";
+
 
 /**
  * Work today — the task-first Overview panel.
@@ -134,8 +132,7 @@ export function WorkToday() {
   const [saved, setSaved] = useState(false);
   const [killOn, setKillOn] = useState(false);
   const [spend, setSpend] = useState<{ spentCents?: number; capCents?: number | null; remainingCents?: number | null } | null>(null);
-  const [runOpen, setRunOpen] = useState(false);
-  const [runLoading, setRunLoading] = useState(false);
+
 
   const playbook = useMemo(() => PLAYBOOKS.find((p) => p.key === playbookKey) ?? PLAYBOOKS[0], [playbookKey]);
   const total = totalCents(playbook.rows);
@@ -342,17 +339,12 @@ export function WorkToday() {
                 <CircleAlert size={12} aria-hidden /> Kill switch on
               </span>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setRunLoading(true);
-                  setRunOpen(true);
-                  window.setTimeout(() => setRunLoading(false), 700);
-                }}
+              <Link
+                href={runHref}
                 className="btn-primary !min-h-0 !px-3 !py-1.5 !text-[11.5px]"
               >
                 Run plan <ArrowRight size={12} aria-hidden />
-              </button>
+              </Link>
             )}
             {!killOn ? (
               <Link
@@ -370,38 +362,6 @@ export function WorkToday() {
           Dry run: {usd(total)} this run · ~{usd(monthly)}/mo if daily at $0.01/ask · Modelled at list price — not earnings.
         </p>
       </div>
-
-      {/* Inline run panel — the paid run happens here, not in another tab */}
-      {runOpen && (
-        <div className="mt-5 rounded-xl border border-edge bg-panel-2 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="x-label">Run plan · inline</p>
-            <button
-              type="button"
-              onClick={() => setRunOpen(false)}
-              className="text-[11px] text-ink-faint hover:text-ink"
-            >
-              Close
-            </button>
-          </div>
-          {runLoading ? (
-            <div className="mt-3 flex items-center gap-2 text-[12.5px] text-ink-soft">
-              <Loader2 size={14} className="animate-spin" aria-hidden />
-              Preparing the plan and opening the file…
-            </div>
-          ) : (
-            <div className="mt-3">
-              <DeskForm
-                workflow={
-                  describeDeskWorkflow(
-                    (PLAYBOOK_TO_WORKFLOW[playbookKey] ?? "counterparty_due_diligence") as Parameters<typeof describeDeskWorkflow>[0]
-                  )
-                }
-              />
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Results after the dry run */}
       {dryResults && (
