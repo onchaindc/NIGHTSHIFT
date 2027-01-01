@@ -772,6 +772,17 @@ function RunView({
         <StatusWord tone={meta} working={live && run.status !== "awaiting_approval"} />
       </div>
 
+      {run.status === "completed" && (
+        <div className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-teal">
+            <CheckCircle2 size={12} aria-hidden /> Answer ready
+          </p>
+          <p className="mt-1 text-[13px] leading-relaxed text-ink">
+            {run.verification.summary ?? run.note}
+          </p>
+        </div>
+      )}
+
       <p className="mt-0.5 text-[11px] leading-relaxed text-ink-faint">
         {run.plan.agents.length} miner{run.plan.agents.length === 1 ? "" : "s"} ·{" "}
         {run.plan.complexity === "hard" ? "multi-part" : "single check"} · started {shortTime(run.createdAt)}
@@ -915,6 +926,13 @@ export function HiveDashboard() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentModeInfo | null>(null);
   const [showAllRuns, setShowAllRuns] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const update = () => setIsMobile(window.innerWidth < 640);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
   const [minerScores, setMinerScores] = useState<{
     totalMiners: number;
     scoredMiners: number;
@@ -1212,7 +1230,7 @@ export function HiveDashboard() {
             ) : (
               <>
                 <ul className="divide-y divide-edge">
-                {runs.slice(0, showAllRuns ? runs.length : 5).map((run) => {
+                {runs.slice(0, !isMobile || showAllRuns ? runs.length : 5).map((run) => {
                   const meta = RUN_META[run.status];
                   const selected = activeRun?.id === run.id;
                   return (
@@ -1243,7 +1261,7 @@ export function HiveDashboard() {
                   );
                 })}
               </ul>
-              {runs.length > 5 && (
+              {isMobile && runs.length > 5 && (
                 <button
                   type="button"
                   onClick={() => setShowAllRuns((v) => !v)}

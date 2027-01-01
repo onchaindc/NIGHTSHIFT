@@ -231,6 +231,7 @@ const ROUTING_RULES: Array<{ intent: string; pattern: RegExp }> = [
   { intent: "CURRENCY_EXCHANGE_CONVERT", pattern: /\bexchange rate\b|\bconvert\b.*\b(?:to|into)\b|\busd to\b|\beur to\b|\bgbp to\b/i },
   { intent: "STOCK_PRICE_US_EQUITY", pattern: /\bstock price\b|\bshare price\b|\bticker\b|\$[a-z]{1,5}\b|\btrading at\b/i },
   { intent: "CRYPTO_PRICE_USD", pattern: /\bcrypto\b|\bbitcoin\b|\bbtc\b|\bethereum\b|\bether\b|\beth\b|\bsolana\b|\bsol\b|\bxrp\b|\bdogecoin\b|\bdoge\b|\bcardano\b|\bada\b|\bavalanche\b|\bavax\b|\bpolkadot\b|\bdot\b|\bchainlink\b|\blink\b|\blitecoin\b|\bltc\b|\btron\b|\btrx\b|\buniswap\b|\buni\b|\bstellar\b|\bxlm\b|\bshiba\b|\bshib\b|\bpolygon\b|\bpol\b|\btether\b|\busdt\b|\bpepe\b|\bbonk\b|\bnotcoin\b|\btoncoin\b|\b(?:price|worth|value)\s+(?:of|for)\b|\bhow much (?:is|are|does)\b|\bwhat(?:'s| is)\b.*\b(?:worth|price)\b/i },
+  { intent: "NEWS_SEARCH_GENERAL", pattern: /\bpresident\b|\bprime minister\b|\bwho is\b|\bleader\b|\bcapital\b|\bcountry\b|\bnation\b/i },
 ];
 
 const STOP_WORDS = new Set([
@@ -290,7 +291,12 @@ export function matchQuestionIntent(question: string, intents: NetworkIntent[]):
       best = { intent, hits };
     }
   }
-  return best ? { intent: best.intent, how: "catalog" } : null;
+  if (best) return { intent: best.intent, how: "catalog" };
+  // Last-resort fallback: any non-empty question can at least be sent to the
+  // keyless news monitor, which returns live headlines instead of "unavailable".
+  const news = byName("NEWS_SEARCH_GENERAL");
+  if (news && words.length > 0) return { intent: news, how: "catalog" };
+  return null;
 }
 
 export interface RecentAnswer {

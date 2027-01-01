@@ -32,8 +32,18 @@ export interface GeoResult {
 
 /** One shared geocoder ladder. Results are cached per place for an hour —
  *  places do not move, and every geocoder here rate-limits aggressively. */
+const COUNTRY_ALIASES: Record<string, string> = {
+  USA: "United States",
+  US: "United States",
+  UK: "United Kingdom",
+  UAE: "United Arab Emirates",
+};
+
 export async function geocodePlace(place: string): Promise<GeoResult[]> {
-  return cached(`geo:${place.toLowerCase()}`, 60 * 60_000, async () => {
+  const normalized = COUNTRY_ALIASES[place.trim().toUpperCase()] ?? place.trim();
+  return cached(`geo:${normalized.toLowerCase()}`, 60 * 60_000, async () => {
+    // Use the normalized name for every geocoder call below.
+    place = normalized;
     const attempt = () =>
       getJson<{ results?: GeoResult[] }>(
         `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=5&language=en&format=json`,
