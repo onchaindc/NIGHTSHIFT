@@ -31,7 +31,7 @@ function env(name: string): string | null {
 }
 
 export function llmVerifierProvider(): "groq" | "gemini" | null {
-  if (env("GROQ_API_KEY") || env("GROK_API_KEY")) return "groq";
+  if (env("GROQ_API_KEY") || env("GROK_API_KEY") || env("GROQ")) return "groq";
   if (env("GEMINI_API_KEY")) return "gemini";
   return null;
 }
@@ -42,7 +42,7 @@ export function llmVerifierProvider(): "groq" | "gemini" | null {
  */
 export function configuredLlmProviders(): Array<"groq" | "gemini"> {
   const out: Array<"groq" | "gemini"> = [];
-  if (env("GROQ_API_KEY") || env("GROK_API_KEY")) out.push("groq");
+  if (env("GROQ_API_KEY") || env("GROK_API_KEY") || env("GROQ")) out.push("groq");
   if (env("GEMINI_API_KEY")) out.push("gemini");
   return out;
 }
@@ -96,7 +96,7 @@ function normalizeCounts(raw: unknown): { verified: number; contradicted: number
 }
 
 async function callGroq(input: LlmVerifierInput, fetchImpl: typeof fetch): Promise<LlmVerifierOutput> {
-  const key = env("GROQ_API_KEY") ?? env("GROK_API_KEY")!;
+  const key = env("GROQ_API_KEY") ?? env("GROK_API_KEY") ?? env("GROQ")!;
   const model = groqModel();
   const res = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -192,7 +192,7 @@ export async function verifyWithLlm(
 ): Promise<LlmVerifierOutput> {
   const providers = configuredLlmProviders();
   if (providers.length === 0) {
-    throw new Error("No LLM verifier is configured: set GROQ_API_KEY (or GROK_API_KEY) or GEMINI_API_KEY.");
+    throw new Error("No LLM verifier is configured: set GROQ_API_KEY (or GROK_API_KEY or GROQ) or GEMINI_API_KEY.");
   }
   const errors: string[] = [];
   for (const provider of providers) {

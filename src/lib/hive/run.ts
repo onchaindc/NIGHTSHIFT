@@ -57,12 +57,15 @@ export interface HiveDeps {
    * handler throws. Tests set this false to use their mock fetchImpl only.
    */
   inProcess: boolean;
+  /** Number of extra attempts for a miner call that fails transiently. Default 2. */
+  retries?: number;
 }
 
 export function defaultHiveDeps(): HiveDeps {
   return {
     fetchImpl: fetch,
     inProcess: true,
+    retries: 2,
     verify: async (input) => {
       if (llmVerifierProvider()) {
         return verifyWithLlm(input);
@@ -136,7 +139,7 @@ async function httpReply(
   return { ok: res.ok, status: res.status, parsed };
 }
 
-async function askOne(
+async function askOneAttempt(
   agent: HiveAgentPlan,
   origin: string,
   deps: HiveDeps,
@@ -212,6 +215,28 @@ async function askOne(
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
   }
+}
+
+function isRetriableAgentResult(result: HiveAgentResult): boolean {
+  if (result.status !== "unavailable") return false;
+  const err = (result.error ?? "").toLowerCase();
+  return /timed out|timeout|network|fetch failed|econn|http 5|http 429| 429 /.test(err) || /http 5\d\d/.test(err);
+}
+
+async function askOne(
+  agent: HiveAgentPlan,
+  origin: string,
+  deps: HiveDeps,
+): Promise<HiveAgentResult> {
+  const maxAttempts = Math.max(1, (deps.retries ?? 2) + 1);
+  let result: HiveAgentResult | null = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    result = await askOneAttempt(agent, origin, deps);
+    if (result.status === "answered" || result.status === "refused") return result;
+    if (!isRetriableAgentResult(result) || attempt === maxAttempts - 1) return result;
+    await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+  }
+  return result as HiveAgentResult;
 }
 
 function mapVerdict(output: Pick<HiveVerifierOutput, "verdict" | "approved">): HiveVerification["status"] {

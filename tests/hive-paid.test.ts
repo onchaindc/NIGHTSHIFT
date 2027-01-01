@@ -165,7 +165,7 @@ afterEach(() => {
 });
 
 describe("hive paid planner", () => {
-  it("ranks external miners by score, excludes the own fleet, and prices through the unpaid probe", async () => {
+  it("ranks miners by score (including our own fleet) and prices through the unpaid probe", async () => {
     const freePlan = planHive(QUESTION, intents);
     expect(freePlan.uncovered.length).toBe(1);
     expect(freePlan.uncovered[0].query).toMatch(/purchase order/i);
@@ -185,14 +185,14 @@ describe("hive paid planner", () => {
     expect(paid.agents.length).toBe(1);
     const agent = paid.agents[0];
     expect(agent.paid).toBe(true);
-    expect(agent.minerId).toBe("m-top");
-    expect(agent.minerSlug).toBe("order-top");
-    expect(agent.score).toBe(0.98);
+    expect(agent.minerId).toBe("m-own");
+    expect(agent.minerSlug).toBe("nightshift-order");
+    expect(agent.score).toBe(1);
     expect(agent.priceUsdCents).toBe(50);
     expect(agent.approvedOffer?.amount).toBe("500000");
     expect(agent.approvedRails?.length).toBe(1);
     expect(agent.intent).toBe("PURCHASE_ORDER_VERIFY_GENERAL");
-    expect(probedSpecs).toEqual([{ query: expect.stringMatching(/purchase order/i), minerId: "m-top" }]);
+    expect(probedSpecs).toEqual([{ query: expect.stringMatching(/purchase order/i), minerId: "m-own" }]);
     expect(paidCeilingCents(paid.agents)).toBe(50);
 
     const merged = mergePaidPlan(freePlan, paid.agents);
@@ -212,15 +212,15 @@ describe("hive paid planner", () => {
     });
     expect(refused.agents).toEqual([]);
     expect(refused.skipped[0].reason).toMatch(/HTTP 404/);
-    expect(refused.skipped[0].miner).toBe("Order Top");
+    expect(refused.skipped[0].miner).toBe("NIGHTSHIFT order desk");
 
     const noMiners = await planPaidAgents({
       uncovered: freePlan.uncovered,
-      miners: [catalog[2], catalog[3]],
+      miners: [catalog[3]],
       deps: { probe: async () => challenge("never") },
     });
     expect(noMiners.agents).toEqual([]);
-    expect(noMiners.skipped[0].reason).toMatch(/no external Telegraph miner/i);
+    expect(noMiners.skipped[0].reason).toMatch(/no Telegraph miner/i);
   });
 });
 
@@ -231,7 +231,7 @@ describe("hive paid approval gate", () => {
     const paid = await planPaidAgents({
       uncovered: freePlan.uncovered,
       miners: catalog,
-      deps: { probe: async () => challenge("m-top", amountCents) },
+      deps: { probe: async () => challenge("m-own", amountCents) },
     });
     const task = await createHivePaidTask({ runId, question: QUESTION, paidAgents: paid.agents });
     expect(task.state).toBe("awaiting_approval");
@@ -262,7 +262,7 @@ describe("hive paid approval gate", () => {
     expect(run.agents.length).toBe(1);
     expect(run.agents[0].status).toBe("pending");
     expect(run.agents[0].paid).toBe(true);
-    expect(run.agents[0].minerId).toBe("m-top");
+    expect(run.agents[0].minerId).toBe("m-own");
     expect(run.verification.status).toBe("not_run");
     expect(run.answered).toBe(0);
     expect(run.note).toMatch(/wait for approval/i);
@@ -298,7 +298,7 @@ describe("hive paid approval gate", () => {
     expect(executed.length).toBe(1);
     const input = executed[0] as { spec: { minerId?: string; query: string }; approved: boolean; approvedOffer: { amount: string } };
     expect(input.approved).toBe(true);
-    expect(input.spec.minerId).toBe("m-top");
+    expect(input.spec.minerId).toBe("m-own");
     expect(input.spec.query).toMatch(/purchase order/i);
     expect(input.approvedOffer.amount).toBe("500000");
     expect(verifiedHashes).toEqual(["0xsignal-ok"]);
@@ -370,7 +370,7 @@ describe("hive paid approval gate", () => {
     const paid = await planPaidAgents({
       uncovered: freePlan.uncovered,
       miners: catalog,
-      deps: { probe: async () => challenge("m-top", 50) },
+      deps: { probe: async () => challenge("m-own", 50) },
     });
     const task = await createHivePaidTask({
       runId,

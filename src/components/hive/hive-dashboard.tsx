@@ -540,7 +540,7 @@ function AgentRow({ agent, paidPlan }: { agent: HiveAgentResult; paidPlan?: bool
           : Loader2;
 
   return (
-    <li className="py-2.5">
+    <div className="py-2.5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
@@ -616,7 +616,7 @@ function AgentRow({ agent, paidPlan }: { agent: HiveAgentResult; paidPlan?: bool
           </span>
         )}
       </p>
-    </li>
+    </div>
   );
 }
 
@@ -700,41 +700,46 @@ function resolvedBrief(run: HiveRun): HiveBriefItem[] {
 function Brief({ brief, verification }: { brief: HiveBriefItem[]; verification?: HiveVerification }) {
   if (brief.length === 0) return null;
   return (
-    <div className="mt-4 border-t border-edge pt-3">
+    <div className="mt-4 overflow-hidden rounded-2xl border border-edge/60 bg-gradient-to-br from-panel/80 via-panel/60 to-panel-2/40 p-4 backdrop-blur-md shadow-card">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="x-label">Brief</p>
+        <p className="x-label flex items-center gap-1.5">
+          <span className="size-1.5 rounded-full bg-teal" aria-hidden />
+          Brief
+        </p>
         <p className="text-[10px] text-ink-faint">
           Agree = verifier verified · Conflict = contradicted · Unknown = not verified
         </p>
       </div>
       {verification && (verification.summary || verification.reason || verification.verdict) && (
-        <p className="mt-1 rounded-lg border border-edge/60 bg-panel-2/70 px-3 py-2 text-[11.5px] leading-relaxed text-ink-soft backdrop-blur-sm">
-          <span className="font-semibold text-ink">Verifier:</span>{" "}
+        <p className="mt-2 rounded-xl border border-teal/30 bg-teal/5 px-3 py-2 text-[11.5px] leading-relaxed text-ink-soft backdrop-blur-sm">
+          <span className="font-semibold text-teal">Verifier says:</span>{" "}
           {verification.summary ?? verification.reason ?? verification.verdict}
         </p>
       )}
-      <ul className="mt-1 divide-y divide-edge">
+      <ul className="mt-2 space-y-2">
         {brief.map((item, index) => {
           const cmeta = CLAIM_META[item.status];
+          const accent =
+            item.status === "agree" ? "bg-teal" : item.status === "conflict" ? "bg-risk" : "bg-ink-faint";
           return (
-            <li key={`${item.label}-${index}`} className="grid grid-cols-[58px_minmax(0,1fr)] gap-x-3 py-2">
-              <span className={`pt-px text-[10px] font-semibold uppercase tracking-wide ${cmeta.text}`}>
-                {cmeta.label}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[12px] font-semibold leading-snug text-ink">
-                  {item.label}
+            <li
+              key={`${item.label}-${index}`}
+              className="group relative overflow-hidden rounded-xl border border-edge/50 bg-panel-2/40 px-3 py-2.5 backdrop-blur-sm transition-colors hover:border-edge-strong"
+            >
+              <span className={`absolute inset-y-0 left-0 w-1 ${accent}`} aria-hidden />
+              <div className="pl-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-[12px] font-semibold leading-snug text-ink">{item.label}</span>
+                  <span className={`text-[9.5px] font-semibold uppercase tracking-wide ${cmeta.text}`}>{cmeta.label}</span>
+                </div>
+                <p className="mt-0.5 whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-soft">{item.text}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-ink-faint">
+                  <span>source: {item.source}</span>
                   {item.derived && (
-                    <span className="ml-1.5 inline-block rounded-[4px] border border-edge bg-panel-2 px-1.5 py-px align-middle text-[9px] font-medium uppercase tracking-wide text-ink-faint">
-                      derived · not verifier-approved
-                    </span>
+                    <span className="rounded border border-edge bg-panel/60 px-1.5 py-px uppercase tracking-wide">derived · not verifier-approved</span>
                   )}
-                </span>
-                <span className="mt-0.5 block whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-soft">
-                  {item.text}
-                </span>
-                <span className="mt-0.5 block text-[10px] text-ink-faint">source: {item.source}</span>
-              </span>
+                </div>
+              </div>
             </li>
           );
         })}
@@ -752,13 +757,15 @@ function RunView({
   deciding,
   decisionError,
   onDecision,
-  answerRef,
+  briefRef,
+  onRerun,
 }: {
   run: HiveRun;
   deciding: boolean;
   decisionError: string | null;
   onDecision: (action: "approve" | "reject") => void;
-  answerRef?: React.RefObject<HTMLDivElement | null>;
+  briefRef?: React.RefObject<HTMLDivElement | null>;
+  onRerun?: (question: string) => void;
 }) {
   const meta = RUN_META[run.status];
   const live = isInFlight(run);
@@ -774,15 +781,32 @@ function RunView({
     <div className="min-w-0 rounded-2xl border border-edge/60 bg-panel/70 p-4 backdrop-blur-md shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <h2 className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug text-ink">{run.question}</h2>
-        <StatusWord tone={meta} working={live && run.status !== "awaiting_approval"} />
+        <div className="flex shrink-0 items-center gap-2">
+          {onRerun && (
+            <button
+              type="button"
+              onClick={() => onRerun(run.question)}
+              className="text-[11px] font-medium text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-ink"
+            >
+              Re-run
+            </button>
+          )}
+          <StatusWord tone={meta} working={live && run.status !== "awaiting_approval"} />
+        </div>
       </div>
 
       {run.status === "completed" && (
-        <div ref={answerRef ?? undefined} className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3 backdrop-blur-sm">
+        <div className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3 backdrop-blur-sm">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-teal">
             <CheckCircle2 size={12} aria-hidden /> Answer ready
           </p>
           <p className="mt-1 text-[13px] leading-relaxed text-ink">The combined answer is in the Brief below.</p>
+          {run.verification.verdict && (
+            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
+              <span className="font-semibold text-ink">Verifier:</span> {run.verification.verdict}
+              {run.verification.summary ? ` — ${run.verification.summary}` : ""}
+            </p>
+          )}
         </div>
       )}
 
@@ -882,12 +906,17 @@ function RunView({
         </div>
       )}
 
-      {showBrief && <Brief brief={brief} verification={run.verification} />}
+      {showBrief && (
+        <div ref={briefRef ?? undefined}>
+          <Brief brief={brief} verification={run.verification} />
+        </div>
+      )}
 
       {run.plan.agents.length > 0 && (
-        <div className="mt-4 border-t border-edge pt-3">
+        <div className="mt-4 overflow-hidden rounded-2xl border border-edge/60 bg-gradient-to-br from-panel/80 via-panel/60 to-panel-2/40 p-4 backdrop-blur-md shadow-card">
           <div className="flex items-center justify-between gap-2">
-            <p className="x-label">
+            <p className="x-label flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-amber" aria-hidden />
               Miners · parallel · {paidAgents.length > 0 ? "free + paid Telegraph" : "free"}
             </p>
             <p className="tabular text-[10px] text-ink-faint">
@@ -895,11 +924,13 @@ function RunView({
               {unverifiedCount > 0 && ` · ${unverifiedCount} unverified paid`}
             </p>
           </div>
-          <ul className="mt-0.5 divide-y divide-edge">
+          <div className="mt-2 space-y-2">
             {run.agents.map((agent) => (
-              <AgentRow key={agent.agentId} agent={agent} paidPlan={planById.get(agent.agentId)?.paid} />
+              <div key={agent.agentId} className="rounded-xl border border-edge/50 bg-panel-2/40 px-3 py-2.5 backdrop-blur-sm transition-colors hover:border-edge-strong">
+                <AgentRow agent={agent} paidPlan={planById.get(agent.agentId)?.paid} />
+              </div>
             ))}
-          </ul>
+          </div>
         </div>
       )}
 
@@ -932,7 +963,8 @@ export function HiveDashboard() {
   const [hasUserRun, setHasUserRun] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const runViewRef = useRef<HTMLDivElement>(null);
-  const answerRef = useRef<HTMLDivElement>(null);
+  const briefRef = useRef<HTMLDivElement>(null);
+  const treasuryRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const update = () => setIsMobile(window.innerWidth < 640);
     update();
@@ -942,7 +974,15 @@ export function HiveDashboard() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const programmaticRef = useRef(false);
+  // Auto-scroll is enabled when the user starts a run, even if the page is
+  // not at the bottom. Scrolling up pauses it; scrolling back to the bottom
+  // re-enables it. Before any run, ignore scroll position so we never disable
+  // scrolling up front.
   useEffect(() => {
+    if (hasUserRun && isMobile) setAutoScroll(true);
+  }, [hasUserRun, isMobile]);
+  useEffect(() => {
+    if (!hasUserRun || !isMobile) return;
     const onScroll = () => {
       if (programmaticRef.current) return;
       const nearBottom =
@@ -950,9 +990,8 @@ export function HiveDashboard() {
       setAutoScroll(nearBottom);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [hasUserRun, isMobile]);
   const [minerScores, setMinerScores] = useState<{
     totalMiners: number;
     scoredMiners: number;
@@ -1027,26 +1066,31 @@ export function HiveDashboard() {
   const live = submitting || isInFlight(activeRun);
 
   useEffect(() => {
-    if (!hasUserRun) return;
+    if (!hasUserRun || !isMobile) return;
     if (!autoScroll) return;
-    // Follow the flow: during execution keep the latest progress in view;
+    // Follow the flow: while running, keep the latest progress in view;
     // when finished, land on the Answer ready / Brief section.
     let target: HTMLElement | null = null;
+    let block: ScrollLogicalPosition = "start";
     if (activeRun?.status === "completed") {
-      target = answerRef.current;
+      target = briefRef.current;
+      block = "start";
     } else {
-      target = bottomRef.current;
+      target = treasuryRef.current;
+      block = "start";
     }
     if (!target) target = runViewRef.current;
     if (!target) return;
     programmaticRef.current = true;
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
-    window.setTimeout(() => {
+    target.scrollIntoView({ behavior: "smooth", block });
+    const finish = () => {
       programmaticRef.current = false;
       const nearBottom =
         window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 140;
       setAutoScroll(nearBottom);
-    }, 700);
+    };
+    window.addEventListener("scrollend", finish, { once: true });
+    window.setTimeout(finish, 1200);
   }, [autoScroll, live, activeRun, hasUserRun]);
 
   // Poll while a run is in flight (including the POST wait before it returns).
@@ -1067,9 +1111,10 @@ export function HiveDashboard() {
     return () => clearInterval(timer);
   }, [live, submitting, loadRuns]);
 
-  const submit = useCallback(async () => {
-    const q = question.trim();
+  const submit = useCallback(async (override?: string) => {
+    const q = (override ?? question).trim();
     if (!q || submitting) return;
+    setQuestion(q);
     setError(null);
     setSubmitting(true);
     setHasUserRun(true);
@@ -1212,7 +1257,7 @@ export function HiveDashboard() {
           </label>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div ref={treasuryRef} className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="text-[11px] text-ink-faint">{paidHelper}</p>
           {treasury && (
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-amber-deep">
@@ -1251,7 +1296,8 @@ export function HiveDashboard() {
                 deciding={deciding}
                 decisionError={decisionError}
                 onDecision={(action) => void decide(action)}
-                answerRef={answerRef}
+                briefRef={briefRef}
+                onRerun={(q) => void submit(q)}
               />
             </div>
           ) : (

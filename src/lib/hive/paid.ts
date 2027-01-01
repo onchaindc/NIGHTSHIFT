@@ -78,19 +78,21 @@ export async function planPaidAgents(args: {
     return { agents: [], skipped: [] };
   }
   const deps = { ...defaultPaidPlannerDeps(), ...(args.deps ?? {}) };
-  const external = args.miners.filter((miner) => !isOwnFleetMiner(miner));
+  // Paid paths may route to our own miners too (when they are published as
+  // paid Telegraph agents for an uncovered intent), not only external ones.
+  const candidates = args.miners;
   const targets = args.uncovered.slice(0, MAX_PAID_AGENTS);
   const skipped: PaidPlanResult["skipped"] = [];
 
   const priced = await Promise.all(
     targets.map(async (uncovered): Promise<PricedCandidate | null> => {
-      const ranked = rankMinersForIntent(external, uncovered.intent);
+      const ranked = rankMinersForIntent(candidates, uncovered.intent);
       const top = ranked[0];
       if (!top) {
         skipped.push({
           intent: uncovered.intent,
           miner: null,
-          reason: "no external Telegraph miner in the live catalog serves this intent",
+          reason: "no Telegraph miner in the live catalog serves this intent",
         });
         return null;
       }
