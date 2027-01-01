@@ -840,8 +840,7 @@ function RunView({
             <ShieldAlert size={13} aria-hidden /> Approval needed — paid Telegraph agents
           </p>
           <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
-            Nothing is signed yet. Approve this exact plan to start {paidAgents.length} paid ask(s), or reject it to stop
-            with $0 spent.
+            Approve this plan to run {paidAgents.length} paid ask(s), or reject to spend nothing.
           </p>
           <ul className="mt-2.5 space-y-1.5">
             {paidAgents.map((a) => (
@@ -860,7 +859,7 @@ function RunView({
             ))}
           </ul>
           <p className="mt-2.5 text-[11.5px] font-medium text-ink">
-            Hard ceiling {money(gate.ceilingUsdCents)} · nothing is signed without your approval.
+            Hard ceiling {money(gate.ceilingUsdCents)}.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
@@ -1210,12 +1209,12 @@ export function HiveDashboard() {
   );
 
   const paidHelper = treasury
-    ? `Free miners run now · paid agents start right away, sponsored by the treasury${
+    ? `Treasury Mode${
         payments?.usesLeft != null ? ` · ${payments.usesLeft} paid use${payments.usesLeft === 1 ? "" : "s"} left today` : ""
-      }${payments?.unavailableReason ? ` · ${payments.unavailableReason}` : ""}.`
+      }${payments?.unavailableReason ? ` · ${payments.unavailableReason}` : ""}`
     : allowPaid
-      ? "Free miners run now · paid agents wait for your approval · $0 until then."
-      : "Free keyless run · $0 spent · tick the box to price paid Telegraph agents.";
+      ? "Free run · paid agents wait for approval · $0 until then."
+      : "Free run · $0 spent.";
 
   return (
     <div className="mx-auto max-w-[1240px] px-4 pb-10 pt-4 sm:px-6">
@@ -1226,8 +1225,7 @@ export function HiveDashboard() {
           <h1 className="x-display-2 mt-1 text-ink">One question. Several miners. One checked answer.</h1>
         </div>
         <p className="max-w-[58ch] text-[12px] leading-relaxed text-ink-faint lg:text-right">
-          Checks run in parallel on miners on the network. A verifier checks the answers; unknowns stay visible.
-          Free by default; paid Telegraph agents only with approval, or sponsored under Treasury Mode.
+          Parallel checks across network miners. One verified answer.
         </p>
       </header>
 
@@ -1284,10 +1282,7 @@ export function HiveDashboard() {
             <span>
               <span className="font-medium text-ink">
                 Allow paid Telegraph agents for uncovered intents{treasury ? " — sponsored by the treasury." : "."}
-              </span>{" "}
-              {treasury
-                ? "No wallet needed. Paid answers count only after the node signal re-derives (keccak)."
-                : "The plan stops at the approval gate; nothing spends without approval. A paid answer counts only after the node signal re-derives (keccak)."}
+              </span>
             </span>
           </label>
         </div>
@@ -1461,8 +1456,7 @@ export function HiveDashboard() {
               </li>
               <li>
                 <span className="font-medium text-ink">4 · Paid.</span> Uncovered intents can use external Telegraph
-                miners: sponsored under Treasury Mode, otherwise after you approve the exact plan. A paid answer
-                counts only after its signal re-derives.
+                miners: sponsored under Treasury Mode, otherwise after you approve the exact plan.
               </li>
             </ol>
             <p className="mt-2 text-[10.5px] text-ink-faint">
