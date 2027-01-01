@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -229,7 +229,7 @@ function HiveGraph({ run, planning, question }: { run: HiveRun | null; planning:
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     const update = () => setWidth(Math.max(280, Math.round(el.clientWidth)));
