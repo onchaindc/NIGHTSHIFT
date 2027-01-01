@@ -162,14 +162,22 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
   for (const clause of questionClauses(clean)) {
     const match = matchQuestionIntent(clause, intents);
     const whole = normalizeText(clause) === cleanNorm;
+    const isAssessment = ASSESSMENT_RE.test(clause);
     if (!match) {
-      if (!whole && matches.size > 0 && ASSESSMENT_RE.test(clause)) addAssessment(clause);
+      if (!whole && matches.size > 0 && isAssessment) addAssessment(clause);
       continue;
     }
     if (matches.has(match.intent.intent_id)) {
       // A repeat of an already-planned lookup is usually a follow-up
       // judgement ("will this temperature make it rain?"). Keep it for the brief.
-      if (!whole && ASSESSMENT_RE.test(clause)) addAssessment(clause);
+      if (!whole && isAssessment) addAssessment(clause);
+      continue;
+    }
+    // A judgement clause ("do you think I can travel?") that follows an
+    // already-planned check belongs to the brief, not to a miner — even if
+    // the catalog fallback would otherwise hand it to the news monitor.
+    if (isAssessment && matches.size > 0) {
+      addAssessment(clause);
       continue;
     }
     matches.set(match.intent.intent_id, { intent: match.intent, clause });
