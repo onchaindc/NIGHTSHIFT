@@ -222,6 +222,35 @@ describe("hive paid planner", () => {
     expect(noMiners.agents).toEqual([]);
     expect(noMiners.skipped[0].reason).toMatch(/no Telegraph miner/i);
   });
+
+  it("buys one top-scored miner and leaves every later uncovered intent unpaid", async () => {
+    const probed: string[] = [];
+    const paid = await planPaidAgents({
+      uncovered: [
+        { intent: "PURCHASE_ORDER_VERIFY_GENERAL", label: "PO", query: "Is PO-1 verified?", reason: "uncovered" },
+        { intent: "CRYPTO_PRICE_USD", label: "Price", query: "BTC price", reason: "uncovered" },
+      ],
+      miners: catalog,
+      deps: {
+        probe: async (spec) => {
+          probed.push(String(spec.minerId));
+          return challenge(String(spec.minerId));
+        },
+      },
+    });
+
+    expect(probed).toEqual(["m-own"]);
+    expect(paid.agents).toHaveLength(1);
+    expect(paid.agents[0].intent).toBe("PURCHASE_ORDER_VERIFY_GENERAL");
+    expect(paid.agents[0].score).toBe(1);
+    expect(paid.skipped).toEqual([
+      {
+        intent: "CRYPTO_PRICE_USD",
+        miner: null,
+        reason: expect.stringMatching(/one paid ask/i),
+      },
+    ]);
+  });
 });
 
 describe("hive paid approval gate", () => {
