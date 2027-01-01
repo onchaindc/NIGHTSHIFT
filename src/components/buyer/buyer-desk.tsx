@@ -337,6 +337,21 @@ export function BuyerDesk() {
     setStage("configure");
   }
 
+  // A ?offering= link from the Desk's catalog lands directly in that
+  // service's configure step — one hop, not "find it again in the
+  // storefront". Runs once, after the catalog is ready; an unknown id is
+  // ignored and the storefront stays.
+  const preselectedRef = useRef(false);
+  useEffect(() => {
+    if (preselectedRef.current || catalogState !== "ready" || !catalog) return;
+    const wanted = new URLSearchParams(window.location.search).get("offering");
+    if (!wanted) return;
+    const match = catalog.offerings.find((o) => o.id === wanted || o.investigationType === wanted);
+    if (!match) return;
+    preselectedRef.current = true;
+    pickOffering(match);
+  }, [catalogState, catalog]);
+
   function fillSamples(offering: AcpServiceOffering) {
     setSubject(usableSamples(offering, offering.samples));
   }
