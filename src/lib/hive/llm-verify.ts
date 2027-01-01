@@ -174,17 +174,16 @@ export async function verifyWithLlm(
   if (providers.length === 0) {
     throw new Error("No LLM verifier is configured: set GROK_API_KEY or GEMINI_API_KEY.");
   }
-  let lastError: unknown = null;
+  const errors: string[] = [];
   for (const provider of providers) {
     try {
       if (provider === "grok") return await callGrok(input, fetchImpl);
       return await callGemini(input, fetchImpl);
     } catch (err) {
-      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(`${provider}: ${msg}`);
       // fall through to the next configured provider
     }
   }
-  throw lastError instanceof Error
-    ? lastError
-    : new Error(String(lastError ?? "all LLM verifiers failed"));
+  throw new Error(errors.join(" | "));
 }

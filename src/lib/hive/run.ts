@@ -280,10 +280,17 @@ export async function verifyAnswers(
       error: null,
     };
   } catch (err) {
+    const errText = err instanceof Error ? err.message : String(err);
+    const verifierLabel = /gemini/i.test(errText)
+      ? "Gemini verifier"
+      : /grok/i.test(errText)
+        ? "Grok verifier"
+        : defaultVerifier;
     return {
       ...blank,
+      verifier: verifierLabel,
       status: "unavailable",
-      error: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+      error: errText.slice(0, 300),
     };
   }
 }
