@@ -214,7 +214,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     const nav = await import("@/lib/explorer/nav");
     const { PRIMARY_NAV } = nav;
     expect(PRIMARY_NAV.map((i: { label: string }) => i.label)).toEqual([
-      "Overview",
+      "Ask",
       "Cascade",
       "Minds",
       "Desk",
@@ -222,14 +222,14 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
       "Wallet",
     ]);
     expect(PRIMARY_NAV.map((i: { href: string }) => i.href)).toEqual([
-      "/overview",
+      "/ask",
       "/cascade",
       "/minds",
       "/desk",
       "/money",
       "/funds",
     ]);
-    // Overview is its own destination, not the landing page.
+    // Ask is its own destination, not the landing page.
     expect(PRIMARY_NAV[0].href).not.toBe("/");
     // One section covers the old Investigations hub, the Buyer Desk and
     // settlement files; the two retired tabs never grow back.
@@ -245,19 +245,19 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect((nav as { SECONDARY_NAV?: unknown }).SECONDARY_NAV).toBeUndefined();
   });
 
-  it("Reliability keeps its own page and the Overview stays free of the old operational cards", () => {
-    const overview = src("src/app/(explorer)/overview/page.tsx");
-    // The Overview is the Hive now; the Service Assurance card and the old
-    // operational tiles do not return to it.
-    expect(overview).not.toContain("collectFleet");
-    expect(overview).not.toContain('aria-label="Service assurance"');
+  it("Reliability keeps its own page and the Ask page stays free of the old operational cards", () => {
+    const ask = src("src/app/(explorer)/ask/page.tsx");
+    // Ask is the Hive now; the Service Assurance card and the old operational
+    // tiles do not return to it.
+    expect(ask).not.toContain("collectFleet");
+    expect(ask).not.toContain('aria-label="Service assurance"');
     expect(existsSync("src/app/(explorer)/reliability/page.tsx")).toBe(true);
     const header = src("src/components/explorer/explorer-header.tsx");
     expect(header).not.toContain("SECONDARY_NAV");
     expect(header).not.toContain("/reliability");
   });
 
-  it("the Network directories stay a nav contract; the Overview no longer hosts the band", async () => {
+  it("the Network directories stay a nav contract; the Ask page no longer hosts the band", async () => {
     const { NETWORK_DIRECTORIES } = await import("@/lib/explorer/nav");
     expect(NETWORK_DIRECTORIES.map((d: { href: string }) => d.href)).toEqual([
       "/miners",
@@ -276,10 +276,10 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
       "Developers",
     ]);
     // The redesign opens on the work; the six directories are Anjoman's
-    // catalog and stay out of the task-first Overview.
-    const overview = src("src/app/(explorer)/overview/page.tsx");
-    expect(overview).not.toContain('id="network"');
-    expect(overview).not.toContain("NETWORK_DIRECTORIES");
+    // catalog and stay out of the Ask page.
+    const ask = src("src/app/(explorer)/ask/page.tsx");
+    expect(ask).not.toContain('id="network"');
+    expect(ask).not.toContain("NETWORK_DIRECTORIES");
     const minds = src("src/app/(explorer)/minds/page.tsx");
     expect(minds).not.toContain("NETWORK_DIRECTORIES");
     expect(minds).not.toContain('id="network"');
@@ -304,8 +304,8 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(workRedirect).toContain('destination: "/desk"');
   });
 
-  it("Overview is the Hive only — no task card, rail, or old footer links", () => {
-    const overview = src("src/app/(explorer)/overview/page.tsx");
+  it("Ask is the Hive only — no task card, rail, or old footer links", () => {
+    const overview = src("src/app/(explorer)/ask/page.tsx");
     // The page opens on the Hive: one question, parallel miners, one verifier.
     expect(overview).toContain("HiveDashboard");
     expect(overview).toContain('dynamic = "force-dynamic"');
@@ -328,8 +328,8 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(hive).not.toContain("fans out");
     // The stale pre-pivot redirect no longer shadows the page.
     const config = src("next.config.ts");
-    expect(config).not.toContain('source: "/overview"');
-    expect(src("src/app/sitemap.ts")).toContain('path: "/overview"');
+    expect(config).not.toContain('source: "/ask"');
+    expect(src("src/app/sitemap.ts")).toContain('path: "/ask"');
     expect(src("src/app/sitemap.ts")).toContain('path: "/desk"');
   });
 });
