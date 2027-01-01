@@ -959,6 +959,7 @@ export function HiveDashboard() {
   const [deciding, setDeciding] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentModeInfo | null>(null);
+  const [walletConnected, setWalletConnected] = useState(false);
   const [showAllRuns, setShowAllRuns] = useState(false);
   const [hasUserRun, setHasUserRun] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -1055,7 +1056,23 @@ export function HiveDashboard() {
     };
   }, []);
 
-  const treasury = payments?.active === true;
+  // A connected wallet is always user-funded: detect it so Treasury Mode copy
+  // and the sponsored wording are hidden for signed-in wallets.
+  useEffect(() => {
+    let alive = true;
+    void fetch("/api/wallet/credits", { cache: "no-store" })
+      .then((res) => {
+        if (alive) setWalletConnected(res.ok);
+      })
+      .catch(() => {
+        if (alive) setWalletConnected(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const treasury = payments?.active === true && !walletConnected;
 
   const fetchScores = useCallback(async () => {
     if (scoresLoading || minerScores) return;

@@ -196,16 +196,17 @@ describe("the paid-run gate under Treasury Mode", () => {
     }
   });
 
-  it("counts a signed-in wallet by its address and never touches its credit", async () => {
+  it("a signed-in wallet is user-funded: no treasury grant, credit is the budget", async () => {
     const account = privateKeyToAccount(generatePrivateKey());
+    await grantCredits(account.address, 100, "seed");
     const cookie = walletCookie(account.address);
     const gate = await paidRunGate(req("/api/x", { ip: "203.0.113.9", cookie }), "runs");
     expect(gate.kind).toBe("allow");
     if (gate.kind === "allow") {
       expect(gate.userAddress).toBe(account.address.toLowerCase());
-      expect(gate.treasury).toBeDefined();
+      expect(gate.treasury).toBeUndefined();
     }
-    expect(await creditBalanceOf(account.address)).toBe(0); // no credit was needed or taken
+    expect(await creditBalanceOf(account.address)).toBe(100); // gate does not debit
     expect(networkAllowanceKey(req("/api/x", { ip: "203.0.113.9" }))).not.toContain(account.address.toLowerCase());
   });
 
@@ -275,21 +276,21 @@ describe("what a granted run becomes", () => {
     expect(strangerList.tasks[0]?.goal).toBe("");
   });
 
-  it("never debits the caller's credit, even for a signed-in wallet", async () => {
+  it("a signed-in wallet's run debits its own credit (user-funded)", async () => {
     const account = privateKeyToAccount(generatePrivateKey());
     await grantCredits(account.address, 100, "seed");
     const cookie = walletCookie(account.address);
     const gate = await paidRunGate(req("/api/x", { ip: "203.0.113.9", cookie }), "runs");
-    if (gate.kind !== "allow" || !gate.treasury) throw new Error("fixture: gate refused");
+    expect(gate.kind).toBe("allow");
+    if (gate.kind !== "allow") throw new Error("fixture: gate refused");
     const task = await createTask({
       goal: "what is the gas price right now",
       mode: "paid",
       origin: { source: "web" },
       owner: gate.userAddress!,
-      treasury: gate.treasury,
     });
-    expect(await debitCreditsForRun(task.owner, 7, task.id, "test ask")).toBeNull();
-    expect(await creditBalanceOf(account.address)).toBe(100);
+    await debitCreditsForRun(task.owner, 7, task.id, "test ask");
+    expect(await creditBalanceOf(account.address)).toBe(93);
   });
 
   it("still debits credit for an ordinary (user-funded) task", async () => {

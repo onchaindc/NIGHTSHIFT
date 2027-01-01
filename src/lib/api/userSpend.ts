@@ -124,17 +124,18 @@ export async function paidRunGate(req: Request, label: string, ceilingCents?: nu
 
   // The one path that takes money reads the stored choice every time, so an
   // operator's switch is honoured at once on every instance.
-  if ((await paymentMode()) === "treasury") {
+  // A connected wallet is always user-funded: the treasury sponsors anonymous
+  // visitors only, so a signed-in wallet never spends the treasury's money.
+  if ((await paymentMode()) === "treasury" && !userAddress) {
     const unavailable = treasuryUnavailableReason();
     if (unavailable) return { kind: "deny", status: 503, error: unavailable };
-    // A signed-in wallet keeps its address as the owner (its Activity list
-    // stays its own); a visitor is owned by its visitor identity.
-    const owner = userAddress ?? treasuryVisitorAddress(req);
+    // A visitor is owned by its visitor identity.
+    const owner = treasuryVisitorAddress(req);
     if (!owner) {
       return { kind: "deny", status: 503, error: "paid runs are disabled: this deployment has no server secret configured. Free modes stay open." };
     }
     const spentToday = await treasurySpendTodayCents();
-    const reservation = await reserveTreasuryUse(req, userAddress, spentToday);
+    const reservation = await reserveTreasuryUse(req, null, spentToday);
     if (!reservation.ok) return { kind: "deny", status: reservation.status, error: reservation.error };
     return { kind: "allow", operator: false, userAddress: owner, treasury: reservation.grant };
   }
