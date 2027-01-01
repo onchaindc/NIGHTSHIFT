@@ -5,6 +5,8 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { fetchIntents, fetchMiners } from "@/lib/explorer/network";
 import { originFromHeaders } from "@/lib/fleet-status";
 import { paidRunGate } from "@/lib/api/userSpend";
+import { userAddressFromRequest } from "@/lib/api/auth";
+import { visitorIdFromRequest } from "@/lib/payments/treasury";
 import { defaultDeps, runTask } from "@/lib/engine/engine";
 import { getHiveRun, listHiveRuns, runHive, saveHiveRun } from "@/lib/hive/run";
 import { planHive } from "@/lib/hive/plan";
@@ -45,7 +47,7 @@ export const maxDuration = 60;
 const MAX_QUESTION = 1000;
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  let body: { question?: unknown; paid?: unknown };
+  let body: { question?: unknown; paid?: unknown; clientId?: unknown };
   try {
     body = (await req.json()) as { question?: unknown; paid?: unknown };
   } catch {
@@ -55,6 +57,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
   const question = typeof body.question === "string" ? body.question.trim() : "";
+  const clientId = typeof body.clientId === "string" ? body.clientId.trim() : "";
   if (!question) {
     return NextResponse.json({ error: "Provide a question." }, { status: 400 });
   }
@@ -70,6 +73,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const intents = intentsOutcome.status === "ok" ? intentsOutcome.payload : [];
   const origin = originFromHeaders(req.headers);
   const runId = randomUUID();
+  const owner =
+    userAddressFromRequest(req)?.toLowerCase() ??
+    (visitorIdFromRequest(req) ? `visitor:${visitorIdFromRequest(req)}` : null) ??
+    (clientId ? `client:${clientId}` : null);
 
   if (paidRequested) {
     const freePlan = planHive(question, intents);
@@ -113,6 +120,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           const run = await runHive(question, intents, {
             origin,
             runId,
+            owner,
             plan: mergedPlan,
             approval: { taskId: task.id, ceilingUsdCents: task.spend.limitUsdCents },
             ...(treasury ? { sponsored: true } : {}),
@@ -167,6 +175,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const run = await runHive(question, intents, {
       origin,
       runId,
+      owner,
       onProgress: (snapshot) => saveHiveRun(snapshot),
     });
     if (paidNote) {
@@ -183,6 +192,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const run = await runHive(question, intents, {
     origin,
     runId,
+    owner,
     onProgress: (snapshot) => saveHiveRun(snapshot),
   });
   // Final save is idempotent (same id, newest copy first).
@@ -194,13 +204,29 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   });
 }
 
+function viewerOwner(req: NextRequest): string | null {
+  const ua = userAddressFromRequest(req);
+  if (ua) return ua.toLowerCase();
+  const v = visitorIdFromRequest(req);
+  if (v) return `visitor:${v}`;
+  const clientId = new URL(req.url).searchParams.get("clientId");
+  if (clientId) return `client:${clientId}`;
+  return null;
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
+  const viewer = viewerOwner(req);
   const id = new URL(req.url).searchParams.get("id");
   if (id) {
     const run = await getHiveRun(id);
     if (!run) return NextResponse.json({ error: "Run not found." }, { status: 404 });
+    // Keep each user's runs private: only the owner (or an operator) may read.
+    if (run.owner && viewer && run.owner !== viewer) {
+      return NextResponse.json({ error: "Run not found." }, { status: 404 });
+    }
     return NextResponse.json({ run });
   }
   const runs = await listHiveRuns(20);
-  return NextResponse.json({ runs });
+  const filtered = viewer ? runs.filter((r) => r.owner === viewer) : runs.filter((r) => r.owner == null);
+  return NextResponse.json({ runs: filtered.slice(0, 20) });
 }

@@ -347,6 +347,8 @@ export interface RunHiveOptions {
    * the paid asks and the report step finishes the run.
    */
   sponsored?: boolean;
+  /** Owning caller for privacy scoping of the persisted run. */
+  owner?: string | null;
 }
 
 function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult {
@@ -423,6 +425,7 @@ export async function runHive(
       spendUsdCents: 0,
       note: reason,
       error: reason,
+      owner: opts.owner ?? null,
     };
     await emit(run);
     return run;
@@ -460,6 +463,7 @@ export async function runHive(
     ...(opts.approval
       ? { approval: { taskId: opts.approval.taskId, ceilingUsdCents: opts.approval.ceilingUsdCents, status: "awaiting_approval" as const }, spendLimitUsdCents: opts.approval.ceilingUsdCents }
       : {}),
+    owner: opts.owner ?? null,
   };
   await emit(run);
 

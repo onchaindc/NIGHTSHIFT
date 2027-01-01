@@ -213,4 +213,7 @@ export interface HiveRun {
   spendLimitUsdCents?: number | null;
   /** Final answer brief: one line per check and per judgement clause. */
   brief?: HiveBriefItem[];
+  /** Owning caller (wallet address, visitor id, or client id). Used to keep
+   *  each user's runs private; null/undefined means a legacy shared run. */
+  owner?: string | null;
 }

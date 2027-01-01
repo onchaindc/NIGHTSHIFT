@@ -1023,9 +1023,21 @@ export function HiveDashboard() {
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeRun?.id ?? null;
 
+  const getClientId = useCallback(() => {
+    if (typeof window === "undefined") return "";
+    let id = window.localStorage.getItem("hive-client-id");
+    if (!id) {
+      id = (crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)) + Date.now().toString(36);
+      window.localStorage.setItem("hive-client-id", id);
+    }
+    return id;
+  }, []);
+
   const loadRuns = useCallback(async (): Promise<HiveRun[] | null> => {
     try {
-      const res = await fetch("/api/hive", { cache: "no-store" });
+      const clientId = getClientId();
+      const url = clientId ? `/api/hive?clientId=${encodeURIComponent(clientId)}` : "/api/hive";
+      const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) return null;
       const body = (await res.json()) as { runs?: HiveRun[] };
       const list = Array.isArray(body.runs) ? body.runs : [];
@@ -1034,7 +1046,7 @@ export function HiveDashboard() {
     } catch {
       return null;
     }
-  }, []);
+  }, [getClientId]);
 
   // Load recent runs on mount and show the newest one.
   useEffect(() => {
@@ -1045,38 +1057,32 @@ export function HiveDashboard() {
     });
   }, [loadRuns]);
 
-  // Payment mode (Treasury Mode sponsors paid asks; no wallet or approval needed).
-  useEffect(() => {
-    let alive = true;
+  const refreshPaymentState = useCallback(() => {
     void fetch("/api/payments/mode", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<PaymentModeInfo>) : null))
       .then((info) => {
-        if (alive && info) setPayments(info);
+        if (info) setPayments(info);
       })
       .catch(() => {
         // mode unknown: keep the user-funded copy
       });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // A connected wallet is always user-funded: detect it so Treasury Mode copy
-  // and the sponsored wording are hidden for signed-in wallets.
-  useEffect(() => {
-    let alive = true;
     void fetch("/api/session", { cache: "no-store" })
       .then((res) => (res.ok ? (res.json() as Promise<{ mode?: string }>) : null))
       .then((body) => {
-        if (alive) setWalletConnected(body?.mode === "user" || body?.mode === "operator");
+        setWalletConnected(body?.mode === "user" || body?.mode === "operator");
       })
       .catch(() => {
-        if (alive) setWalletConnected(false);
+        setWalletConnected(false);
       });
-    return () => {
-      alive = false;
-    };
   }, []);
+
+  // Payment mode + wallet state, refreshed on mount and when the tab regains focus.
+  useEffect(() => {
+    refreshPaymentState();
+    const onFocus = () => refreshPaymentState();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshPaymentState]);
 
   const treasury = payments?.active === true && !walletConnected;
 
@@ -1165,7 +1171,7 @@ export function HiveDashboard() {
       const res = await fetch("/api/hive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, ...(allowPaid ? { paid: true } : {}) }),
+        body: JSON.stringify({ question: q, clientId: getClientId(), ...(allowPaid ? { paid: true } : {}) }),
       });
       const body = (await res.json().catch(() => null)) as { run?: HiveRun; error?: string } | null;
       if (!res.ok || !body?.run) {
@@ -1200,7 +1206,7 @@ export function HiveDashboard() {
           setDecisionError(body?.error ?? `The approval gate answered HTTP ${res.status}.`);
           return;
         }
-        const fresh = await fetch(`/api/hive?id=${encodeURIComponent(run.id)}`, { cache: "no-store" });
+        const fresh = await fetch(`/api/hive?id=${encodeURIComponent(run.id)}&clientId=${encodeURIComponent(getClientId())}`, { cache: "no-store" });
         if (fresh.ok) {
           const payload = (await fresh.json()) as { run?: HiveRun };
           if (payload.run) setActiveRun(payload.run);
@@ -1258,9 +1264,8 @@ export function HiveDashboard() {
             type="button"
             onClick={() => void submit()}
             disabled={submitting || question.trim().length === 0}
-            className="group relative inline-flex shrink-0 items-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-teal via-teal to-teal-deep px-5 py-2.5 text-[13px] font-semibold text-night shadow-[0_8px_24px_-8px_rgba(45,212,191,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-8px_rgba(45,212,191,0.65)] active:translate-y-0 disabled:translate-y-0 disabled:opacity-50 disabled:shadow-none"
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-teal px-4 py-2 text-[13px] font-semibold text-night shadow-sm transition-colors hover:bg-teal-deep disabled:opacity-50"
           >
-            <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.25)_50%,transparent_100%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
             {submitting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Play size={14} aria-hidden />}
             {submitting ? "Running…" : allowPaid ? "Run · paid if needed" : "Run"}
           </button>
