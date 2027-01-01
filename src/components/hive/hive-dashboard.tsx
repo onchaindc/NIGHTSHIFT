@@ -711,10 +711,15 @@ function Brief({ brief, verification }: { brief: HiveBriefItem[]; verification?:
         </p>
       </div>
       {verification && (verification.summary || verification.reason || verification.verdict) && (
-        <p className="mt-2 rounded-xl border border-teal/30 bg-teal/5 px-3 py-2 text-[11.5px] leading-relaxed text-ink-soft backdrop-blur-sm">
-          <span className="font-semibold text-teal">Verifier says:</span>{" "}
-          {verification.summary ?? verification.reason ?? verification.verdict}
-        </p>
+        <div className="mt-2 flex items-start gap-2.5 rounded-xl border border-teal/30 bg-teal/5 px-3 py-2.5 backdrop-blur-sm">
+          <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-teal/20 text-teal">
+            <CheckCircle2 size={12} aria-hidden />
+          </span>
+          <p className="min-w-0 text-[11.5px] leading-relaxed text-ink-soft">
+            <span className="font-semibold text-teal">Verifier says:</span>{" "}
+            {verification.summary ?? verification.reason ?? verification.verdict}
+          </p>
+        </div>
       )}
       <ul className="mt-2 space-y-2">
         {brief.map((item, index) => {
@@ -1321,7 +1326,7 @@ export function HiveDashboard() {
       <div className="mt-4 grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_270px] lg:items-start">
         <main className="min-w-0">
           {submitting && !activeRun ? (
-            <div className="min-w-0">
+            <div className="min-w-0 rounded-2xl border border-edge/60 bg-panel/70 p-4 backdrop-blur-md shadow-card">
               <div className="flex items-start justify-between gap-4">
                 <h2 className="text-[15px] font-semibold leading-snug text-ink">Planning</h2>
                 <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-amber-deep">
@@ -1329,7 +1334,7 @@ export function HiveDashboard() {
                 </span>
               </div>
               <p className="mt-0.5 text-[11px] text-ink-faint">Reading the live intent catalog and assigning miners…</p>
-              <div className="mt-2">
+              <div className="mt-2 w-full">
                 <HiveGraph run={null} planning question={question} />
               </div>
             </div>
