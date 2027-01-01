@@ -36,6 +36,17 @@ export function llmVerifierProvider(): "grok" | "gemini" | null {
   return null;
 }
 
+/**
+ * Providers configured, in priority order (Grok first, then Gemini). Used to
+ * fall back to the next provider when the preferred one fails.
+ */
+export function configuredLlmProviders(): Array<"grok" | "gemini"> {
+  const out: Array<"grok" | "gemini"> = [];
+  if (env("GROK_API_KEY")) out.push("grok");
+  if (env("GEMINI_API_KEY")) out.push("gemini");
+  return out;
+}
+
 function grokModel(): string {
   return env("GROK_MODEL") ?? "grok-3-mini";
 }
@@ -159,8 +170,21 @@ export async function verifyWithLlm(
   input: LlmVerifierInput,
   fetchImpl: typeof fetch = fetch,
 ): Promise<LlmVerifierOutput> {
-  const provider = llmVerifierProvider();
-  if (provider === "grok") return callGrok(input, fetchImpl);
-  if (provider === "gemini") return callGemini(input, fetchImpl);
-  throw new Error("No LLM verifier is configured: set GROK_API_KEY or GEMINI_API_KEY.");
+  const providers = configuredLlmProviders();
+  if (providers.length === 0) {
+    throw new Error("No LLM verifier is configured: set GROK_API_KEY or GEMINI_API_KEY.");
+  }
+  let lastError: unknown = null;
+  for (const provider of providers) {
+    try {
+      if (provider === "grok") return await callGrok(input, fetchImpl);
+      return await callGemini(input, fetchImpl);
+    } catch (err) {
+      lastError = err;
+      // fall through to the next configured provider
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError ?? "all LLM verifiers failed"));
 }
