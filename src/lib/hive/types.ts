@@ -184,6 +184,8 @@ export interface HiveBriefItem {
   text: string;
   /** Which miner (or hive) produced the line. */
   source: string;
+  /** True when the hive derived this line from live answers — never verifier-approved. */
+  derived?: boolean;
 }
 
 export interface HiveRun {

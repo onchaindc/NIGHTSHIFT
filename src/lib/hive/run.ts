@@ -17,15 +17,16 @@ import { verifyOutputWithPraman } from "@/lib/praman";
 import { persistence } from "@/lib/storage";
 import { fleetHandler } from "./fleet-handlers";
 import { planHive } from "./plan";
+import { buildHiveBrief } from "./brief";
 import type {
   HiveAgentPlan,
   HiveAgentResult,
-  HiveBriefItem,
-  HiveClaimStatus,
   HivePlan,
   HiveRun,
   HiveVerification,
 } from "./types";
+
+export { buildHiveBrief } from "./brief";
 
 export interface HiveVerifierInput {
   question: string;
@@ -294,53 +295,12 @@ export interface RunHiveOptions {
    * answer. Nothing is signed until a human approves the linked task.
    */
   approval?: { taskId: string; ceilingUsdCents: number };
-}
-
-/**
- * Build the final answer brief: one line per planned check plus one line per
- * judgement clause. Claim status comes from the independent verifier only:
- * agree when it verified the combined answer, conflict when it contradicted,
- * unknown otherwise. Nothing is marked agree without the verifier.
- */
-export function buildHiveBrief(
-  run: Pick<HiveRun, "plan" | "agents" | "verification">,
-): HiveBriefItem[] {
-  const verification = run.verification;
-  const claimStatus: HiveClaimStatus =
-    verification.status === "verified" ? "agree" : verification.status === "contradicted" ? "conflict" : "unknown";
-  const resultById = new Map(run.agents.map((a) => [a.agentId, a]));
-  const items: HiveBriefItem[] = [];
-  for (const planAgent of run.plan.agents) {
-    const agent = resultById.get(planAgent.id);
-    if (!agent) continue;
-    let text: string;
-    if (agent.status === "answered" || agent.status === "unverified") {
-      text = agent.answer ?? "No answer text was returned.";
-    } else if (agent.status === "refused") {
-      text = agent.error ?? agent.answer ?? "The miner refused this ask.";
-    } else if (agent.status === "unavailable") {
-      text = agent.error ?? "The miner did not answer.";
-    } else if (agent.status === "pending") {
-      text = agent.paid ? "Waiting for approval at the gate." : "Not started yet.";
-    } else {
-      text = "Running.";
-    }
-    items.push({
-      label: agent.role,
-      status: agent.status === "answered" ? claimStatus : "unknown",
-      text,
-      source: agent.paid ? `Telegraph miner ${agent.minerId ?? agent.minerSlug}` : planAgent.minerSlug,
-    });
-  }
-  for (const clause of run.plan.assessments ?? []) {
-    items.push({
-      label: clause,
-      status: "unknown",
-      text: "No miner answers judgement questions directly. The live answers above are the inputs the verifier checks.",
-      source: "hive",
-    });
-  }
-  return items;
+  /**
+   * Treasury Mode: the treasury sponsors the paid agents, so they start right
+   * away (the engine task is not parked for approval). The engine task runs
+   * the paid asks and the report step finishes the run.
+   */
+  sponsored?: boolean;
 }
 
 function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult {
@@ -474,7 +434,21 @@ export async function runHive(
 
   // Paid agents never run on this free path. They wait at the approval gate,
   // linked to the engine task a human must approve before anything is signed.
+  // Under Treasury Mode the treasury sponsors them, so they start right away
+  // through the linked engine task and that task's report step finishes the run.
   if (paidAgents.length > 0) {
+    if (opts.approval && opts.sponsored) {
+      run.status = "running";
+      run.approval = {
+        taskId: opts.approval.taskId,
+        ceilingUsdCents: opts.approval.ceilingUsdCents,
+        status: "approved",
+      };
+      run.spendLimitUsdCents = opts.approval.ceilingUsdCents;
+      run.note = `${run.answered} of ${freeAgents.length} free agent(s) answered. ${paidAgents.length} paid Telegraph agent(s) are sponsored by the treasury and start now (ceiling $${(opts.approval.ceilingUsdCents / 100).toFixed(2)}). Verification runs when they finish.`;
+      await emit(run);
+      return run;
+    }
     if (opts.approval) {
       run.status = "awaiting_approval";
       run.approval = {

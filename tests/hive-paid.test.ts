@@ -364,6 +364,63 @@ describe("hive paid approval gate", () => {
     expect(stored?.verification.status).toBe("not_run");
   });
 
+  it("Treasury Mode sponsors the paid asks: no approval gate, the engine runs them and the report finishes the run", async () => {
+    const runId = `hive-sponsored-${Math.random().toString(36).slice(2)}`;
+    const freePlan = planHive(QUESTION, intents);
+    const paid = await planPaidAgents({
+      uncovered: freePlan.uncovered,
+      miners: catalog,
+      deps: { probe: async () => challenge("m-top", 50) },
+    });
+    const task = await createHivePaidTask({
+      runId,
+      question: QUESTION,
+      paidAgents: paid.agents,
+      treasury: { reservationId: "res-1", runLimitCents: 50 },
+    });
+    expect(task.state).toBe("executing");
+    expect(task.permissions.requiresApproval).toBe(false);
+    expect(task.funding).toBe("treasury");
+    expect(task.spend.limitUsdCents).toBe(50);
+
+    const run = await runHive(QUESTION, intents, {
+      origin: "https://nightshift.test",
+      runId,
+      plan: mergePaidPlan(freePlan, paid.agents),
+      approval: { taskId: task.id, ceilingUsdCents: task.spend.limitUsdCents },
+      sponsored: true,
+      onProgress: (snapshot) => saveHiveRun(snapshot),
+      deps: { inProcess: false, now: () => 1_700_000_000_000 },
+    });
+    await saveHiveRun(run);
+    // Sponsored: the paid ask starts right away, never parked at the gate.
+    expect(run.status).toBe("running");
+    expect(run.approval?.status).toBe("approved");
+    expect(run.agents[0].status).toBe("pending");
+    expect(run.agents[0].paid).toBe(true);
+    expect(run.note).toMatch(/sponsored by the treasury/i);
+
+    let executed = 0;
+    setHivePaidDeps({
+      execute: async () => {
+        executed += 1;
+        return answeredOutcome("0xsignal-sponsored");
+      },
+      verifySignal: async (hash) => verified(hash),
+      verifyAnswers: async () => verificationMock(),
+    });
+    const { runTask } = await import("@/lib/engine/engine");
+    const done = await runTask(task.id, defaultDeps());
+    expect(done.state).toBe("completed");
+    expect(executed).toBe(1);
+
+    const stored = await getHiveRun(runId);
+    expect(stored?.status).toBe("completed");
+    expect(stored?.spendUsdCents).toBe(50);
+    expect(stored?.agents[0].status).toBe("answered");
+    expect(stored?.agents[0].signalVerified).toBe("verified");
+  });
+
   it("rejecting the plan spends nothing and never calls the paid rail", async () => {
     const { run, task, runId } = await setup();
     let executed = false;

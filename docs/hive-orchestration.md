@@ -78,6 +78,14 @@ approval.
   `hive_report` step reconciles the ledger against the approved ceiling, runs
   the independent Praman Desk verifier over the counted answers, and completes
   or fails the task honestly.
+- **Treasury Mode works for the Hive too**: `POST /api/hive { paid: true }`
+  passes the shared `paidRunGate`. Under Treasury Mode the gate returns a
+  treasury grant (no wallet or sign-in needed, counted per caller and against
+  the daily cap); `createHivePaidTask` receives the grant, the engine creates
+  the task as sponsored (`requiresApproval: false`, `funding: "treasury"`),
+  and `runHive` starts it with `sponsored: true` — the paid asks run right away
+  in the background and the report step finishes the run. Under user-funded
+  payments the same plan still parks at the human approval gate.
 - The Hive dashboard has an opt-in checkbox for paid agents, shows the
   approval panel (each ask, its miner, score and live price, total ceiling)
   with Approve / Reject actions calling the existing gate, and renders paid
@@ -105,13 +113,21 @@ approval.
   travelling packets, active nodes pulse, answered checks turn the edges
   solid, and the verifier node fires last. It is responsive (horizontal on
   wide screens, vertical on narrow ones) and respects reduced motion.
-- **Answer brief** (`buildHiveBrief` in `src/lib/hive/run.ts`, stored on each
-  run): one line per check and per judgement clause. Claim status comes only
-  from the independent verifier: `agree` when it verified the combined
-  answer, `conflict` when it contradicted, `unknown` otherwise. A judgement
-  clause is always `unknown` because no miner answered it. The Praman Desk
-  verifier is reachable live (it holds free-text answers with
-  `HOLD_FOR_MISSING_EVIDENCE`), and the UI shows that verdict verbatim.
+- **Answer brief** (`buildHiveBrief` in `src/lib/hive/brief.ts`, re-exported
+  from `run.ts`, stored on each run): one line per check and per judgement
+  clause. Claim status comes only from the independent verifier: `agree` when
+  it verified the combined answer, `conflict` when it contradicted, `unknown`
+  otherwise. A judgement clause is always `unknown` because no miner answered
+  it. When the live answers carry a rain probability and a temperature, a
+  judgement clause about rain gets a short derived reading of those numbers,
+  marked `derived: true` in the brief and labelled “derived · not
+  verifier-approved” in the UI. The Praman Desk verifier is reachable live (it
+  holds free-text answers with `HOLD_FOR_MISSING_EVIDENCE`), and the UI shows
+  that verdict verbatim.
+- **Minimal first screen**: the masthead, composer, live flow and brief are
+  an open layout without stacked cards; the flow draws the question, miners
+  and verifier as circles and lines (not boxes). Recent runs sit in a slim
+  rail, and “How it runs” is a collapsed disclosure.
 
 ### Step 5 — Hardening
 

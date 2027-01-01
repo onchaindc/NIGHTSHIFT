@@ -19,6 +19,7 @@ import {
 } from "@/lib/terminal/ask";
 import { createTask, type CreateTaskInput } from "@/lib/engine/engine";
 import type { PlanStep, TaskRecord, VerificationCriteria } from "@/lib/engine/types";
+import type { TreasuryGrant } from "@/lib/payments/treasury";
 import type { HiveAgentPlan, HivePlan, HiveUncoveredIntent } from "./types";
 
 /** Never plan more paid asks than this for one question. */
@@ -220,6 +221,8 @@ export interface CreateHivePaidTaskInput {
   /** Wallet owner of the plan (omitted for the operator). */
   owner?: string;
   origin?: CreateTaskInput["origin"];
+  /** Treasury Mode grant: the treasury sponsors the asks, so they start right away. */
+  treasury?: TreasuryGrant;
 }
 
 /**
@@ -264,10 +267,11 @@ export async function createHivePaidTask(input: CreateHivePaidTaskInput): Promis
     requiresApproval: true,
     origin: input.origin ?? { source: "web" },
     ...(input.owner ? { owner: input.owner } : {}),
+    ...(input.treasury ? { treasury: input.treasury } : {}),
     plan: steps,
     criteria,
     assumptions: [
-      `Paid Telegraph agents: ${input.paidAgents.length} pinned ask(s) with a hard ceiling of $${(ceiling / 100).toFixed(2)}. Nothing is signed before a human approves this exact plan.`,
+      `Paid Telegraph agents: ${input.paidAgents.length} pinned ask(s) with a hard ceiling of $${(ceiling / 100).toFixed(2)}. ${input.treasury ? "Sponsored by the NIGHTSHIFT treasury: asks start right away, each inside the run's per-run limit." : "Nothing is signed before a human approves this exact plan."}`,
       "A paid answer counts as a fact only after its node signal re-derives (keccak); a paid answer that cannot be re-derived is recorded as unverified and kept out of verification.",
     ],
   });

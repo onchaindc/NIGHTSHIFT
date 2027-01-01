@@ -329,6 +329,15 @@ describe("hive runner, verifier and store", () => {
     expect(held.brief?.length).toBe(held.plan.agents.length + 1);
     expect(held.brief?.every((b) => b.status === "unknown")).toBe(true);
     expect(held.brief?.some((b) => /Do you think/i.test(b.label))).toBe(true);
+    // The judgement clause gets a derived reading of the live numbers, clearly
+    // marked derived, and stays unknown (never verifier-approved).
+    const derived = held.brief?.find((b) => /Do you think/i.test(b.label));
+    expect(derived?.status).toBe("unknown");
+    expect(derived?.derived).toBe(true);
+    expect(derived?.text).toMatch(/40%/);
+    expect(derived?.text).toMatch(/28°C/);
+    expect(derived?.text).toMatch(/not a verifier-approved claim/i);
+    expect(derived?.source).toMatch(/derived from live answers/i);
 
     const supported = async () => ({
       verdict: "SUPPORTED",
@@ -347,6 +356,65 @@ describe("hive runner, verifier and store", () => {
     expect(verified.brief?.filter((b) => b.status === "agree").length).toBe(2);
     // A judgement clause is never marked agree: no miner answered it.
     expect(verified.brief?.find((b) => /Do you think/i.test(b.label))?.status).toBe("unknown");
+  });
+
+  it("prefers structured miner fields for the derived reading and stays honest when no rain probability exists", async () => {
+    const { buildHiveBrief } = await import("@/lib/hive/brief");
+    const base = {
+      role: "Forecast",
+      label: "Forecast",
+      minerSlug: "nightshift-forecast",
+      endpoint: "/api/miner/forecast",
+      intent: "WEATHER_FORECAST_GENERAL",
+      query: "q",
+      status: "answered" as const,
+      available: true,
+      verdict: "ok",
+      confidence: 0.9,
+      source: null,
+      latencyMs: 10,
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      error: null,
+    };
+    const brief = buildHiveBrief({
+      plan: {
+        agents: [
+          {
+            id: "agent-1",
+            role: "Forecast",
+            label: "Forecast",
+            minerSlug: "nightshift-forecast",
+            dir: "forecast",
+            endpoint: "/api/miner/forecast",
+            intent: "WEATHER_FORECAST_GENERAL",
+            query: "q",
+          },
+        ],
+        assessments: ["Do you think this temperature will make it rain?"],
+      },
+      agents: [
+        {
+          ...base,
+          agentId: "agent-1",
+          answer: "Forecast is in.",
+          raw: { precipitation_probability_pct: 5, temp_max_c: 31.2 },
+        },
+      ],
+      verification: { status: "not_run" },
+    });
+    const derived = brief.find((b) => b.derived);
+    expect(derived?.text).toMatch(/peak rain probability 5%/);
+    expect(derived?.text).toMatch(/temperature 31\.2°C/);
+    expect(derived?.text).toMatch(/Rain is unlikely/i);
+    expect(derived?.status).toBe("unknown");
+
+    const noRain = buildHiveBrief({
+      plan: { agents: [], assessments: ["Do you think this temperature will make it rain?"] },
+      agents: [{ ...base, agentId: "agent-1", answer: "It is 22°C.", raw: { temperature_c: 22 } }],
+      verification: { status: "not_run" },
+    });
+    expect(noRain[0]?.derived).toBe(true);
+    expect(noRain[0]?.text).toMatch(/No live rain probability/i);
   });
 
   it("persists runs and reads them back newest first", async () => {

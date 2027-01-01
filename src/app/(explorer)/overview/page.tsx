@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * Overview — the Hive, and only the Hive.
  *
  * The front page of the Explorer is the orchestration view: one question is
- * split into checks, real NIGHTSHIFT miners answer in parallel, and an
+ * split into checks, miners on the network answer in parallel, and an
  * independent verifier checks the answers. The old task card, playbook chips,
  * spend rail, watchlist and footer directory cards are gone.
  */

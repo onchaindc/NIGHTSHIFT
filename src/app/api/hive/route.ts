@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 
 import { fetchIntents, fetchMiners } from "@/lib/explorer/network";
 import { originFromHeaders } from "@/lib/fleet-status";
-import { requestAuthorized, userAddressFromRequest } from "@/lib/api/auth";
+import { paidRunGate } from "@/lib/api/userSpend";
+import { defaultDeps, runTask } from "@/lib/engine/engine";
 import { getHiveRun, listHiveRuns, runHive, saveHiveRun } from "@/lib/hive/run";
 import { planHive } from "@/lib/hive/plan";
 import {
@@ -31,11 +32,14 @@ import {
  * or waiting at the approval gate.
  *
  * Free agents are this deployment's own keyless /api/miner/* specialists ($0).
- * Paid agents are external Telegraph miners only for uncovered intents, only
- * when `paid: true` is asked for by an operator or signed-in wallet, and only
- * after the approved engine task starts them.
+ * Paid agents are external Telegraph miners only for uncovered intents and only
+ * when `paid: true` is asked for. The shared paid-run gate decides the mode:
+ * under Treasury Mode the treasury sponsors the asks and they start right away
+ * (sponsored, capped per run and per day); under user-funded payments the plan
+ * stops at the human approval gate. Nothing is signed without either.
  */
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const MAX_QUESTION = 1000;
@@ -62,21 +66,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const paidRequested = body.paid === true;
 
-  // Paid planning can create a task that spends, so it needs an identity that
-  // can later approve it: the operator or a signed-in wallet user. Free runs
-  // stay open to everyone.
-  const operator = requestAuthorized(req);
-  const userAddress = userAddressFromRequest(req);
-  if (paidRequested && !operator && !userAddress) {
-    return NextResponse.json(
-      {
-        error:
-          'sign in with your wallet to plan paid Telegraph agents; the paid plan stops at the approval gate and can only be approved by its owner or the operator. Free runs stay open to everyone.',
-      },
-      { status: 401 },
-    );
-  }
-
   const intentsOutcome = await fetchIntents();
   const intents = intentsOutcome.status === "ok" ? intentsOutcome.payload : [];
   const origin = originFromHeaders(req.headers);
@@ -94,6 +83,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         const paid = await planPaidAgents({ uncovered: freePlan.uncovered, miners: minersOutcome.payload });
         if (paid.agents.length > 0) {
           const ceiling = paidCeilingCents(paid.agents);
+          // The shared gate decides the mode: Treasury Mode sponsors the asks
+          // (no wallet needed, no approval gate) under the daily allowance;
+          // user-funded payments require a signed-in wallet with credit and
+          // still park at the approval gate below.
+          const gate = await paidRunGate(req, "paid Telegraph agents in the hive", ceiling);
+          if (gate.kind === "deny") {
+            return NextResponse.json({ error: gate.error }, { status: gate.status });
+          }
+          const treasury = gate.treasury;
+          const owner = gate.userAddress;
           let task;
           try {
             task = await createHivePaidTask({
@@ -101,7 +100,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
               question,
               paidAgents: paid.agents,
               origin: { source: "web" },
-              ...(operator ? {} : { owner: userAddress as string }),
+              ...(owner ? { owner } : {}),
+              ...(treasury ? { treasury } : {}),
             });
           } catch (err) {
             return NextResponse.json(
@@ -114,16 +114,39 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             origin,
             runId,
             plan: mergedPlan,
-            approval: { taskId: task.id, ceilingUsdCents: ceiling },
+            approval: { taskId: task.id, ceilingUsdCents: task.spend.limitUsdCents },
+            ...(treasury ? { sponsored: true } : {}),
             onProgress: (snapshot) => saveHiveRun(snapshot),
           });
           await saveHiveRun(run);
+          if (treasury && task.state === "executing") {
+            // Sponsored: the paid asks run now in the background. after() keeps
+            // the run alive on serverless; outside a request scope it proceeds
+            // on its own (tests, boot).
+            const startPaid = () => {
+              runTask(task.id, defaultDeps()).catch((err) =>
+                console.error("hive sponsored run failed:", err instanceof Error ? err.message : err),
+              );
+            };
+            try {
+              after(startPaid);
+            } catch {
+              startPaid();
+            }
+          }
           return NextResponse.json(
             {
               run,
               task,
-              paid: { planned: paid.agents.length, skipped: paid.skipped, ceilingUsdCents: ceiling },
-              note: "awaiting_approval: no paid ask starts until the operator or task owner approves the plan via POST /api/tasks/:id/action {action:'approve'}",
+              paid: {
+                planned: paid.agents.length,
+                skipped: paid.skipped,
+                ceilingUsdCents: task.spend.limitUsdCents,
+                sponsored: treasury ? true : false,
+              },
+              note: treasury
+                ? "sponsored: the treasury pays for these asks; they start right away and the run updates live"
+                : "awaiting_approval: no paid ask starts until the operator or task owner approves the plan via POST /api/tasks/:id/action {action:'approve'}",
             },
             { status: 201 },
           );

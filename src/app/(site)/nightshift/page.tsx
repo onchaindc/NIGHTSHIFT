@@ -342,7 +342,7 @@ export default async function LandingPage() {
       {intel?.latest?.state === "completed" && intel.latest.result && (
         <section className="border-b border-edge bg-panel/40">
           <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
-            <p className="x-tag">LATEST VERIFIED OUTCOME · REAL RECORD</p>
+            <p className="x-tag">LATEST VERIFIED OUTCOME · ON-CHAIN RECORD</p>
             <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_260px] lg:items-start">
               <div>
                 <h3 className="text-[18px] font-medium leading-snug text-ink">
