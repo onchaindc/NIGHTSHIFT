@@ -108,7 +108,11 @@ function normalizeText(value: string): string {
 function buildAgentQuery(clause: string, full: string, intentId: string, sharedPlace: string | null): string {
   let text = (clause.length >= 8 ? clause : full).trim();
   const hasPlace = extractSharedPlace(text) !== null;
-  if (!hasPlace && sharedPlace) {
+  const weatherIntent = /WEATHER/i.test(intentId);
+  const weatherClause = RAIN_WORD_RE.test(clause) || /weather|temperature|rain|forecast/i.test(clause);
+  // A shared place ("in Nigeria") carries only into clauses that need one,
+  // such as weather. Crypto and CVE lookups must not inherit a place.
+  if (!hasPlace && sharedPlace && (weatherIntent || weatherClause)) {
     text = `${text.replace(/[?.!]+$/, "")} in ${sharedPlace}`;
   }
   if (

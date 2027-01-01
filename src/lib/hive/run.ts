@@ -14,6 +14,7 @@ import { NextRequest } from "next/server";
 
 import type { NetworkIntent } from "@/lib/explorer/network";
 import { verifyOutputWithPraman } from "@/lib/praman";
+import { verifyWithLlm, llmVerifierProvider } from "@/lib/hive/llm-verify";
 import { persistence } from "@/lib/storage";
 import { fleetHandler } from "./fleet-handlers";
 import { planHive } from "./plan";
@@ -63,6 +64,9 @@ export function defaultHiveDeps(): HiveDeps {
     fetchImpl: fetch,
     inProcess: true,
     verify: async (input) => {
+      if (llmVerifierProvider()) {
+        return verifyWithLlm(input);
+      }
       const result = await verifyOutputWithPraman(input);
       return {
         verdict: result.verdict,

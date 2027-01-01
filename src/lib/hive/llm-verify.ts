@@ -1,0 +1,165 @@
+/**
+ * Optional LLM verification layer for the Hive.
+ *
+ * The Praman Desk verifier is a compliance verifier that fails closed unless
+ * the supplied evidence matches its own schema, so it always returns HOLD for
+ * weather/crypto/CVE claims. When a Grok or Gemini key is configured, the Hive
+ * can instead ask that model to check the combined miner answers and return a
+ * real verdict. Without a key this module reports "not configured" honestly and
+ * the Hive falls back to the Praman Desk verifier.
+ */
+
+export interface LlmVerifierInput {
+  question: string;
+  answer: string;
+}
+
+export interface LlmVerifierOutput {
+  verdict: string;
+  approved: boolean;
+  summary: string | null;
+  reason: string | null;
+  model: string | null;
+  minerId: string | null;
+  counts: { verified: number; contradicted: number; missingEvidence: number } | null;
+}
+
+function env(name: string): string | null {
+  const v = process.env[name]?.trim();
+  return v ? v : null;
+}
+
+export function llmVerifierProvider(): "grok" | "gemini" | null {
+  if (env("GROK_API_KEY")) return "grok";
+  if (env("GEMINI_API_KEY")) return "gemini";
+  return null;
+}
+
+function grokModel(): string {
+  return env("GROK_MODEL") ?? "grok-3-mini";
+}
+
+function geminiModel(): string {
+  return env("GEMINI_MODEL") ?? "gemini-2.0-flash";
+}
+
+const SYSTEM_PROMPT =
+  "You verify a combined set of miner answers against a question. " +
+  "Reply with JSON only, no prose, in this exact shape: " +
+  '{"verdict":"VERIFIED"|"CONTRADICTED"|"HOLD","approved":boolean,' +
+  '"counts":{"verified":number,"contradicted":number,"missingEvidence":number},' +
+  '"summary":string,"reason":string}. ' +
+  "VERIFIED means the answers support the question. CONTRADICTED means they conflict with it. " +
+  "HOLD means the evidence is insufficient. approved is true only for VERIFIED. " +
+  "Counts are over the individual claims in the answers.";
+
+function parseJson(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  try {
+    return JSON.parse(candidate) as Record<string, unknown>;
+  } catch {
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+function normalizeCounts(raw: unknown): { verified: number; contradicted: number; missingEvidence: number } {
+  const c = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return { verified: n(c.verified), contradicted: n(c.contradicted), missingEvidence: n(c.missingEvidence) };
+}
+
+async function callGrok(input: LlmVerifierInput, fetchImpl: typeof fetch): Promise<LlmVerifierOutput> {
+  const key = env("GROK_API_KEY")!;
+  const model = grokModel();
+  const res = await fetchImpl("https://api.x.ai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}` },
+      ],
+      temperature: 0,
+      response_format: { type: "json_object" },
+    }),
+    signal: AbortSignal.timeout(30_000),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Grok verifier returned HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const content = body.choices?.[0]?.message?.content ?? "";
+  const parsed = parseJson(content);
+  if (!parsed) throw new Error("Grok verifier returned non-JSON content.");
+  const verdict = typeof parsed.verdict === "string" ? parsed.verdict.toUpperCase() : "HOLD";
+  const approved = parsed.approved === true && verdict === "VERIFIED";
+  return {
+    verdict,
+    approved,
+    summary: typeof parsed.summary === "string" ? parsed.summary : null,
+    reason: typeof parsed.reason === "string" ? parsed.reason : null,
+    model: `grok:${model}`,
+    minerId: null,
+    counts: normalizeCounts(parsed.counts),
+  };
+}
+
+async function callGemini(input: LlmVerifierInput, fetchImpl: typeof fetch): Promise<LlmVerifierOutput> {
+  const key = env("GEMINI_API_KEY")!;
+  const model = geminiModel();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const res = await fetchImpl(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}` }] }],
+      generationConfig: { temperature: 0, responseMimeType: "application/json" },
+    }),
+    signal: AbortSignal.timeout(30_000),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Gemini verifier returned HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  const body = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+  const content = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+  const parsed = parseJson(content);
+  if (!parsed) throw new Error("Gemini verifier returned non-JSON content.");
+  const verdict = typeof parsed.verdict === "string" ? parsed.verdict.toUpperCase() : "HOLD";
+  const approved = parsed.approved === true && verdict === "VERIFIED";
+  return {
+    verdict,
+    approved,
+    summary: typeof parsed.summary === "string" ? parsed.summary : null,
+    reason: typeof parsed.reason === "string" ? parsed.reason : null,
+    model: `gemini:${model}`,
+    minerId: null,
+    counts: normalizeCounts(parsed.counts),
+  };
+}
+
+export async function verifyWithLlm(
+  input: LlmVerifierInput,
+  fetchImpl: typeof fetch = fetch,
+): Promise<LlmVerifierOutput> {
+  const provider = llmVerifierProvider();
+  if (provider === "grok") return callGrok(input, fetchImpl);
+  if (provider === "gemini") return callGemini(input, fetchImpl);
+  throw new Error("No LLM verifier is configured: set GROK_API_KEY or GEMINI_API_KEY.");
+}

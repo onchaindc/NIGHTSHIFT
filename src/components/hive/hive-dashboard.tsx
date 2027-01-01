@@ -636,7 +636,7 @@ function VerifierBlock({ run }: { run: HiveRun }) {
             <ShieldCheck size={12} className="shrink-0 text-teal" aria-hidden />
             Verifier
             <span className="text-[10.5px] font-normal text-ink-faint">
-              {verification.verifier ?? "Praman Desk verifier"} · independent · $0
+              {verification.verifier ?? "independent verifier"} · independent · $0
             </span>
           </p>
         </div>
@@ -914,6 +914,18 @@ export function HiveDashboard() {
   const [deciding, setDeciding] = useState(false);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentModeInfo | null>(null);
+  const [showAllRuns, setShowAllRuns] = useState(false);
+  const [minerScores, setMinerScores] = useState<{
+    totalMiners: number;
+    scoredMiners: number;
+    unscoredMiners: number;
+    scoreRows: number;
+    scoredIntents: number;
+    latestEpoch: number | null;
+    tape: Array<{ intent: string; label: string; minerName: string; minerSlug: string; score: number; rank: number | null; epoch: number | null }>;
+  } | null>(null);
+  const [scoresOpen, setScoresOpen] = useState(false);
+  const [scoresLoading, setScoresLoading] = useState(false);
   const knownIdsRef = useRef<Set<string>>(new Set());
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeRun?.id ?? null;
@@ -957,6 +969,22 @@ export function HiveDashboard() {
   }, []);
 
   const treasury = payments?.active === true;
+
+  const fetchScores = useCallback(async () => {
+    if (scoresLoading || minerScores) return;
+    setScoresLoading(true);
+    try {
+      const res = await fetch("/api/miners/scores", { cache: "no-store" });
+      if (res.ok) {
+        const body = (await res.json()) as typeof minerScores;
+        setMinerScores(body);
+      }
+    } catch {
+      // leave unavailable
+    } finally {
+      setScoresLoading(false);
+    }
+  }, [scoresLoading, minerScores]);
 
   const live = submitting || isInFlight(activeRun);
 
@@ -1068,6 +1096,12 @@ export function HiveDashboard() {
             <textarea
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
               rows={2}
               placeholder="Ask a question for the hive…"
               className="block w-full resize-none border-0 border-b border-edge-strong bg-transparent px-0 py-1 font-display text-[17px] leading-snug text-ink outline-none transition-colors placeholder:text-ink-faint focus:border-teal"
@@ -1176,8 +1210,9 @@ export function HiveDashboard() {
                 No stored runs yet. A run appears here as soon as it starts.
               </p>
             ) : (
-              <ul className="divide-y divide-edge">
-                {runs.map((run) => {
+              <>
+                <ul className="divide-y divide-edge">
+                {runs.slice(0, showAllRuns ? runs.length : 5).map((run) => {
                   const meta = RUN_META[run.status];
                   const selected = activeRun?.id === run.id;
                   return (
@@ -1208,8 +1243,56 @@ export function HiveDashboard() {
                   );
                 })}
               </ul>
+              {runs.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRuns((v) => !v)}
+                  className="mt-2 text-[11px] font-medium text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-ink"
+                >
+                  {showAllRuns ? "Show fewer" : `Show all ${runs.length} runs`}
+                </button>
+              )}
+              </>
             )}
           </section>
+
+          <details
+            className="border-t border-edge pt-2"
+            onToggle={(e) => {
+              if ((e.target as HTMLDetailsElement).open) {
+                setScoresOpen(true);
+                void fetchScores();
+              }
+            }}
+          >
+            <summary className="flex cursor-pointer items-center justify-between text-[11px] font-medium tracking-[0.1em] text-ink-faint">
+              Miner scores on the network
+              <span className="x-chev" aria-hidden />
+            </summary>
+            <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed text-ink-soft">
+              {scoresLoading && <p className="text-ink-faint">Reading the node catalog…</p>}
+              {!scoresLoading && !minerScores && <p className="text-ink-faint">Scores unavailable right now.</p>}
+              {minerScores && (
+                <>
+                  <p className="text-ink-faint">
+                    {minerScores.scoredMiners} of {minerScores.totalMiners} miners scored · {minerScores.scoreRows} score rows ·{" "}
+                    {minerScores.scoredIntents} question types · latest epoch {minerScores.latestEpoch ?? "—"}
+                  </p>
+                  <ul className="divide-y divide-edge">
+                    {minerScores.tape.slice(0, 8).map((t) => (
+                      <li key={`${t.intent}-${t.minerSlug}`} className="flex items-baseline justify-between gap-2 py-1">
+                        <span className="min-w-0 truncate">
+                          <span className="font-medium text-ink">{t.label}</span>{" "}
+                          <span className="text-ink-faint">{t.minerName}</span>
+                        </span>
+                        <span className="tabular shrink-0 text-ink-soft">{t.score.toFixed(3)}{t.rank != null ? ` · #${t.rank}` : ""}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </details>
 
           <details className="border-t border-edge pt-2">
             <summary className="flex cursor-pointer items-center justify-between text-[11px] font-medium tracking-[0.1em] text-ink-faint">
@@ -1226,8 +1309,8 @@ export function HiveDashboard() {
                 Refusals and failures stay visible.
               </li>
               <li>
-                <span className="font-medium text-ink">3 · Verify.</span> The independent Praman Desk verifier checks
-                the combined answers. If it holds or cannot be reached, the brief says so.
+                <span className="font-medium text-ink">3 · Verify.</span> An independent verifier (Grok or Gemini when a key is set,
+                otherwise the Praman Desk verifier) checks the combined answers. If it holds or cannot be reached, the brief says so.
               </li>
               <li>
                 <span className="font-medium text-ink">4 · Paid.</span> Uncovered intents can use external Telegraph
