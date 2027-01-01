@@ -72,6 +72,8 @@ interface PricedCandidate {
 export async function planPaidAgents(args: {
   uncovered: HiveUncoveredIntent[];
   miners: NetworkMiner[];
+  /** The caller's wallet address, when signed in: their own miners rank first. */
+  preferWallet?: string | null;
   deps?: Partial<PaidPlannerDeps>;
 }): Promise<PaidPlanResult> {
   if (args.uncovered.length === 0 || args.miners.length === 0) {
@@ -86,7 +88,7 @@ export async function planPaidAgents(args: {
 
   const priced = await Promise.all(
     targets.map(async (uncovered): Promise<PricedCandidate | null> => {
-      const ranked = rankMinersForIntent(candidates, uncovered.intent);
+      const ranked = rankMinersForIntent(candidates, uncovered.intent, args.preferWallet ?? null);
       if (ranked.length === 0) {
         skipped.push({
           intent: uncovered.intent,

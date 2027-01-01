@@ -181,8 +181,13 @@ function latestScoreFor(miner: NetworkMiner, intent: string): MinerScore | null 
  * without a score for the intent is listed after scored miners by reported
  * volume, never ranked as if it had a score.
  */
-export function rankMinersForIntent(miners: NetworkMiner[], intent: string): RankedMiner[] {
+export function rankMinersForIntent(
+  miners: NetworkMiner[],
+  intent: string,
+  preferredWallet?: string | null,
+): RankedMiner[] {
   const wanted = intent.toUpperCase();
+  const wantedWallet = preferredWallet?.toLowerCase() ?? null;
   const ranked = miners
     .filter((m) => (m.supported_intents ?? []).some((i) => i.toUpperCase() === wanted))
     .map((miner): RankedMiner => {
@@ -197,6 +202,13 @@ export function rankMinersForIntent(miners: NetworkMiner[], intent: string): Ran
       };
     });
   return ranked.sort((a, b) => {
+    // Prefer the caller's own miners when they serve this intent, so a paid
+    // run pays the user's miners first.
+    if (wantedWallet) {
+      const aOwn = a.miner.wallet_address?.toLowerCase() === wantedWallet;
+      const bOwn = b.miner.wallet_address?.toLowerCase() === wantedWallet;
+      if (aOwn !== bOwn) return aOwn ? -1 : 1;
+    }
     const aScored = a.score !== null;
     const bScored = b.score !== null;
     if (aScored !== bScored) return aScored ? -1 : 1;

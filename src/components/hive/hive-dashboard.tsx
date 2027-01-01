@@ -1265,7 +1265,7 @@ export function HiveDashboard() {
             type="button"
             onClick={() => void submit()}
             disabled={submitting || question.trim().length === 0}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-teal px-4 py-2 text-[13px] font-semibold text-night shadow-sm transition-colors hover:bg-teal-deep disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-2.5 rounded-xl bg-gradient-to-br from-teal to-[#0ea5a0] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_-4px_rgba(45,212,191,0.45)] ring-1 ring-white/10 transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_18px_-4px_rgba(45,212,191,0.55)] active:translate-y-0 disabled:translate-y-0 disabled:opacity-50"
           >
             {submitting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Play size={14} aria-hidden />}
             {submitting ? "Running…" : allowPaid ? "Run · paid if needed" : "Run"}
