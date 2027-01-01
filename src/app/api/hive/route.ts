@@ -7,7 +7,7 @@ import { originFromHeaders } from "@/lib/fleet-status";
 import { paidRunGate } from "@/lib/api/userSpend";
 import { userAddressFromRequest } from "@/lib/api/auth";
 import { visitorIdFromRequest } from "@/lib/payments/treasury";
-import { defaultDeps, runTask } from "@/lib/engine/engine";
+import { approveTask, defaultDeps } from "@/lib/engine/engine";
 import { getHiveRun, listHiveRuns, runHive, saveHiveRun } from "@/lib/hive/run";
 import { planHive } from "@/lib/hive/plan";
 import {
@@ -122,25 +122,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
             runId,
             owner,
             plan: mergedPlan,
-            approval: { taskId: task.id, ceilingUsdCents: task.spend.limitUsdCents },
             ...(treasury ? { sponsored: true } : {}),
             onProgress: (snapshot) => saveHiveRun(snapshot),
           });
           await saveHiveRun(run);
-          if (treasury && task.state === "executing") {
-            // Sponsored: the paid asks run now in the background. after() keeps
-            // the run alive on serverless; outside a request scope it proceeds
-            // on its own (tests, boot).
-            const startPaid = () => {
-              runTask(task.id, defaultDeps()).catch((err) =>
-                console.error("hive sponsored run failed:", err instanceof Error ? err.message : err),
-              );
-            };
-            try {
-              after(startPaid);
-            } catch {
-              startPaid();
-            }
+          // Auto-approve and run in the background: no human approval gate.
+          // Treasury-sponsored and wallet-funded paid asks both start right
+          // away; after() keeps the run alive on serverless.
+          const startPaid = () => {
+            approveTask(task.id, defaultDeps()).catch((err) =>
+              console.error("hive paid run failed:", err instanceof Error ? err.message : err),
+            );
+          };
+          try {
+            after(startPaid);
+          } catch {
+            startPaid();
           }
           return NextResponse.json(
             {
@@ -154,7 +151,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
               },
               note: treasury
                 ? "sponsored: the treasury pays for these asks; they start right away and the run updates live"
-                : "awaiting_approval: no paid ask starts until the operator or task owner approves the plan via POST /api/tasks/:id/action {action:'approve'}",
+                : "paid: the asks run now from the deployment wallet; the run updates live",
             },
             { status: 201 },
           );

@@ -275,7 +275,7 @@ export async function createHivePaidTask(input: CreateHivePaidTaskInput): Promis
     plan: steps,
     criteria,
     assumptions: [
-      `Paid Telegraph agents: ${input.paidAgents.length} pinned ask(s) with a hard ceiling of $${(ceiling / 100).toFixed(2)}. ${input.treasury ? "Sponsored by the NIGHTSHIFT treasury: asks start right away, each inside the run's per-run limit." : "Nothing is signed before a human approves this exact plan."}`,
+      `Paid Telegraph agents: ${input.paidAgents.length} pinned ask(s) with a hard ceiling of $${(ceiling / 100).toFixed(2)}. ${input.treasury ? "Sponsored by the NIGHTSHIFT treasury: asks start right away, each inside the run's per-run limit." : "Pays automatically from the deployment wallet once the plan is approved; each ask is re-checked against the live offer before signing."}`,
       "A paid answer counts as a fact only after its node signal re-derives (keccak); a paid answer that cannot be re-derived is recorded as unverified and kept out of verification.",
     ],
   });
