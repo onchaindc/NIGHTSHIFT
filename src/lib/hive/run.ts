@@ -230,7 +230,7 @@ export async function verifyAnswers(
   const answered = agents.filter((a) => a.status === "answered" && a.answer);
   const provider = llmVerifierProvider();
   const defaultVerifier =
-    provider === "grok" ? "Grok verifier" : provider === "gemini" ? "Gemini verifier" : "Praman Desk verifier";
+    provider === "groq" ? "Groq verifier" : provider === "gemini" ? "Gemini verifier" : "Praman Desk verifier";
   const blank = {
     verdict: null,
     summary: null,
@@ -267,8 +267,8 @@ export async function verifyAnswers(
       summary: output.summary,
       reason: output.reason,
       verifier:
-        output.model?.startsWith("grok:")
-          ? "Grok verifier"
+        output.model?.startsWith("groq:")
+          ? "Groq verifier"
           : output.model?.startsWith("gemini:")
             ? "Gemini verifier"
             : output.model
@@ -283,8 +283,8 @@ export async function verifyAnswers(
     const errText = err instanceof Error ? err.message : String(err);
     const verifierLabel = /gemini/i.test(errText)
       ? "Gemini verifier"
-      : /grok/i.test(errText)
-        ? "Grok verifier"
+      : /groq/i.test(errText)
+        ? "Groq verifier"
         : defaultVerifier;
     return {
       ...blank,

@@ -51,8 +51,12 @@ function groqModel(): string {
   return env("GROQ_MODEL") ?? env("GROK_MODEL") ?? "openai/gpt-oss-120b";
 }
 
-function geminiModel(): string {
-  return env("GEMINI_MODEL") ?? "gemini-3.8-flash";
+function geminiModels(): string[] {
+  const configured = env("GEMINI_MODEL");
+  if (configured) return [configured];
+  // Try several models: Gemini's availability changes often (models retire or
+  // get overloaded). Fall through to the next on 404/503.
+  return ["gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemma-4-31b-it", "gemini-3.8-flash"];
 }
 
 const SYSTEM_PROMPT =
@@ -132,38 +136,54 @@ async function callGroq(input: LlmVerifierInput, fetchImpl: typeof fetch): Promi
 
 async function callGemini(input: LlmVerifierInput, fetchImpl: typeof fetch): Promise<LlmVerifierOutput> {
   const key = env("GEMINI_API_KEY")!;
-  const model = geminiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-  const res = await fetchImpl(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}\n\nEvidence (JSON):\n${JSON.stringify(input.evidence ?? [], null, 2)}` }] }],
-      generationConfig: { temperature: 0, responseMimeType: "application/json" },
-    }),
-    signal: AbortSignal.timeout(30_000),
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Gemini verifier returned HTTP ${res.status}: ${text.slice(0, 200)}`);
+  const models = geminiModels();
+  const errors: string[] = [];
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: "user", parts: [{ text: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}\n\nEvidence (JSON):\n${JSON.stringify(input.evidence ?? [], null, 2)}` }] }],
+          generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        }),
+        signal: AbortSignal.timeout(30_000),
+        cache: "no-store",
+      });
+    } catch (err) {
+      errors.push(`${model}: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      errors.push(`${model}: HTTP ${res.status} ${text.slice(0, 120)}`);
+      // retry next model on 404/503/429
+      if (res.status === 404 || res.status === 503 || res.status === 429) continue;
+      throw new Error(`Gemini verifier returned HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+    const body = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+    const content = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    const parsed = parseJson(content);
+    if (!parsed) {
+      errors.push(`${model}: non-JSON content`);
+      continue;
+    }
+    const verdict = typeof parsed.verdict === "string" ? parsed.verdict.toUpperCase() : "HOLD";
+    const approved = parsed.approved === true && verdict === "VERIFIED";
+    return {
+      verdict,
+      approved,
+      summary: typeof parsed.summary === "string" ? parsed.summary : null,
+      reason: typeof parsed.reason === "string" ? parsed.reason : null,
+      model: `gemini:${model}`,
+      minerId: null,
+      counts: normalizeCounts(parsed.counts),
+    };
   }
-  const body = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-  const content = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-  const parsed = parseJson(content);
-  if (!parsed) throw new Error("Gemini verifier returned non-JSON content.");
-  const verdict = typeof parsed.verdict === "string" ? parsed.verdict.toUpperCase() : "HOLD";
-  const approved = parsed.approved === true && verdict === "VERIFIED";
-  return {
-    verdict,
-    approved,
-    summary: typeof parsed.summary === "string" ? parsed.summary : null,
-    reason: typeof parsed.reason === "string" ? parsed.reason : null,
-    model: `gemini:${model}`,
-    minerId: null,
-    counts: normalizeCounts(parsed.counts),
-  };
+  throw new Error(`Gemini verifier failed for all models: ${errors.join(" | ")}`);
 }
 
 export async function verifyWithLlm(

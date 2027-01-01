@@ -1375,7 +1375,7 @@ export function HiveDashboard() {
                 Refusals and failures stay visible.
               </li>
               <li>
-                <span className="font-medium text-ink">3 · Verify.</span> An independent verifier (Grok or Gemini when a key is set,
+                <span className="font-medium text-ink">3 · Verify.</span> An independent verifier (Groq or Gemini when a key is set,
                 otherwise the Praman Desk verifier) checks the combined answers. If it holds or cannot be reached, the brief says so.
               </li>
               <li>
