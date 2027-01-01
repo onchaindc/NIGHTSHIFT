@@ -8,7 +8,11 @@ const ROUTES: Array<{ path: string; priority: number }> = [
   { path: "/miners", priority: 0.9 },
   { path: "/terminal", priority: 0.9 },
   { path: "/minds", priority: 0.9 },
-  { path: "/investigations", priority: 0.6 },
+  // The Desk is the merged section for the old Investigations hub and Buyer
+  // Desk; /investigations redirects there, so it is not listed separately.
+  { path: "/desk", priority: 0.7 },
+  { path: "/buyer", priority: 0.6 },
+  { path: "/assurance", priority: 0.6 },
   { path: "/overview", priority: 0.6 },
   { path: "/minds/counterparty", priority: 0.9 },
   { path: "/minds/bitcoin-mining", priority: 0.9 },
