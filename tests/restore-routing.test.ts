@@ -224,13 +224,13 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect((nav as { SECONDARY_NAV?: unknown }).SECONDARY_NAV).toBeUndefined();
   });
 
-  it("Reliability keeps its own page and the Answer Board stays free of the old operational cards", () => {
+  it("Reliability keeps its own page and the Overview stays free of the old operational cards", () => {
     const overview = src("src/app/(explorer)/overview/page.tsx");
-    // The Overview is the live Answer Board now; the Service Assurance card
-    // moved off it rather than returning as another dashboard tile.
+    // The Overview is the Hive now; the Service Assurance card and the old
+    // operational tiles do not return to it.
     expect(overview).not.toContain("collectFleet");
     expect(overview).not.toContain('aria-label="Service assurance"');
-    expect(overview).toContain('href="/reliability"');
+    expect(existsSync("src/app/(explorer)/reliability/page.tsx")).toBe(true);
     const header = src("src/components/explorer/explorer-header.tsx");
     expect(header).not.toContain("SECONDARY_NAV");
     expect(header).not.toContain("/reliability");
@@ -293,45 +293,28 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(workRedirect).toContain('destination: "/investigations"');
   });
 
-  it("Overview is the task-first Work today page, not the old Answer Board", () => {
+  it("Overview is the Hive only — no task card, rail, or old footer links", () => {
     const overview = src("src/app/(explorer)/overview/page.tsx");
-    // The page opens on the work: a task, a plan preview with each check's
-    // miner and list price, a free dry run, and a paid run that only leaves
-    // through the Desk's approval gate.
-    expect(overview).toContain("WorkToday");
-    expect(overview).toContain("OverviewRail");
+    // The page opens on the Hive: one question, parallel miners, one verifier.
+    expect(overview).toContain("HiveDashboard");
     expect(overview).toContain('dynamic = "force-dynamic"');
-    expect(overview).toContain("/investigations");
-    expect(overview).toContain("/buyer");
-    expect(overview).toContain("/money");
-    // Network readiness, the live-answer gallery and the two-miner demo are
-    // Anjoman's catalog and the desks' job — the Overview no longer reads the
-    // live miner catalog or the signal feed.
+    expect(overview).not.toContain("WorkToday");
+    expect(overview).not.toContain("OverviewRail");
+    expect(overview).not.toContain("What do you need done");
     expect(overview).not.toContain("fetchMiners");
     expect(overview).not.toContain("fetchIntents");
-    expect(overview).not.toContain("fetchLiveOffer");
     expect(overview).not.toContain("loadLiveAnswers");
-    expect(overview).not.toContain("The Answer Board");
-    const work = src("src/components/overview/work-today.tsx");
-    expect(work).toContain("What do you need done?");
-    expect(work).toContain("Plan preview · dry run · nothing paid");
-    expect(work).toContain("Modelled at list price — not earnings");
-    expect(work).toContain("Run plan");
-    expect(work).toContain("Save as watch");
-    // An empty task shows the empty state instead of a payable-looking plan.
-    expect(work).toContain("Type a task to see the plan");
-    const rail = src("src/components/overview/overview-rail.tsx");
-    expect(rail).toContain("SPEND TODAY");
-    expect(rail).toContain("NEEDS ATTENTION");
-    expect(rail).toContain("WATCHLIST · WHAT CHANGED");
-    // The needs-attention link targets the live activity page, not the retired
-    // /tasks route; the watchlist can remove and clear items and says that
-    // scheduled re-checks are a Protocol Watch feature.
-    expect(rail).toContain('href="/activity"');
-    expect(rail).not.toContain('href="/tasks"');
-    expect(rail).toContain("Clear all");
-    expect(rail).toContain("Remove watch");
-    expect(rail).toContain("Scheduled re-checks are a Protocol Watch feature");
+    // The old Overview components are removed, not left as dead code.
+    expect(existsSync("src/components/overview/work-today.tsx")).toBe(false);
+    expect(existsSync("src/components/overview/overview-rail.tsx")).toBe(false);
+    // The Hive itself carries the plain header and the live flow graph, and
+    // drops the old marketing wording.
+    const hive = src("src/components/hive/hive-dashboard.tsx");
+    expect(hive).toContain("One question. Several miners. One checked answer.");
+    expect(hive).toContain("HiveGraph");
+    expect(hive).toContain("Brief");
+    expect(hive).not.toContain("team of miners");
+    expect(hive).not.toContain("fans out");
     // The stale pre-pivot redirect no longer shadows the page.
     const config = src("next.config.ts");
     expect(config).not.toContain('source: "/overview"');

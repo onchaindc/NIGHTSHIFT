@@ -20,6 +20,8 @@ import { planHive } from "./plan";
 import type {
   HiveAgentPlan,
   HiveAgentResult,
+  HiveBriefItem,
+  HiveClaimStatus,
   HivePlan,
   HiveRun,
   HiveVerification,
@@ -294,6 +296,53 @@ export interface RunHiveOptions {
   approval?: { taskId: string; ceilingUsdCents: number };
 }
 
+/**
+ * Build the final answer brief: one line per planned check plus one line per
+ * judgement clause. Claim status comes from the independent verifier only:
+ * agree when it verified the combined answer, conflict when it contradicted,
+ * unknown otherwise. Nothing is marked agree without the verifier.
+ */
+export function buildHiveBrief(
+  run: Pick<HiveRun, "plan" | "agents" | "verification">,
+): HiveBriefItem[] {
+  const verification = run.verification;
+  const claimStatus: HiveClaimStatus =
+    verification.status === "verified" ? "agree" : verification.status === "contradicted" ? "conflict" : "unknown";
+  const resultById = new Map(run.agents.map((a) => [a.agentId, a]));
+  const items: HiveBriefItem[] = [];
+  for (const planAgent of run.plan.agents) {
+    const agent = resultById.get(planAgent.id);
+    if (!agent) continue;
+    let text: string;
+    if (agent.status === "answered" || agent.status === "unverified") {
+      text = agent.answer ?? "No answer text was returned.";
+    } else if (agent.status === "refused") {
+      text = agent.error ?? agent.answer ?? "The miner refused this ask.";
+    } else if (agent.status === "unavailable") {
+      text = agent.error ?? "The miner did not answer.";
+    } else if (agent.status === "pending") {
+      text = agent.paid ? "Waiting for approval at the gate." : "Not started yet.";
+    } else {
+      text = "Running.";
+    }
+    items.push({
+      label: agent.role,
+      status: agent.status === "answered" ? claimStatus : "unknown",
+      text,
+      source: agent.paid ? `Telegraph miner ${agent.minerId ?? agent.minerSlug}` : planAgent.minerSlug,
+    });
+  }
+  for (const clause of run.plan.assessments ?? []) {
+    items.push({
+      label: clause,
+      status: "unknown",
+      text: "No miner answers judgement questions directly. The live answers above are the inputs the verifier checks.",
+      source: "hive",
+    });
+  }
+  return items;
+}
+
 function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult {
   return {
     agentId: agent.id,
@@ -339,6 +388,7 @@ export async function runHive(
   const createdAt = new Date(deps.now()).toISOString();
   const snapshot = (run: HiveRun): HiveRun => JSON.parse(JSON.stringify(run)) as HiveRun;
   const emit = async (run: HiveRun): Promise<void> => {
+    run.brief = buildHiveBrief(run);
     if (opts.onProgress) await opts.onProgress(snapshot(run));
   };
 

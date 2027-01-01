@@ -26,6 +26,7 @@ import {
   type VerifyOutcome,
 } from "@/lib/terminal/ask";
 import {
+  buildHiveBrief,
   defaultHiveDeps,
   getHiveRun,
   saveHiveRun,
@@ -75,6 +76,12 @@ async function event(
   });
   task.updatedAt = hivePaidDeps.now();
   await saveTask(task);
+}
+
+/** Persist a run with its answer brief rebuilt from the current state. */
+async function saveRun(run: HiveRun): Promise<void> {
+  run.brief = buildHiveBrief(run);
+  await saveHiveRun(run);
 }
 
 function parseTarget(stepTarget: string | undefined): { runId?: string; agentId?: string } {
@@ -167,7 +174,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
     checkedAt: new Date(startedAt).toISOString(),
   };
   run.note = `Paying Telegraph miner ${minerLabel} for ${planAgent.intent}…`;
-  await saveHiveRun(run);
+  await saveRun(run);
   await event(
     task,
     "step_started",
@@ -183,7 +190,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
       checkedAt: new Date(hivePaidDeps.now()).toISOString(),
     };
     run.note = `Paid agent ${planAgent.role} was skipped: the approved offer carries no usable price. Nothing was spent.`;
-    await saveHiveRun(run);
+    await saveRun(run);
     await event(task, "spend_denied", `Paid ask for ${planAgent.intent} skipped: no usable approved price. No payment was signed.`);
     return;
   }
@@ -196,7 +203,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
       checkedAt: new Date(hivePaidDeps.now()).toISOString(),
     };
     run.note = `Paid agent ${planAgent.role} was skipped: the remaining approved ceiling cannot cover it. Nothing was spent.`;
-    await saveHiveRun(run);
+    await saveRun(run);
     await event(
       task,
       "spend_denied",
@@ -223,7 +230,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
       checkedAt: new Date(hivePaidDeps.now()).toISOString(),
     };
     run.note = `Paid agent ${planAgent.role} failed: ${detail}`;
-    await saveHiveRun(run);
+    await saveRun(run);
     await event(task, "step_failed", `${planAgent.label} via ${minerLabel}: ${detail}`);
     return;
   }
@@ -250,7 +257,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
       raw: { outcome: outcome.kind },
     };
     run.note = `Paid agent ${planAgent.role} failed: ${detail}`;
-    await saveHiveRun(run);
+    await saveRun(run);
     await event(task, "step_failed", `${planAgent.label} via ${minerLabel}: ${detail}`);
     return;
   }
@@ -342,7 +349,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
     signalStatus === "verified"
       ? `Paid agent ${planAgent.role} answered and its node signal re-derived (keccak match). $${(run.spendUsdCents / 100).toFixed(2)} spent so far.`
       : `Paid agent ${planAgent.role} delivered an answer, but the node signal did not re-derive. It is recorded as unverified and does not count as a fact. $${(run.spendUsdCents / 100).toFixed(2)} spent so far.`;
-  await saveHiveRun(run);
+  await saveRun(run);
   if (signalStatus === "verified") {
     await event(
       task,
@@ -432,7 +439,7 @@ export async function executeHiveReport(task: TaskRecord, stepTarget: string | u
       task.spend.limitUsdCents / 100
     ).toFixed(2)} approved ceiling was spent.`;
     run.error = "no agent returned an answer";
-    await saveHiveRun(run);
+    await saveRun(run);
     await event(
       task,
       "verification_failed",
@@ -451,7 +458,7 @@ export async function executeHiveReport(task: TaskRecord, stepTarget: string | u
   }). Verification: ${verification.status}. Spent $${(run.spendUsdCents / 100).toFixed(2)} of the $${(
     task.spend.limitUsdCents / 100
   ).toFixed(2)} approved ceiling.`;
-  await saveHiveRun(run);
+  await saveRun(run);
 
   const evidence = paidAnswered.flatMap((a) => [
     { kind: "telegraph_signal" as const, signalHash: a.signalHash as string, minerId: a.minerId ?? a.minerSlug },
@@ -517,13 +524,13 @@ export async function markHiveApproval(
     };
     run.note = "Paid agents were rejected at the approval gate. Nothing was spent. Free agent answers were not verified.";
     run.error = null;
-    await saveHiveRun(run);
+    await saveRun(run);
     return;
   }
   run.approval = { ...run.approval, status: "approved" };
   run.status = "running";
   run.note = "Paid plan approved at the human gate. Starting the approved paid ask(s)…";
-  await saveHiveRun(run);
+  await saveRun(run);
 }
 
 export type { HiveRun };

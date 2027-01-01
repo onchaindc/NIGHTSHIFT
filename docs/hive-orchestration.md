@@ -49,7 +49,8 @@ approval.
 - Live progress is real: `runHive` emits a snapshot at every state change and
   `POST /api/hive` stores each one, so `GET /api/hive` (polled every second)
   returns in-flight runs with current agent states.
-- Linked from the Overview footer “OPEN” cards (`/hive`).
+- The Overview page now renders the Hive directly (see step 4); `/hive`
+  stays as a second route to the same view.
 
 ### Step 3 — Paid Telegraph agents (done, behind the approval gate)
 
@@ -82,7 +83,37 @@ approval.
   with Approve / Reject actions calling the existing gate, and renders paid
   agents with signal hash, keccak result, receipt cost and unverified state.
 
-### Step 4 — Hardening
+### Step 4 — Hive-only Overview, live flow and answer brief (done)
+
+- **Overview is the Hive only** (`src/app/(explorer)/overview/page.tsx`).
+  The old “What do you need done?” task card, playbook chips, plan card,
+  spend/watch/needs-attention rail and footer directory links are removed;
+  the deleted components are `src/components/overview/work-today.tsx` and
+  `src/components/overview/overview-rail.tsx`. `/hive` renders the same view.
+- **Copy**: the header is now plain and technical — “One question. Several
+  miners. One checked answer.” — with no “team of miners” or “fans out”
+  wording.
+- **Multi-part planning** (`src/lib/hive/plan.ts`): a shared place named in
+  the question (“in Nigeria”) is carried into follow-up clauses that lack a
+  place (“what is the temperature?”), a “will it rain today” clause is asked
+  of the forecast miner as a forward 24-hour window, and a clause that asks
+  for a judgement from the other answers (“Do you think this temperature will
+  make it rain?”) is kept as an `assessment` for the brief instead of being
+  dropped or given to a miner that does not answer it.
+- **Live flow graph** (`src/components/hive/hive-dashboard.tsx`): an SVG
+  graph of question → miners → verifier. Active edges show moving dashes and
+  travelling packets, active nodes pulse, answered checks turn the edges
+  solid, and the verifier node fires last. It is responsive (horizontal on
+  wide screens, vertical on narrow ones) and respects reduced motion.
+- **Answer brief** (`buildHiveBrief` in `src/lib/hive/run.ts`, stored on each
+  run): one line per check and per judgement clause. Claim status comes only
+  from the independent verifier: `agree` when it verified the combined
+  answer, `conflict` when it contradicted, `unknown` otherwise. A judgement
+  clause is always `unknown` because no miner answered it. The Praman Desk
+  verifier is reachable live (it holds free-text answers with
+  `HOLD_FOR_MISSING_EVIDENCE`), and the UI shows that verdict verbatim.
+
+### Step 5 — Hardening
 
 - Concurrency and per-agent timeouts tuned for production; retry policy for
   transient node failures.

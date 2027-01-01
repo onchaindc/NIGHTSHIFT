@@ -101,6 +101,12 @@ export interface HivePlan {
   agents: HiveAgentPlan[];
   /** Matched intents no free NIGHTSHIFT miner serves (would need a paid ask). */
   uncovered: HiveUncoveredIntent[];
+  /**
+   * Clauses that ask for a judgement or a conclusion from the other answers
+   * (for example "Do you think this temperature will make it rain?"). No
+   * miner answers these directly; they are kept for the final brief.
+   */
+  assessments?: string[];
   /** Set only when no agent could be planned. */
   unavailable?: string;
 }
@@ -166,6 +172,20 @@ export interface HiveVerification {
   error: string | null;
 }
 
+export type HiveClaimStatus = "agree" | "conflict" | "unknown";
+
+/** One line of the final answer brief, with the verifier-driven claim status. */
+export interface HiveBriefItem {
+  /** The check or clause this line answers. */
+  label: string;
+  /** agree = verifier approved, conflict = verifier contradicted, unknown = not verified. */
+  status: HiveClaimStatus;
+  /** The live answer, or the honest reason there is none. */
+  text: string;
+  /** Which miner (or hive) produced the line. */
+  source: string;
+}
+
 export interface HiveRun {
   id: string;
   question: string;
@@ -189,4 +209,6 @@ export interface HiveRun {
   } | null;
   /** Hard spend ceiling approved (or awaiting approval) at the gate, USD cents. */
   spendLimitUsdCents?: number | null;
+  /** Final answer brief: one line per check and per judgement clause. */
+  brief?: HiveBriefItem[];
 }

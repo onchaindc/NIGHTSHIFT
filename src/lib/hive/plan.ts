@@ -8,6 +8,13 @@
  *   harder task → 3-4 agents
  * The target is a ceiling, never a quota: if only two real miners serve the
  * matched intents, the team is two, and the uncovered intents are named.
+ *
+ * Multi-part questions keep their shared context: when one clause names a
+ * place ("in Nigeria") and another clause does not ("what is the
+ * temperature?"), the place is carried into the second agent's query. A
+ * clause that asks for a judgement from the other answers ("Do you think this
+ * temperature will make it rain?") is kept as an assessment for the final
+ * brief instead of being dropped or handed to a miner that does not answer it.
  */
 
 import type { NetworkIntent } from "@/lib/explorer/network";
@@ -21,6 +28,16 @@ const EXCLUDED_SLUGS = new Set(["verify", "asof", "wide-pack", "rescan", "finger
 /** Wording that marks a task as harder than a single lookup. */
 const HARD_SIGNAL =
   /\b(compare|comparison|versus|vs\.?|difference|differences|analyse|analyze|evaluate|evaluation|assessment|comprehensive|investigate|breakdown|correlate|relationship|implications?|why|both|risks?|across)\b/i;
+
+/** A proper place name introduced by a preposition ("in Nigeria", "for New York"). */
+const PLACE_RE = /\b(?:in|for|at|near|over)\s+([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2})/;
+
+/** Wording that asks for a judgement or a conclusion from the other answers. */
+const ASSESSMENT_RE =
+  /\b(?:do you think|would you say|will (?:this|that|it|these|those|the)\b|does (?:this|that|it)\b|is (?:this|that|it)\b|why\b|what does (?:this|that) mean|so,? will|should\b|implications?\b)/i;
+
+const FORECAST_TODAY_RE = /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/i;
+const RAIN_WORD_RE = /\b(?:rain|rainfall|showers?|precip\w*|weather|forecast)\b/i;
 
 /** Normalize an intent id so `_GENERAL` / `_VERIFY` suffixes do not block a match. */
 function normalizeIntent(id: string): string {
@@ -64,6 +81,47 @@ export function questionClauses(question: string): string[] {
   return out;
 }
 
+/** A shared place named in the question ("in Nigeria"), used for follow-up clauses. */
+export function extractSharedPlace(text: string): string | null {
+  const m = PLACE_RE.exec(text);
+  if (!m) return null;
+  const place = m[1].trim().replace(/[.?!,]+$/, "");
+  if (place.length < 2) return null;
+  if (/^(?:The|A|An|This|That|It)$/i.test(place)) return null;
+  return place;
+}
+
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Build the query an agent actually receives. A follow-up clause with no
+ * place of its own inherits the question's place; a "will it rain today"
+ * clause for the forecast miner is asked as a forward forecast window (the
+ * miner's forward path answers rain probability, the observed path does not).
+ */
+function buildAgentQuery(clause: string, full: string, intentId: string, sharedPlace: string | null): string {
+  let text = (clause.length >= 8 ? clause : full).trim();
+  const hasPlace = extractSharedPlace(text) !== null;
+  if (!hasPlace && sharedPlace) {
+    text = `${text.replace(/[?.!]+$/, "")} in ${sharedPlace}`;
+  }
+  if (
+    intentId === "WEATHER_FORECAST_GENERAL" &&
+    sharedPlace &&
+    FORECAST_TODAY_RE.test(text) &&
+    RAIN_WORD_RE.test(text)
+  ) {
+    text = `What is the weather forecast for ${sharedPlace}? Next 24 hours.`;
+  }
+  return text;
+}
+
 function unavailablePlan(question: string, reason: string): HivePlan {
   return {
     question,
@@ -87,12 +145,30 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
     );
   }
 
+  const sharedPlace = extractSharedPlace(clean);
+  const cleanNorm = normalizeText(clean);
   const matches = new Map<string, { intent: NetworkIntent; clause: string }>();
+  const assessments: string[] = [];
+  const addAssessment = (clause: string) => {
+    const text = clause.trim().replace(/\s+/g, " ");
+    if (text.length < 8) return;
+    if (!assessments.some((a) => a.toLowerCase() === text.toLowerCase())) assessments.push(text);
+  };
+
   for (const clause of questionClauses(clean)) {
     const match = matchQuestionIntent(clause, intents);
-    if (match && !matches.has(match.intent.intent_id)) {
-      matches.set(match.intent.intent_id, { intent: match.intent, clause });
+    const whole = normalizeText(clause) === cleanNorm;
+    if (!match) {
+      if (!whole && matches.size > 0 && ASSESSMENT_RE.test(clause)) addAssessment(clause);
+      continue;
     }
+    if (matches.has(match.intent.intent_id)) {
+      // A repeat of an already-planned lookup is usually a follow-up
+      // judgement ("will this temperature make it rain?"). Keep it for the brief.
+      if (!whole && ASSESSMENT_RE.test(clause)) addAssessment(clause);
+      continue;
+    }
+    matches.set(match.intent.intent_id, { intent: match.intent, clause });
   }
   const matched = Array.from(matches.values());
   if (matched.length === 0) {
@@ -106,6 +182,7 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
   const hard =
     matched.length >= 2 ||
     hasHardSignal ||
+    assessments.length > 0 ||
     clean.length > 160 ||
     (clean.match(/\?/g) ?? []).length >= 2;
   const complexity: HivePlan["complexity"] = hard ? "hard" : "simple";
@@ -117,12 +194,13 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
   const uncovered: HiveUncoveredIntent[] = [];
 
   for (const { intent, clause } of matched) {
+    const query = buildAgentQuery(clause, clean, intent.intent_id, sharedPlace);
     const serving = eligible.filter((entry) => fleetServesIntent(entry, intent.intent_id));
     if (serving.length === 0) {
       uncovered.push({
         intent: intent.intent_id,
         label: intent.intent_name || intent.intent_id,
-        query: clause.length >= 8 ? clause : clean,
+        query,
         reason: `No NIGHTSHIFT keyless miner serves ${intent.intent_id}; answering it needs a paid Telegraph ask, which a free run does not make.`,
       });
       continue;
@@ -139,7 +217,7 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
         dir: entry.dir,
         endpoint: `/api/miner/${entry.dir}`,
         intent: intent.intent_id,
-        query: clause.length >= 8 ? clause : clean,
+        query,
       });
     }
     if (agents.length >= targetSize) break;
@@ -155,13 +233,18 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
       rationale: `Matched ${names}, but no NIGHTSHIFT keyless miner serves them; a paid Telegraph ask would be needed, and no spend was made.`,
       agents: [],
       uncovered,
+      ...(assessments.length > 0 ? { assessments } : {}),
       unavailable:
         "No NIGHTSHIFT keyless miner serves the matched intent(s); no free agent was planned.",
     };
   }
 
+  const assessmentNote =
+    assessments.length > 0
+      ? ` ${assessments.length} judgement clause(s) are left to the final brief; no miner is invented for them.`
+      : "";
   const rationale = hard
-    ? `Harder task (${matched.length} matched intent(s)${hasHardSignal ? ", multi-part wording" : ""}${clean.length > 160 ? ", long question" : ""}) → target ${targetSize} agents; assigned ${agents.length}.`
+    ? `Harder task (${matched.length} matched intent(s)${hasHardSignal ? ", multi-part wording" : ""}${clean.length > 160 ? ", long question" : ""}) → target ${targetSize} agents; assigned ${agents.length}.${assessmentNote}`
     : `Simple task (1 matched intent) → target ${targetSize} agents; assigned ${agents.length}.`;
 
   return {
@@ -172,5 +255,6 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
     rationale,
     agents,
     uncovered,
+    ...(assessments.length > 0 ? { assessments } : {}),
   };
 }

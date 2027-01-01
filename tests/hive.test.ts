@@ -74,6 +74,26 @@ describe("hive planner", () => {
     expect(assigned.has("weather")).toBe(true);
   });
 
+  it("carries the place across clauses and keeps judgement clauses for the brief", () => {
+    const weatherIntents: NetworkIntent[] = [
+      ...intents,
+      { intent_id: "WEATHER_FORECAST_GENERAL", intent_name: "WEATHER_FORECAST_GENERAL", miner_count: 2, lifecycle_state: "active", canonical: true },
+    ];
+    const question =
+      "Will it rain today in Nigeria? What is the temperature? Do you think this temperature will make it rain?";
+    const plan = planHive(question, weatherIntents);
+    expect(plan.unavailable).toBeUndefined();
+    const forecast = plan.agents.find((a) => a.minerSlug === "forecast");
+    const weather = plan.agents.find((a) => a.minerSlug === "weather");
+    expect(forecast).toBeDefined();
+    expect(weather).toBeDefined();
+    expect(forecast?.query).toMatch(/Nigeria/);
+    expect(forecast?.query).toMatch(/next 24 hours/i);
+    expect(weather?.query).toMatch(/temperature/i);
+    expect(weather?.query).toMatch(/Nigeria/);
+    expect(plan.assessments).toEqual([expect.stringMatching(/Do you think this temperature will make it rain/i)]);
+  });
+
   it("never invents an agent when no live intent matches", () => {
     const plan = planHive("zzzz qqqq xxxx", intents);
     expect(plan.agents).toEqual([]);
@@ -275,6 +295,58 @@ describe("hive runner, verifier and store", () => {
     expect(run.id).toBe("hive-progress-test");
     // Every snapshot is a detached copy: mutating the final run never rewrites history.
     expect(snapshots[0].verification.status).toBe("pending");
+  });
+
+  it("builds an answer brief with verifier-driven claim status and a line for each judgement clause", async () => {
+    const weatherIntents: NetworkIntent[] = [
+      ...intents,
+      { intent_id: "WEATHER_FORECAST_GENERAL", intent_name: "WEATHER_FORECAST_GENERAL", miner_count: 2, lifecycle_state: "active", canonical: true },
+    ];
+    const question =
+      "Will it rain today in Nigeria? What is the temperature? Do you think this temperature will make it rain?";
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/miner/forecast")) {
+        return jsonResponse({ available: true, verdict: "ok", answer: "Over the next 24 hours in Nigeria, 40% peak precipitation probability." });
+      }
+      return jsonResponse({ available: true, verdict: "ok", answer: "It is currently 28°C in Nigeria." });
+    }) as unknown as typeof fetch;
+
+    const hold = async () => ({
+      verdict: "HOLD_FOR_MISSING_EVIDENCE",
+      approved: false,
+      summary: "Insufficient verifiable evidence.",
+      reason: "hold",
+      model: null,
+      minerId: "6314",
+      counts: { verified: 0, contradicted: 0, missingEvidence: 1 },
+    });
+    const held = await runHive(question, weatherIntents, {
+      origin: "https://nightshift.test",
+      deps: baseDeps({ fetchImpl, verify: hold }),
+    });
+    expect(held.verification.status).toBe("hold");
+    expect(held.brief?.length).toBe(held.plan.agents.length + 1);
+    expect(held.brief?.every((b) => b.status === "unknown")).toBe(true);
+    expect(held.brief?.some((b) => /Do you think/i.test(b.label))).toBe(true);
+
+    const supported = async () => ({
+      verdict: "SUPPORTED",
+      approved: true,
+      summary: "ok",
+      reason: "ok",
+      model: null,
+      minerId: "6314",
+      counts: { verified: 2, contradicted: 0, missingEvidence: 0 },
+    });
+    const verified = await runHive(question, weatherIntents, {
+      origin: "https://nightshift.test",
+      deps: baseDeps({ fetchImpl, verify: supported }),
+    });
+    expect(verified.verification.status).toBe("verified");
+    expect(verified.brief?.filter((b) => b.status === "agree").length).toBe(2);
+    // A judgement clause is never marked agree: no miner answered it.
+    expect(verified.brief?.find((b) => /Do you think/i.test(b.label))?.status).toBe("unknown");
   });
 
   it("persists runs and reads them back newest first", async () => {

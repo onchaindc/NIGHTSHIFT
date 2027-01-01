@@ -1205,6 +1205,29 @@ button.cg-chip:hover { border-color: var(--cg-edge-strong); color: var(--cg-ink)
 .cg-stats-panel .cg-stat b { font-size: 1.25rem; }
 .cg-stats-panel .cg-stat span { font-size: 11.5px; }
 
+/* Hive live flow: active edges move, active nodes pulse. All decorative and
+   switched off by the global reduced-motion rule. */
+@keyframes hive-dash {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.hive-edge-active {
+  animation: hive-dash 0.8s linear infinite;
+}
+@keyframes hive-node-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+.hive-node-pulse {
+  animation: hive-node-pulse 1.5s ease-in-out infinite;
+}
+
 /* ---------------------------------------------------------------------------
    Map — fixed-dark palette scoped to the map wrapper. Everything inside
    (SVG, legend, tooltip, controls) inherits these variables.
