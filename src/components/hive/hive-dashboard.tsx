@@ -759,16 +759,10 @@ function Brief({ brief, verification }: { brief: HiveBriefItem[]; verification?:
 
 function RunView({
   run,
-  deciding,
-  decisionError,
-  onDecision,
   briefRef,
   onRerun,
 }: {
   run: HiveRun;
-  deciding: boolean;
-  decisionError: string | null;
-  onDecision: (action: "approve" | "reject") => void;
   briefRef?: React.RefObject<HTMLDivElement | null>;
   onRerun?: (question: string) => void;
 }) {
@@ -778,7 +772,6 @@ function RunView({
   const planById = new Map(run.plan.agents.map((a) => [a.id, a]));
   const unverifiedCount = run.agents.filter((a) => a.status === "unverified").length;
   const runningCount = run.agents.filter((a) => a.status === "running").length;
-  const gate = run.status === "awaiting_approval" && run.approval ? run.approval : null;
   const brief = resolvedBrief(run);
   const showBrief = brief.length > 0 && run.status !== "running";
 
@@ -845,66 +838,6 @@ function RunView({
 
       <p className="mt-1.5 text-[11px] leading-relaxed text-ink-faint">{run.note}</p>
 
-      {gate && (
-        <div className="mt-3 rounded-xl border border-amber/50 bg-amber-soft/40 p-4">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-deep">
-            <ShieldAlert size={13} aria-hidden /> Approval needed — paid Telegraph agents
-          </p>
-          <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
-            Approve this plan to run {paidAgents.length} paid ask(s), or reject to spend nothing.
-          </p>
-          <ul className="mt-2.5 space-y-1.5">
-            {paidAgents.map((a) => (
-              <li key={a.id} className="text-[11.5px] leading-relaxed text-ink-soft">
-                <span className="flex items-start justify-between gap-2">
-                  <span className="min-w-0">
-                    <span className="font-medium text-ink">{a.role}</span> via <code>{a.minerSlug}</code>
-                    {a.score != null ? ` · score ${a.score}` : " · unscored"}
-                  </span>
-                  <span className="tabular shrink-0 font-semibold text-ink">
-                    {a.priceUsdCents != null ? money(a.priceUsdCents) : "—"}
-                  </span>
-                </span>
-                <span className="mt-0.5 block text-ink-faint">“{a.query}”</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2.5 text-[11.5px] font-medium text-ink">
-            Hard ceiling {money(gate.ceilingUsdCents)}.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onDecision("approve")}
-              disabled={deciding}
-              className="btn-primary !min-h-0 !px-3.5 !py-2 !text-[12px] disabled:opacity-60"
-            >
-              {deciding ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <ShieldCheck size={13} aria-hidden />}
-              {deciding ? "Working…" : "Approve paid plan"}
-            </button>
-            <button
-              type="button"
-              onClick={() => onDecision("reject")}
-              disabled={deciding}
-              className="btn-quiet !min-h-0 !px-3.5 !py-2 !text-[12px] disabled:opacity-60"
-            >
-              Reject — spend nothing
-            </button>
-            <Link
-              href="/approvals"
-              className="text-[11.5px] text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-ink"
-            >
-              Open Approvals
-            </Link>
-          </div>
-          {decisionError && (
-            <p role="alert" className="mt-2.5 rounded-md border border-risk/40 bg-risk/5 px-3 py-2 text-[12px] leading-relaxed text-risk">
-              {decisionError}
-            </p>
-          )}
-        </div>
-      )}
-
       {run.plan.uncovered.length > 0 && (
         <div className="mt-2 text-[11.5px] leading-relaxed text-amber-deep">
           <span className="font-semibold">Uncovered intent(s):</span>{" "}
@@ -966,8 +899,6 @@ export function HiveDashboard() {
   const [activeRun, setActiveRun] = useState<HiveRun | null>(null);
   const [runs, setRuns] = useState<HiveRun[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState(false);
-  const [decisionError, setDecisionError] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentModeInfo | null>(null);
   const [walletConnected, setWalletConnected] = useState(false);
   const [showAllRuns, setShowAllRuns] = useState(false);
@@ -1183,7 +1114,6 @@ export function HiveDashboard() {
         setError(typeof body?.error === "string" ? body.error : `The run failed to start (HTTP ${res.status}).`);
         return;
       }
-      setDecisionError(null);
       setActiveRun(body.run);
       await loadRuns();
       refreshPaymentState();
@@ -1193,39 +1123,6 @@ export function HiveDashboard() {
       setSubmitting(false);
     }
   }, [question, allowPaid, submitting, loadRuns, refreshPaymentState, getClientId]);
-
-  const decide = useCallback(
-    async (action: "approve" | "reject") => {
-      const run = activeRun;
-      const taskId = run?.approval?.taskId;
-      if (!run || !taskId || deciding) return;
-      setDecisionError(null);
-      setDeciding(true);
-      try {
-        const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/action`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
-        });
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        if (!res.ok) {
-          setDecisionError(body?.error ?? `The approval gate answered HTTP ${res.status}.`);
-          return;
-        }
-        const fresh = await fetch(`/api/hive?id=${encodeURIComponent(run.id)}&clientId=${encodeURIComponent(getClientId())}`, { cache: "no-store" });
-        if (fresh.ok) {
-          const payload = (await fresh.json()) as { run?: HiveRun };
-          if (payload.run) setActiveRun(payload.run);
-        }
-        await loadRuns();
-      } catch {
-        setDecisionError("The approval request could not be sent. Check the connection and try again.");
-      } finally {
-        setDeciding(false);
-      }
-    },
-    [activeRun, deciding, loadRuns],
-  );
 
   const paidHelper = treasury
     ? `Treasury Mode${
@@ -1343,9 +1240,6 @@ export function HiveDashboard() {
             <div ref={runViewRef}>
               <RunView
                 run={activeRun}
-                deciding={deciding}
-                decisionError={decisionError}
-                onDecision={(action) => void decide(action)}
                 briefRef={briefRef}
                 onRerun={(q) => void submit(q)}
               />
@@ -1382,7 +1276,6 @@ export function HiveDashboard() {
                       <button
                         type="button"
                         onClick={() => {
-                          setDecisionError(null);
                           setActiveRun(run);
                         }}
                         disabled={submitting}
