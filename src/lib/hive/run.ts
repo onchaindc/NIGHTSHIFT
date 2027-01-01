@@ -386,6 +386,11 @@ function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult 
   };
 }
 
+export function isDeepVerifyEnabled(): boolean {
+  const raw = (process.env.NIGHTSHIFT_ASK_DEEP_VERIFY ?? "").trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
+}
+
 export async function runHive(
   question: string,
   intents: NetworkIntent[],
@@ -539,7 +544,7 @@ export async function runHive(
   await emit(run);
 
   const shouldVerify =
-    opts.deepVerify === true || process.env.NIGHTSHIFT_ASK_DEEP_VERIFY === "1";
+    opts.deepVerify === true || isDeepVerifyEnabled();
   const verification = shouldVerify
     ? await verifyAnswers(clean, run.agents, deps)
     : {
@@ -547,7 +552,7 @@ export async function runHive(
         verdict: null,
         summary: null,
         reason:
-          "Deep verification is off by default: the answer ships with its receipt (signal hash) and can be re-derived. Set NIGHTSHIFT_ASK_DEEP_VERIFY=1 to run the LLM judge over the combined answers.",
+          "Deep verification is off. Each answer ships with its receipt (signal hash) and can be re-derived; the LLM judge is opt-in.",
         verifier: null,
         verifierMinerId: null,
         counts: null,

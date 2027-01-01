@@ -12,8 +12,8 @@
  *     counts as a fact. A delivered answer whose signal does not re-derive is
  *     recorded as "unverified" and kept out of verification.
  *
- * The final `hive_report` step runs the independent verifier over the counted
- * answers, reconciles the ledger, and completes (or fails, honestly) the task.
+ * The final `hive_report` step reconciles the ledger and runs deep verification
+ * (opt-in) over the counted answers, then completes (or fails, honestly) the task.
  */
 
 import { canTransition, type ExecutionEventType, type TaskRecord } from "@/lib/engine/types";
@@ -29,6 +29,7 @@ import {
   buildHiveBrief,
   defaultHiveDeps,
   getHiveRun,
+  isDeepVerifyEnabled,
   saveHiveRun,
   verifyAnswers as verifyAnswersWith,
 } from "./run";
@@ -49,7 +50,7 @@ function realDeps(): HivePaidDeps {
     verifySignal,
     verifyAnswers: (question, agents) => verifyAnswersWith(question, agents, defaultHiveDeps()),
     now: () => Date.now(),
-    deepVerify: process.env.NIGHTSHIFT_ASK_DEEP_VERIFY === "1",
+    deepVerify: isDeepVerifyEnabled(),
   };
 }
 
@@ -396,7 +397,7 @@ export async function executeHiveReport(task: TaskRecord, stepTarget: string | u
   await event(
     task,
     "verification_started",
-    "Verifying the hive run: paid signals must re-derive (keccak), the spend ledger must reconcile, and the independent verifier checks the combined answers.",
+    "Verifying the hive run: paid signals must re-derive (keccak), the spend ledger must reconcile, and deep verification runs only when enabled.",
   );
 
   // Invariant: a paid answer counts only with a verified signal and receipt.
@@ -452,7 +453,7 @@ export async function executeHiveReport(task: TaskRecord, stepTarget: string | u
   }
 
   const shouldVerify =
-    hivePaidDeps.deepVerify === true || process.env.NIGHTSHIFT_ASK_DEEP_VERIFY === "1";
+    hivePaidDeps.deepVerify === true || isDeepVerifyEnabled();
   const verification = shouldVerify
     ? await hivePaidDeps.verifyAnswers(run.question, run.agents)
     : ({
@@ -460,7 +461,7 @@ export async function executeHiveReport(task: TaskRecord, stepTarget: string | u
         verdict: null,
         summary: null,
         reason:
-          "Deep verification is off by default: the paid answers ship with their receipts (signal hash) and are re-derivable; the LLM judge only adds cost. Set NIGHTSHIFT_ASK_DEEP_VERIFY=1 to run it.",
+          "Deep verification is off. Paid answers ship with their receipts (signal hash) and are re-derivable; the LLM judge is opt-in.",
         verifier: null,
         verifierMinerId: null,
         counts: null,
