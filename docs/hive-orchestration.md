@@ -2,9 +2,9 @@
 
 The orchestration layer ("beehive") takes one plain question, assigns it to a
 small team of real NIGHTSHIFT miners as parallel agents, collects their
-answers, then has an independent verifier check the combined output. Every
-piece is honest: no invented agents, no guessed answers, no spend without
-approval.
+answers, and ships each with its receipt. Deep verification (LLM judge) is
+opt-in. Every piece is honest: no invented agents, no guessed answers, no
+spend without approval.
 
 ## Steps
 
@@ -30,8 +30,10 @@ approval.
   - Deep verification is opt-in: by default a free run ships each answer with
     its receipt (signal hash) and is re-derivable; the LLM judge (Groq or
     Gemini when a key is set, otherwise the Praman Desk verifier) runs only
-    when `NIGHTSHIFT_ASK_DEEP_VERIFY=1` (or the `deepVerify` option) is set,
-    because it adds cost without verifying subjective data.
+    when `NIGHTSHIFT_ASK_DEEP_VERIFY=1` (or `true`/`yes`/`on`) or the
+    `deepVerify` option is set, because it adds cost without verifying
+    subjective data. Set the variable in the Next.js server environment (not
+    Convex); restart or redeploy after changing it.
   - When it runs, it sends the answered results to the independent verifier
     with the agent evidence and maps the verifier's own verdict to `verified`,
     `contradicted`, `hold`, or `unavailable` when the verifier cannot be
@@ -105,7 +107,7 @@ approval.
   the deleted components are `src/components/overview/work-today.tsx` and
   `src/components/overview/overview-rail.tsx`. `/hive` renders the same view.
 - **Copy**: the header is now plain and technical — “One question. Several
-  miners. One checked answer.” — with no “team of miners” or “fans out”
+  miners. One answer, with receipts.” — with no “team of miners” or “fans out”
   wording.
 - **Multi-part planning** (`src/lib/hive/plan.ts`): a shared place named in
   the question (“in Nigeria”) is carried into follow-up clauses that lack a

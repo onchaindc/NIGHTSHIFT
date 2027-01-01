@@ -31,8 +31,8 @@ import type {
  * Hive — the live orchestration view, and the whole of Overview.
  *
  * One question is split into checks, each check goes to a miner on the
- * network in parallel, then an independent verifier checks the combined
- * answers. The run is saved at every state change by /api/hive, so this page
+ * network in parallel. Each answer ships with its receipt; deep verification
+ * (LLM judge) is opt-in. The run is saved at every state change by /api/hive, so this page
  * polls and shows each miner and the verifier as they move. The live flow
  * (question → miners → verifier) is the main feedback while a run is in
  * flight; lines light up and packets travel on active edges.
@@ -710,7 +710,7 @@ function Brief({ brief, verification }: { brief: HiveBriefItem[]; verification?:
           Agree = deep verifier verified (opt-in) · Conflict = contradicted · Unknown = not verified or not run
         </p>
       </div>
-      {verification && (verification.summary || verification.reason || verification.verdict) && (
+      {verification && verification.status !== "not_run" && (verification.summary || verification.reason || verification.verdict) && (
         <div className="mt-2 flex items-start gap-2.5 rounded-xl border border-teal/30 bg-teal/5 px-3 py-2.5 backdrop-blur-sm">
           <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-teal/20 text-teal">
             <CheckCircle2 size={12} aria-hidden />
@@ -1241,7 +1241,7 @@ export function HiveDashboard() {
       <header className="flex flex-col gap-2 border-b border-edge pb-3 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
         <div className="min-w-0">
           <p className="x-eyebrow">Hive</p>
-          <h1 className="x-display-2 mt-1 text-ink">One question. Several miners. One checked answer.</h1>
+          <h1 className="x-display-2 mt-1 text-ink">One question. Several miners. One answer, with receipts.</h1>
         </div>
         <p className="max-w-[58ch] text-[12px] leading-relaxed text-ink-faint lg:text-right">
           Parallel checks across network miners. Each answer ships with its receipt; deep verification is opt-in.

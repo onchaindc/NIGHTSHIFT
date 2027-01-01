@@ -154,7 +154,7 @@ export function buildHiveBrief(run: HiveBriefInput): HiveBriefItem[] {
       items.push({
         label: clause,
         status: "unknown",
-        text: "No miner answers judgement questions directly. The live answers above are the inputs the verifier checks.",
+        text: "No miner answers judgement questions directly. The live answers above are the inputs; deep verification is opt-in.",
         source: "hive",
       });
     }

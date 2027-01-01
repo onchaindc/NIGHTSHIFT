@@ -321,7 +321,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     // The Hive itself carries the plain header and the live flow graph, and
     // drops the old marketing wording.
     const hive = src("src/components/hive/hive-dashboard.tsx");
-    expect(hive).toContain("One question. Several miners. One checked answer.");
+    expect(hive).toContain("One question. Several miners. One answer, with receipts.");
     expect(hive).toContain("HiveGraph");
     expect(hive).toContain("Brief");
     expect(hive).not.toContain("team of miners");
