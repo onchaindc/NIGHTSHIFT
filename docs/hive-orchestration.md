@@ -27,10 +27,15 @@ approval.
   - Records each outcome as `answered`, `refused` or `unavailable` with the
     miner's own verdict, answer, latency and raw JSON.
 - **Verifier** (`src/lib/hive/run.ts`)
-  - Sends the answered results to the independent, keyless Praman Desk
-    verifier (`verifyOutputWithPraman`) with the agent evidence.
-  - Maps the verifier's own verdict to `verified`, `contradicted`, `hold`,
-    or `unavailable` when the verifier cannot be reached. Never faked.
+  - Deep verification is opt-in: by default a free run ships each answer with
+    its receipt (signal hash) and is re-derivable; the LLM judge (Groq or
+    Gemini when a key is set, otherwise the Praman Desk verifier) runs only
+    when `NIGHTSHIFT_ASK_DEEP_VERIFY=1` (or the `deepVerify` option) is set,
+    because it adds cost without verifying subjective data.
+  - When it runs, it sends the answered results to the independent verifier
+    with the agent evidence and maps the verifier's own verdict to `verified`,
+    `contradicted`, `hold`, or `unavailable` when the verifier cannot be
+    reached. Never faked.
 - **Store** (`src/lib/hive/run.ts`)
   - Persists runs in the app's named-document store (newest first, bounded to
     50).
@@ -75,9 +80,10 @@ approval.
 - A paid answer counts as a fact only when the signal re-derives. A delivered
   answer whose signal does not match is recorded as `unverified`, kept out of
   the verifier's input, and shown as unverified in the dashboard. The final
-  `hive_report` step reconciles the ledger against the approved ceiling, runs
-  the independent Praman Desk verifier over the counted answers, and completes
-  or fails the task honestly.
+  `hive_report` step reconciles the ledger against the approved ceiling and
+  runs the independent verifier over the counted answers only when deep
+  verification is enabled (opt-in); otherwise it records `not_run`. The task
+  completes or fails honestly either way.
 - **Treasury Mode works for the Hive too**: `POST /api/hive { paid: true }`
   passes the shared `paidRunGate`. Under Treasury Mode the gate returns a
   treasury grant (no wallet or sign-in needed, counted per caller and against

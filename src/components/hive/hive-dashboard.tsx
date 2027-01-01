@@ -707,7 +707,7 @@ function Brief({ brief, verification }: { brief: HiveBriefItem[]; verification?:
           Brief
         </p>
         <p className="text-[10px] text-ink-faint">
-          Agree = verifier verified · Conflict = contradicted · Unknown = not verified
+          Agree = deep verifier verified (opt-in) · Conflict = contradicted · Unknown = not verified or not run
         </p>
       </div>
       {verification && (verification.summary || verification.reason || verification.verdict) && (
@@ -1244,7 +1244,7 @@ export function HiveDashboard() {
           <h1 className="x-display-2 mt-1 text-ink">One question. Several miners. One checked answer.</h1>
         </div>
         <p className="max-w-[58ch] text-[12px] leading-relaxed text-ink-faint lg:text-right">
-          Parallel checks across network miners. One verified answer.
+          Parallel checks across network miners. Each answer ships with its receipt; deep verification is opt-in.
         </p>
       </header>
 
@@ -1471,8 +1471,8 @@ export function HiveDashboard() {
                 Refusals and failures stay visible.
               </li>
               <li>
-                <span className="font-medium text-ink">3 · Verify.</span> An independent verifier (Groq or Gemini when a key is set,
-                otherwise the Praman Desk verifier) checks the combined answers. If it holds or cannot be reached, the brief says so.
+                <span className="font-medium text-ink">3 · Verify.</span> By default each answer ships with its receipt (signal hash) and can be
+                re-derived; the LLM judge over the combined answers is opt-in (NIGHTSHIFT_ASK_DEEP_VERIFY=1) and costs extra. When it runs, the brief says what it found.
               </li>
               <li>
                 <span className="font-medium text-ink">4 · Paid.</span> Uncovered intents can use external Telegraph

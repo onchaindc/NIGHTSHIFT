@@ -23,7 +23,7 @@ import type { TreasuryGrant } from "@/lib/payments/treasury";
 import type { HiveAgentPlan, HivePlan, HiveUncoveredIntent } from "./types";
 
 /** Never plan more paid asks than this for one question. */
-export const MAX_PAID_AGENTS = 2;
+export const MAX_PAID_AGENTS = 1;
 
 const OWN_FLEET_SLUGS = new Set(
   FLEET_REGISTRY.flatMap((entry) => [entry.slug.toLowerCase(), entry.dir.toLowerCase()]),
@@ -101,7 +101,10 @@ export async function planPaidAgents(args: {
       // Try the ranked candidates in order until one prices an unpaid ask;
       // a refused or unpriceable miner is skipped and the next is tried, so a
       // single bad node does not block the whole intent.
-      const ATTEMPTS = Math.min(3, ranked.length);
+      // One best-ranked miner per intent: probe only the top candidate. A
+      // refused or unpriceable miner is reported as skipped instead of
+      // fanning out to the next candidate, so the paid cost stays to one ask.
+      const ATTEMPTS = Math.min(1, ranked.length);
       const tried: string[] = [];
       for (let i = 0; i < ATTEMPTS; i += 1) {
         const entry = ranked[i];
