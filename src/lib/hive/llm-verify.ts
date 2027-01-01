@@ -3,7 +3,7 @@
  *
  * The Praman Desk verifier is a compliance verifier that fails closed unless
  * the supplied evidence matches its own schema, so it always returns HOLD for
- * weather/crypto/CVE claims. When a Grok or Gemini key is configured, the Hive
+ * weather/crypto/CVE claims. When a Groq or Gemini key is configured, the Hive
  * can instead ask that model to check the combined miner answers and return a
  * real verdict. Without a key this module reports "not configured" honestly and
  * the Hive falls back to the Praman Desk verifier.
@@ -30,25 +30,25 @@ function env(name: string): string | null {
   return v ? v : null;
 }
 
-export function llmVerifierProvider(): "grok" | "gemini" | null {
-  if (env("GROK_API_KEY")) return "grok";
+export function llmVerifierProvider(): "groq" | "gemini" | null {
+  if (env("GROQ_API_KEY") || env("GROK_API_KEY")) return "groq";
   if (env("GEMINI_API_KEY")) return "gemini";
   return null;
 }
 
 /**
- * Providers configured, in priority order (Grok first, then Gemini). Used to
+ * Providers configured, in priority order (Groq first, then Gemini). Used to
  * fall back to the next provider when the preferred one fails.
  */
-export function configuredLlmProviders(): Array<"grok" | "gemini"> {
-  const out: Array<"grok" | "gemini"> = [];
-  if (env("GROK_API_KEY")) out.push("grok");
+export function configuredLlmProviders(): Array<"groq" | "gemini"> {
+  const out: Array<"groq" | "gemini"> = [];
+  if (env("GROQ_API_KEY") || env("GROK_API_KEY")) out.push("groq");
   if (env("GEMINI_API_KEY")) out.push("gemini");
   return out;
 }
 
-function grokModel(): string {
-  return env("GROK_MODEL") ?? "grok-3-mini";
+function groqModel(): string {
+  return env("GROQ_MODEL") ?? env("GROK_MODEL") ?? "openai/gpt-oss-120b";
 }
 
 function geminiModel(): string {
@@ -91,10 +91,10 @@ function normalizeCounts(raw: unknown): { verified: number; contradicted: number
   return { verified: n(c.verified), contradicted: n(c.contradicted), missingEvidence: n(c.missingEvidence) };
 }
 
-async function callGrok(input: LlmVerifierInput, fetchImpl: typeof fetch): Promise<LlmVerifierOutput> {
-  const key = env("GROK_API_KEY")!;
-  const model = grokModel();
-  const res = await fetchImpl("https://api.x.ai/v1/chat/completions", {
+async function callGroq(input: LlmVerifierInput, fetchImpl: typeof fetch): Promise<LlmVerifierOutput> {
+  const key = env("GROQ_API_KEY") ?? env("GROK_API_KEY")!;
+  const model = groqModel();
+  const res = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({
@@ -111,12 +111,12 @@ async function callGrok(input: LlmVerifierInput, fetchImpl: typeof fetch): Promi
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(`Grok verifier returned HTTP ${res.status}: ${text.slice(0, 200)}`);
+    throw new Error(`Groq verifier returned HTTP ${res.status}: ${text.slice(0, 200)}`);
   }
   const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const content = body.choices?.[0]?.message?.content ?? "";
   const parsed = parseJson(content);
-  if (!parsed) throw new Error("Grok verifier returned non-JSON content.");
+  if (!parsed) throw new Error("Groq verifier returned non-JSON content.");
   const verdict = typeof parsed.verdict === "string" ? parsed.verdict.toUpperCase() : "HOLD";
   const approved = parsed.approved === true && verdict === "VERIFIED";
   return {
@@ -124,7 +124,7 @@ async function callGrok(input: LlmVerifierInput, fetchImpl: typeof fetch): Promi
     approved,
     summary: typeof parsed.summary === "string" ? parsed.summary : null,
     reason: typeof parsed.reason === "string" ? parsed.reason : null,
-    model: `grok:${model}`,
+    model: `groq:${model}`,
     minerId: null,
     counts: normalizeCounts(parsed.counts),
   };
@@ -172,12 +172,12 @@ export async function verifyWithLlm(
 ): Promise<LlmVerifierOutput> {
   const providers = configuredLlmProviders();
   if (providers.length === 0) {
-    throw new Error("No LLM verifier is configured: set GROK_API_KEY or GEMINI_API_KEY.");
+    throw new Error("No LLM verifier is configured: set GROQ_API_KEY (or GROK_API_KEY) or GEMINI_API_KEY.");
   }
   const errors: string[] = [];
   for (const provider of providers) {
     try {
-      if (provider === "grok") return await callGrok(input, fetchImpl);
+      if (provider === "groq") return await callGroq(input, fetchImpl);
       return await callGemini(input, fetchImpl);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
