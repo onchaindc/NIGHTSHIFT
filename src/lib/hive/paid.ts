@@ -24,6 +24,9 @@ import type { HiveAgentPlan, HivePlan, HiveUncoveredIntent } from "./types";
 /** One paid ask per question. Extra uncovered intents are reported, not bought. */
 export const MAX_PAID_AGENTS = 1;
 
+/** How many ranked miners we probe before giving up on an uncovered intent. */
+export const MAX_PROBE_ATTEMPTS = 5;
+
 const OWN_FLEET_SLUGS = new Set(
   FLEET_REGISTRY.flatMap((entry) => [entry.slug.toLowerCase(), entry.dir.toLowerCase()]),
 );
@@ -100,40 +103,53 @@ export async function planPaidAgents(args: {
         return null;
       }
       const query = (uncovered.query ?? "").trim() || uncovered.label || uncovered.intent;
-      // Probe the top-scored miner only. A refusal is reported as skipped.
-      // The next candidate is not tried, and no second intent is bought.
-      const top = ranked[0];
-      const miner = top.miner;
-      const minerLabel = miner.name || miner.slug || miner.id;
-      const spec: AskRequestSpec = { query, minerId: miner.id };
-      let probed: ProbeOutcome;
-      try {
-        probed = await deps.probe(spec);
-      } catch (err) {
+      // Probe the ranked miners in order until one returns a priced challenge.
+      // A refusal on one miner reroutes to the next-ranked miner for the same
+      // intent, so one question still buys one paid ask but is not blocked by
+      // a single node refusing. No second intent is ever bought.
+      const topMinerLabel = ranked[0].miner.name || ranked[0].miner.slug || ranked[0].miner.id;
+      const attempts = ranked.slice(0, MAX_PROBE_ATTEMPTS);
+      const refused: string[] = [];
+      let chosen: {
+        miner: NetworkMiner;
+        top: (typeof ranked)[number];
+        probed: Extract<ProbeOutcome, { kind: "challenge" }>;
+        priceUsdCents: number;
+      } | null = null;
+      for (const candidate of attempts) {
+        const miner = candidate.miner;
+        const minerLabel = miner.name || miner.slug || miner.id;
+        const spec: AskRequestSpec = { query, minerId: miner.id };
+        let probed: ProbeOutcome;
+        try {
+          probed = await deps.probe(spec);
+        } catch (err) {
+          refused.push(`${minerLabel}: probe failed (${err instanceof Error ? err.message : String(err)})`);
+          continue;
+        }
+        if (probed.kind !== "challenge") {
+          refused.push(
+            `${minerLabel}: ${probed.kind === "rejected" ? `node refused (HTTP ${probed.status})` : probed.detail}`,
+          );
+          continue;
+        }
+        const priceUsdCents = Math.round(probed.pricedOffer.amountCents);
+        if (!Number.isFinite(priceUsdCents) || priceUsdCents <= 0) {
+          refused.push(`${minerLabel}: no usable price`);
+          continue;
+        }
+        chosen = { miner, top: candidate, probed, priceUsdCents };
+        break;
+      }
+      if (!chosen) {
         skipped.push({
           intent: uncovered.intent,
-          miner: minerLabel,
-          reason: `${minerLabel}: probe failed (${err instanceof Error ? err.message : String(err)})`,
+          miner: topMinerLabel,
+          reason: refused.length > 0 ? refused.join("; ") : "no Telegraph miner in the live catalog serves this intent",
         });
         return null;
       }
-      if (probed.kind !== "challenge") {
-        skipped.push({
-          intent: uncovered.intent,
-          miner: minerLabel,
-          reason: `${minerLabel}: ${probed.kind === "rejected" ? `node refused (HTTP ${probed.status})` : probed.detail}`,
-        });
-        return null;
-      }
-      const priceUsdCents = Math.round(probed.pricedOffer.amountCents);
-      if (!Number.isFinite(priceUsdCents) || priceUsdCents <= 0) {
-        skipped.push({
-          intent: uncovered.intent,
-          miner: minerLabel,
-          reason: `${minerLabel}: no usable price`,
-        });
-        return null;
-      }
+      const { miner, top, probed, priceUsdCents } = chosen;
       const offeredRails =
         probed.rails && probed.rails.length > 0
           ? probed.rails

@@ -175,10 +175,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       owner,
       onProgress: (snapshot) => saveHiveRun(snapshot),
     });
+    // A paid run that could not price any agent is reported honestly through
+    // paidNote; do not also show the free-run "needs a paid Telegraph ask"
+    // uncovered message, since a paid ask was already attempted.
+    run.plan.uncovered = [];
     if (paidNote) {
       run.note = `${run.note} ${paidNote}`;
-      await saveHiveRun(run);
     }
+    await saveHiveRun(run);
     return NextResponse.json({
       run,
       paid: { planned: 0, note: paidNote },
