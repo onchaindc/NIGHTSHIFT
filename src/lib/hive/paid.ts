@@ -88,7 +88,9 @@ export async function planPaidAgents(args: {
 
   const priced = await Promise.all(
     targets.map(async (uncovered): Promise<PricedCandidate | null> => {
-      const ranked = rankMinersForIntent(candidates, uncovered.intent, args.preferWallet ?? null);
+      // The dollar follows the rank: a signed-in wallet does not jump ahead of a
+      // higher-scored miner on the paid path.
+      const ranked = rankMinersForIntent(candidates, uncovered.intent);
       if (ranked.length === 0) {
         skipped.push({
           intent: uncovered.intent,
@@ -98,9 +100,6 @@ export async function planPaidAgents(args: {
         return null;
       }
       const query = (uncovered.query ?? "").trim() || uncovered.label || uncovered.intent;
-      // Try the ranked candidates in order until one prices an unpaid ask;
-      // a refused or unpriceable miner is skipped and the next is tried, so a
-      // single bad node does not block the whole intent.
       // One best-ranked miner per intent: probe only the top candidate. A
       // refused or unpriceable miner is reported as skipped instead of
       // fanning out to the next candidate, so the paid cost stays to one ask.
@@ -193,6 +192,15 @@ export async function planPaidAgents(args: {
       score: candidate.score,
       approvedOffer: candidate.approvedOffer,
       approvedRails: candidate.approvedRails,
+    });
+  }
+  // Later uncovered intents are named and left unpaid: one paid ask per
+  // question, so they are not charged and do not vanish from the plan.
+  for (const uncovered of args.uncovered.slice(MAX_PAID_AGENTS)) {
+    skipped.push({
+      intent: uncovered.intent,
+      miner: null,
+      reason: "left unpaid: one paid ask per question",
     });
   }
   return { agents, skipped };

@@ -87,7 +87,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       if (minersOutcome.status !== "ok") {
         paidNote = `Paid agents were requested, but the live miner catalog could not be read (${minersOutcome.detail}); no paid agent was planned and nothing was spent.`;
       } else {
-        const paid = await planPaidAgents({ uncovered: freePlan.uncovered, miners: minersOutcome.payload, preferWallet: userAddressFromRequest(req) });
+        const paid = await planPaidAgents({ uncovered: freePlan.uncovered, miners: minersOutcome.payload });
         if (paid.agents.length > 0) {
           const ceiling = paidCeilingCents(paid.agents);
           // The shared gate decides the mode: Treasury Mode sponsors the asks
