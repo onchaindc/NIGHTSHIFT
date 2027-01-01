@@ -921,9 +921,14 @@ export function HiveDashboard() {
     unscoredMiners: number;
     scoreRows: number;
     scoredIntents: number;
+    perfectRows: number;
+    perfectMiners: number;
     latestEpoch: number | null;
+    bands: Array<{ key: string; label: string; range: string; count: number }>;
+    widest: { name: string; slug: string; scored: number; perfect: number } | null;
     tape: Array<{ intent: string; label: string; minerName: string; minerSlug: string; score: number; rank: number | null; epoch: number | null }>;
   } | null>(null);
+  const [scoresDelta, setScoresDelta] = useState<string | null>(null);
   const [scoresOpen, setScoresOpen] = useState(false);
   const [scoresLoading, setScoresLoading] = useState(false);
   const knownIdsRef = useRef<Set<string>>(new Set());
@@ -970,14 +975,48 @@ export function HiveDashboard() {
 
   const treasury = payments?.active === true;
 
-  const fetchScores = useCallback(async () => {
-    if (scoresLoading || minerScores) return;
+  const fetchScores = useCallback(async (force = false) => {
+    if (scoresLoading) return;
+    if (!force && minerScores) return;
     setScoresLoading(true);
     try {
       const res = await fetch("/api/miners/scores", { cache: "no-store" });
       if (res.ok) {
         const body = (await res.json()) as typeof minerScores;
-        setMinerScores(body);
+        if (body) {
+          // Compare against the last check stored in this browser.
+          try {
+            const prevRaw = window.localStorage.getItem("nightshift-miner-scores-prev");
+            if (prevRaw) {
+              const prev = JSON.parse(prevRaw) as { scoredMiners: number; scoreRows: number; perfectMiners: number; latestEpoch: number | null };
+              const parts: string[] = [];
+              const d1 = body.scoredMiners - prev.scoredMiners;
+              const d2 = body.scoreRows - prev.scoreRows;
+              const d3 = body.perfectMiners - prev.perfectMiners;
+              if (d1 !== 0) parts.push(`${d1 > 0 ? "+" : ""}${d1} scored miner${Math.abs(d1) === 1 ? "" : "s"}`);
+              if (d2 !== 0) parts.push(`${d2 > 0 ? "+" : ""}${d2} score row${Math.abs(d2) === 1 ? "" : "s"}`);
+              if (d3 !== 0) parts.push(`${d3 > 0 ? "+" : ""}${d3} perfect miner${Math.abs(d3) === 1 ? "" : "s"}`);
+              if (prev.latestEpoch !== null && body.latestEpoch !== null && prev.latestEpoch !== body.latestEpoch) {
+                parts.push(`epoch ${prev.latestEpoch} → ${body.latestEpoch}`);
+              }
+              setScoresDelta(parts.length > 0 ? `vs last check: ${parts.join(" · ")}` : "vs last check: no change");
+            } else {
+              setScoresDelta("first check stored");
+            }
+            window.localStorage.setItem(
+              "nightshift-miner-scores-prev",
+              JSON.stringify({
+                scoredMiners: body.scoredMiners,
+                scoreRows: body.scoreRows,
+                perfectMiners: body.perfectMiners,
+                latestEpoch: body.latestEpoch,
+              }),
+            );
+          } catch {
+            setScoresDelta(null);
+          }
+          setMinerScores(body);
+        }
       }
     } catch {
       // leave unavailable
@@ -1270,22 +1309,55 @@ export function HiveDashboard() {
               <span className="x-chev" aria-hidden />
             </summary>
             <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed text-ink-soft">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10.5px] text-ink-faint">Read-only node catalog · no spend</p>
+                <button
+                  type="button"
+                  onClick={() => void fetchScores(true)}
+                  disabled={scoresLoading}
+                  className="text-[10.5px] font-medium text-ink-soft underline decoration-edge-strong underline-offset-2 hover:text-ink disabled:opacity-50"
+                >
+                  {scoresLoading ? "Reading…" : "Refresh"}
+                </button>
+              </div>
               {scoresLoading && <p className="text-ink-faint">Reading the node catalog…</p>}
               {!scoresLoading && !minerScores && <p className="text-ink-faint">Scores unavailable right now.</p>}
               {minerScores && (
                 <>
                   <p className="text-ink-faint">
                     {minerScores.scoredMiners} of {minerScores.totalMiners} miners scored · {minerScores.scoreRows} score rows ·{" "}
-                    {minerScores.scoredIntents} question types · latest epoch {minerScores.latestEpoch ?? "—"}
+                    {minerScores.scoredIntents} question types · {minerScores.perfectMiners} perfect miner{minerScores.perfectMiners === 1 ? "" : "s"} · latest epoch {minerScores.latestEpoch ?? "—"}
                   </p>
-                  <ul className="divide-y divide-edge">
-                    {minerScores.tape.slice(0, 8).map((t) => (
+                  {scoresDelta && <p className="text-[10.5px] font-medium text-ink-soft">{scoresDelta}</p>}
+                  {minerScores.widest && (
+                    <p className="text-[10.5px] text-ink-faint">
+                      Widest coverage: {minerScores.widest.name} ({minerScores.widest.scored} scored, {minerScores.widest.perfect} perfect)
+                    </p>
+                  )}
+                  <div className="grid grid-cols-5 gap-1 text-[10px]">
+                    {minerScores.bands.map((b) => (
+                      <div key={b.key} className="rounded border border-edge bg-panel-2 px-1 py-1 text-center">
+                        <div className="font-semibold text-ink">{b.count}</div>
+                        <div className="text-ink-faint">{b.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-ink-faint">Top score per question type (best miner first):</p>
+                  <ul className="max-h-48 divide-y divide-edge overflow-y-auto">
+                    {minerScores.tape.map((t) => (
                       <li key={`${t.intent}-${t.minerSlug}`} className="flex items-baseline justify-between gap-2 py-1">
                         <span className="min-w-0 truncate">
                           <span className="font-medium text-ink">{t.label}</span>{" "}
                           <span className="text-ink-faint">{t.minerName}</span>
+                          {/nightshift/i.test(t.minerSlug) && (
+                            <span className="ml-1 rounded border border-teal/40 bg-teal/5 px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-teal">
+                              ours
+                            </span>
+                          )}
                         </span>
-                        <span className="tabular shrink-0 text-ink-soft">{t.score.toFixed(3)}{t.rank != null ? ` · #${t.rank}` : ""}</span>
+                        <span className="tabular shrink-0 text-ink-soft">
+                          {t.score.toFixed(3)}{t.rank != null ? ` · #${t.rank}` : ""}{t.epoch != null ? ` · e${t.epoch}` : ""}
+                        </span>
                       </li>
                     ))}
                   </ul>
