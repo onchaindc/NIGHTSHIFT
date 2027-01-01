@@ -122,11 +122,14 @@ describe("the Desk is the merged section for Investigations and the Buyer Desk",
   it("the Desk catalog carries both rails per workflow and the settlement entry", () => {
     const home = src("src/components/desk/desk-home.tsx");
     expect(home).toContain("Run on credit");
-    expect(home).toContain("Pay from wallet");
+    expect(home).toContain("Wallet · ");
     expect(home).toContain("/desk/new?type=");
     expect(home).toContain("/buyer?offering=");
     expect(home).toContain("/assurance");
     expect(home).toContain("My work");
+    // The catalog states the two rails once, not per card.
+    expect(home).toContain("Free pre-flight");
+    expect(home).toContain("Escrow releases when you accept delivery");
   });
 });
 
@@ -211,7 +214,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     const nav = await import("@/lib/explorer/nav");
     const { PRIMARY_NAV } = nav;
     expect(PRIMARY_NAV.map((i: { label: string }) => i.label)).toEqual([
-      "Ask",
+      "Overview",
       "Cascade",
       "Minds",
       "Desk",
@@ -219,7 +222,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
       "Wallet",
     ]);
     expect(PRIMARY_NAV.map((i: { href: string }) => i.href)).toEqual([
-      "/ask",
+      "/overview",
       "/cascade",
       "/minds",
       "/desk",
@@ -243,7 +246,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
   });
 
   it("Reliability keeps its own page and the Overview stays free of the old operational cards", () => {
-    const overview = src("src/app/(explorer)/ask/page.tsx");
+    const overview = src("src/app/(explorer)/overview/page.tsx");
     // The Overview is the Hive now; the Service Assurance card and the old
     // operational tiles do not return to it.
     expect(overview).not.toContain("collectFleet");
@@ -274,7 +277,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     ]);
     // The redesign opens on the work; the six directories are Anjoman's
     // catalog and stay out of the task-first Overview.
-    const overview = src("src/app/(explorer)/ask/page.tsx");
+    const overview = src("src/app/(explorer)/overview/page.tsx");
     expect(overview).not.toContain('id="network"');
     expect(overview).not.toContain("NETWORK_DIRECTORIES");
     const minds = src("src/app/(explorer)/minds/page.tsx");
@@ -302,7 +305,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
   });
 
   it("Overview is the Hive only — no task card, rail, or old footer links", () => {
-    const overview = src("src/app/(explorer)/ask/page.tsx");
+    const overview = src("src/app/(explorer)/overview/page.tsx");
     // The page opens on the Hive: one question, parallel miners, one verifier.
     expect(overview).toContain("HiveDashboard");
     expect(overview).toContain('dynamic = "force-dynamic"');
@@ -326,7 +329,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     // The stale pre-pivot redirect no longer shadows the page.
     const config = src("next.config.ts");
     expect(config).not.toContain('source: "/overview"');
-    expect(src("src/app/sitemap.ts")).toContain('path: "/ask"');
+    expect(src("src/app/sitemap.ts")).toContain('path: "/overview"');
     expect(src("src/app/sitemap.ts")).toContain('path: "/desk"');
   });
 });
