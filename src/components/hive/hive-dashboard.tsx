@@ -581,7 +581,7 @@ function AgentRow({ agent, paidPlan }: { agent: HiveAgentResult; paidPlan?: bool
           {agent.status === "pending" ? (
             <>
               <ShieldAlert size={11} aria-hidden />
-              {paid ? "Waiting for approval at the gate…" : "Waiting to start…"}
+              {paid ? "Starting the paid ask…" : "Waiting to start…"}
             </>
           ) : (
             <>
@@ -1129,7 +1129,7 @@ export function HiveDashboard() {
         payments?.usesLeft != null ? ` · ${payments.usesLeft} paid use${payments.usesLeft === 1 ? "" : "s"} left today` : ""
       }${payments?.unavailableReason ? ` · ${payments.unavailableReason}` : ""}`
     : allowPaid
-      ? "Free run · paid agents wait for approval · $0 until then."
+      ? "Free run · paid agent runs automatically · $0 until then."
       : "Free run · $0 spent.";
 
   return (
