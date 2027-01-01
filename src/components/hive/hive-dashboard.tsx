@@ -1181,12 +1181,13 @@ export function HiveDashboard() {
       setDecisionError(null);
       setActiveRun(body.run);
       await loadRuns();
+      refreshPaymentState();
     } catch {
       setError("The hive run could not be started. Check the connection and try again.");
     } finally {
       setSubmitting(false);
     }
-  }, [question, allowPaid, submitting, loadRuns]);
+  }, [question, allowPaid, submitting, loadRuns, refreshPaymentState, getClientId]);
 
   const decide = useCallback(
     async (action: "approve" | "reject") => {
