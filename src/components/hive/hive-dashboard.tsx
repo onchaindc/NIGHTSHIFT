@@ -975,6 +975,7 @@ export function HiveDashboard() {
   const [autoScroll, setAutoScroll] = useState(true);
   const programmaticRef = useRef(false);
   const lastScrollYRef = useRef(0);
+  const lastScrollKeyRef = useRef<string | null>(null);
   // Auto-scroll is enabled when the user starts a run, even if the page is
   // not at the bottom. Scrolling up pauses it; scrolling back to the bottom
   // re-enables it. Before any run, ignore scroll position so we never disable
@@ -1077,11 +1078,16 @@ export function HiveDashboard() {
   useEffect(() => {
     if (!hasUserRun) return;
     if (!autoScroll) return;
+    const key = submitting
+      ? "submitting"
+      : `${activeRun?.id ?? "none"}:${activeRun?.status ?? "none"}`;
+    if (key === lastScrollKeyRef.current) return;
+    lastScrollKeyRef.current = key;
     // Follow the flow: while running, keep the latest progress in view;
     // when finished, land on the Answer ready / Brief section.
     let target: HTMLElement | null = null;
     let block: ScrollLogicalPosition = "start";
-    if (activeRun?.status === "completed") {
+    if (!submitting && activeRun?.status === "completed") {
       target = briefRef.current;
       block = "start";
     } else {
@@ -1127,7 +1133,9 @@ export function HiveDashboard() {
     setError(null);
     setSubmitting(true);
     setHasUserRun(true);
+    setActiveRun(null);
     setAutoScroll(true);
+    lastScrollKeyRef.current = null;
     const before = await loadRuns();
     knownIdsRef.current = new Set((before ?? []).map((r) => r.id));
     try {
