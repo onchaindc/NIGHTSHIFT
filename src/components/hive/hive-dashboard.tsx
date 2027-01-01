@@ -1270,9 +1270,10 @@ export function HiveDashboard() {
             type="button"
             onClick={() => void submit()}
             disabled={submitting || question.trim().length === 0}
-            className="inline-flex shrink-0 items-center gap-2.5 rounded-xl bg-gradient-to-br from-teal to-[#0ea5a0] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_-4px_rgba(45,212,191,0.45)] ring-1 ring-white/10 transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_18px_-4px_rgba(45,212,191,0.55)] active:translate-y-0 disabled:translate-y-0 disabled:opacity-50"
+            className="group relative inline-flex shrink-0 items-center gap-2.5 overflow-hidden rounded-full border border-teal/50 bg-gradient-to-r from-teal/90 via-teal to-cyan-500 px-6 py-2.5 text-[13px] font-semibold text-night shadow-[0_6px_20px_-8px_rgba(45,212,191,0.6)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(45,212,191,0.7)] active:translate-y-0 disabled:translate-y-0 disabled:opacity-40"
           >
-            {submitting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Play size={14} aria-hidden />}
+            <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
+            {submitting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Play size={14} className="transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />}
             {submitting ? "Running…" : allowPaid ? "Run · paid if needed" : "Run"}
           </button>
         </div>
