@@ -122,6 +122,7 @@ export function planHive(question: string, intents: NetworkIntent[]): HivePlan {
       uncovered.push({
         intent: intent.intent_id,
         label: intent.intent_name || intent.intent_id,
+        query: clause.length >= 8 ? clause : clean,
         reason: `No NIGHTSHIFT keyless miner serves ${intent.intent_id}; answering it needs a paid Telegraph ask, which a free run does not make.`,
       });
       continue;

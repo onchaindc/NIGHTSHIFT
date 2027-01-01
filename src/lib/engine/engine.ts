@@ -32,6 +32,7 @@ import {
   type DeskAsks,
   type DeskBaseline,
 } from "@/lib/desk/execute";
+import { executeHivePaidAsk, executeHiveReport } from "@/lib/hive/paid-execute";
 import { getGasPrice, getTransactionReceipt, rpcForChainId } from "@/lib/chain/rpc";
 import type { ChainReceipt, ChainGasPrice } from "@/lib/chain/rpc";
 import type { SignalRecord } from "@/lib/telegraph/client";
@@ -735,6 +736,14 @@ async function runPlan(task: TaskRecord, deps: EngineDeps): Promise<TaskRecord> 
         // Completes the task itself after assembling the verified ledger.
         await executeDeskReport(task, step.target, outputs);
         await maybeFireFollowUps(task, deps);
+        return task;
+      } else if (step.kind === "hive_paid_ask") {
+        await executeHivePaidAsk(task, step.target);
+        if (task.state !== "executing") return task;
+      await markCheckpoint(task, stepIndex, outputs);
+      } else if (step.kind === "hive_report") {
+        // Verifies signals, reconciles the ledger and completes the task itself.
+        await executeHiveReport(task, step.target);
         return task;
       } else if (step.kind === "free_chain_read") {
         outputs.freeRead = await executeFreeChainRead(task, deps);

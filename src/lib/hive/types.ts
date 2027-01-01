@@ -12,15 +12,30 @@
  *    its own error — never turned into an answer.
  *  - The verifier is a separate, independent service; if it is unreachable the
  *    verification state is "unavailable", never "verified".
- *  - Step 1 runs the free keyless fleet only: spendUsdCents is always 0. Paid
- *    Telegraph asks (external miners) are planned later behind the approval gate.
+ *  - Free agents are this deployment's keyless fleet ($0). Paid Telegraph agents
+ *    (external miners for intents the free fleet does not cover) never run
+ *    without passing the engine's human approval gate. A paid answer counts as
+ *    a fact only after its node signal re-derives (keccak); otherwise it is
+ *    recorded as "unverified" and kept out of verification.
  */
 
 export type HiveComplexity = "simple" | "hard";
 
-export type HiveRunStatus = "running" | "verifying" | "completed" | "unavailable";
+export type HiveRunStatus =
+  | "running"
+  | "awaiting_approval"
+  | "verifying"
+  | "completed"
+  | "unavailable"
+  | "rejected";
 
-export type HiveAgentStatus = "pending" | "running" | "answered" | "refused" | "unavailable";
+export type HiveAgentStatus =
+  | "pending"
+  | "running"
+  | "answered"
+  | "refused"
+  | "unverified"
+  | "unavailable";
 
 export interface HiveAgentPlan {
   /** Stable per-run agent id, e.g. "agent-1". */
@@ -38,12 +53,41 @@ export interface HiveAgentPlan {
   intent: string;
   /** The question text sent to this agent. */
   query: string;
+  /** True for an external Telegraph miner paid behind the approval gate. */
+  paid?: boolean;
+  /** Telegraph miner id the paid ask is pinned to (paid agents only). */
+  minerId?: string | null;
+  /** Live price in USD cents from the unpaid challenge (paid agents only). */
+  priceUsdCents?: number | null;
+  /** Latest catalog score for this intent, when the miner is scored. */
+  score?: number | null;
+  /**
+   * The exact offer the human approves at the gate (paid agents only). The
+   * paid step re-checks the live challenge against it before signing.
+   */
+  approvedOffer?: {
+    scheme: string;
+    network: string;
+    asset: string;
+    payTo: string;
+    amount: string;
+  } | null;
+  /** Every signable rail the approved offer covers, when the node offered several. */
+  approvedRails?: Array<{
+    network: string;
+    asset: string;
+    payTo: string;
+    amount: string;
+    amountCents: number;
+  }>;
 }
 
 export interface HiveUncoveredIntent {
   intent: string;
   label: string;
   reason: string;
+  /** The clause of the question that matched this intent. */
+  query?: string;
 }
 
 export interface HivePlan {
@@ -79,6 +123,25 @@ export interface HiveAgentResult {
   error: string | null;
   /** The miner's raw JSON response, retained verbatim (bounded by the miner). */
   raw: Record<string, unknown> | null;
+  /** True when this result came from a paid Telegraph miner. */
+  paid?: boolean;
+  minerId?: string | null;
+  /** Node signal hash of a paid answer. */
+  signalHash?: string | null;
+  /** Telegraph receipt hash of a paid answer. */
+  receiptHash?: string | null;
+  /** Settlement tx hash when the receipt names one. */
+  txHash?: string | null;
+  /** What the paid ask cost, from the receipt (USD cents). */
+  costUsdCents?: number;
+  /**
+   * Result of the keccak re-derivation over the node's recorded signal:
+   * "verified" (re-derived match), "recorded" (recorded but not re-derived),
+   * or "unverified" (signal could not be read). Only "verified" counts as a fact.
+   */
+  signalVerified?: "verified" | "recorded" | "unverified" | null;
+  /** Human explanation of the signal check. */
+  signalNote?: string | null;
 }
 
 export type HiveVerificationStatus =
@@ -112,10 +175,18 @@ export interface HiveRun {
   plan: HivePlan;
   agents: HiveAgentResult[];
   verification: HiveVerification;
-  /** Number of agents that returned a real answer (available=true). */
+  /** Number of agents whose answer counts (free answers + signal-verified paid answers). */
   answered: number;
-  /** Always 0 in step 1: free keyless fleet calls only. */
+  /** Actual spend from the task ledger: $0 for free runs. */
   spendUsdCents: number;
   note: string;
   error: string | null;
+  /** Paid plan approval gate link (present when paid agents were planned). */
+  approval?: {
+    taskId: string;
+    ceilingUsdCents: number;
+    status: "awaiting_approval" | "approved" | "rejected";
+  } | null;
+  /** Hard spend ceiling approved (or awaiting approval) at the gate, USD cents. */
+  spendLimitUsdCents?: number | null;
 }

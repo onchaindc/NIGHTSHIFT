@@ -352,7 +352,10 @@ export type PlanStepKind =
   // Deal Desk specialised investigation workflows (four types, one engine path)
   | "desk_baseline"
   | "desk_intel"
-  | "desk_report";
+  | "desk_report"
+  // Beehive paid Telegraph agents (external miners for uncovered intents)
+  | "hive_paid_ask"
+  | "hive_report";
 
 export interface PlanStep {
   id: string;

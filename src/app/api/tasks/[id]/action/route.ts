@@ -6,6 +6,7 @@ import { userPaidSpendStandingForApproval } from "@/lib/api/userSpend";
 import { listAcpJobs, getAcpJob } from "@/lib/acp/store";
 import { listBuyerJobs } from "@/lib/acp/buyer";
 import { getDeskInvestigation } from "@/lib/desk/store";
+import { hiveRunIdOfTask, markHiveApproval } from "@/lib/hive/paid-execute";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,6 +114,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           );
         }
       }
+      // A Beehive paid plan is linked to a stored hive run: mark the run as
+      // approved so its dashboard shows the paid asks starting. It never turns
+      // an unapproved run into a paid one by itself.
+      const hiveRunId = hiveRunIdOfTask(existing);
+      if (hiveRunId) await markHiveApproval(hiveRunId, existing.id, "approved");
       // The state transition happens inside approveTask as the plan starts;
       // respond as soon as it is accepted, then keep running in the
       // background. Clients poll the task record for live progress.
@@ -127,6 +133,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }
     const task = body.action === "reject" ? await rejectTask(id) : null;
     if (!task) return NextResponse.json({ error: 'action must be "approve" or "reject"' }, { status: 400 });
+    if (body.action === "reject") {
+      const hiveRunId = hiveRunIdOfTask(existing);
+      if (hiveRunId) await markHiveApproval(hiveRunId, task.id, "rejected");
+    }
     return NextResponse.json({ task });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

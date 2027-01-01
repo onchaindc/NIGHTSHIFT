@@ -20,6 +20,7 @@ import { planHive } from "./plan";
 import type {
   HiveAgentPlan,
   HiveAgentResult,
+  HivePlan,
   HiveRun,
   HiveVerification,
 } from "./types";
@@ -213,7 +214,7 @@ function mapVerdict(output: Pick<HiveVerifierOutput, "verdict" | "approved">): H
   return "hold";
 }
 
-async function verifyAnswers(
+export async function verifyAnswers(
   question: string,
   agents: HiveAgentResult[],
   deps: HiveDeps,
@@ -242,9 +243,10 @@ async function verifyAnswers(
   const answer = answered.map((a) => `[${a.role}] ${a.answer}`).join("\n\n");
   const evidence = answered.map((a) => ({
     agent: a.role,
-    miner: a.minerSlug,
+    miner: a.paid ? `telegraph:${a.minerId ?? a.minerSlug}` : a.minerSlug,
     intent: a.intent,
     answer: a.answer,
+    ...(a.paid ? { signalHash: a.signalHash ?? null, signalVerified: a.signalVerified ?? null } : {}),
   }));
 
   try {
@@ -280,6 +282,16 @@ export interface RunHiveOptions {
    * dashboard can poll a run while it is still in flight.
    */
   onProgress?: (run: HiveRun) => void | Promise<void>;
+  /**
+   * Precomputed plan (for example free agents plus gated paid agents priced by
+   * the live catalog). When omitted the planner builds the free-only plan.
+   */
+  plan?: HivePlan;
+  /**
+   * When the plan carries paid agents, park the run here after the free agents
+   * answer. Nothing is signed until a human approves the linked task.
+   */
+  approval?: { taskId: string; ceilingUsdCents: number };
 }
 
 function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult {
@@ -300,6 +312,18 @@ function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult 
     checkedAt,
     error: null,
     raw: null,
+    ...(agent.paid
+      ? {
+          paid: true,
+          minerId: agent.minerId ?? null,
+          costUsdCents: 0,
+          signalHash: null,
+          receiptHash: null,
+          txHash: null,
+          signalVerified: null,
+          signalNote: null,
+        }
+      : { paid: false }),
   };
 }
 
@@ -309,7 +333,7 @@ export async function runHive(
   opts: RunHiveOptions,
 ): Promise<HiveRun> {
   const deps: HiveDeps = { ...defaultHiveDeps(), ...(opts.deps ?? {}) };
-  const plan = planHive(question, intents);
+  const plan = opts.plan ?? planHive(question, intents);
   const id = opts.runId ?? randomUUID();
   const clean = question.trim();
   const createdAt = new Date(deps.now()).toISOString();
@@ -349,6 +373,8 @@ export async function runHive(
   }
 
   const pending = plan.agents.map((agent) => pendingAgent(agent, createdAt));
+  const freeAgents = plan.agents.filter((a) => !a.paid);
+  const paidAgents = plan.agents.filter((a) => a.paid);
   const run: HiveRun = {
     id,
     question: clean,
@@ -370,13 +396,20 @@ export async function runHive(
     },
     answered: 0,
     spendUsdCents: 0,
-    note: `Running ${plan.agents.length} agent(s) in parallel. Free keyless run; $0 spent.`,
+    note:
+      freeAgents.length > 0
+        ? `Running ${freeAgents.length} free agent(s) in parallel. Free keyless run; $0 spent.`
+        : `${paidAgents.length} paid agent(s) wait for approval at the gate. Nothing was spent.`,
     error: null,
+    ...(opts.approval
+      ? { approval: { taskId: opts.approval.taskId, ceilingUsdCents: opts.approval.ceilingUsdCents, status: "awaiting_approval" as const }, spendLimitUsdCents: opts.approval.ceilingUsdCents }
+      : {}),
   };
   await emit(run);
 
   await Promise.all(
-    plan.agents.map(async (agent, index) => {
+    freeAgents.map(async (agent) => {
+      const index = plan.agents.indexOf(agent);
       run.agents[index] = {
         ...pendingAgent(agent, new Date(deps.now()).toISOString()),
         status: "running",
@@ -389,17 +422,52 @@ export async function runHive(
     }),
   );
 
+  // Paid agents never run on this free path. They wait at the approval gate,
+  // linked to the engine task a human must approve before anything is signed.
+  if (paidAgents.length > 0) {
+    if (opts.approval) {
+      run.status = "awaiting_approval";
+      run.approval = {
+        taskId: opts.approval.taskId,
+        ceilingUsdCents: opts.approval.ceilingUsdCents,
+        status: "awaiting_approval",
+      };
+      run.spendLimitUsdCents = opts.approval.ceilingUsdCents;
+      run.verification = {
+        ...run.verification,
+        status: "not_run",
+        reason: "Paid agents wait for approval at the gate. Verification runs after the paid answers arrive.",
+        checkedAt: new Date(deps.now()).toISOString(),
+      };
+      run.note = `${run.answered} of ${freeAgents.length} free agent(s) answered. ${paidAgents.length} paid Telegraph agent(s) wait for approval at the gate (up to $${(opts.approval.ceilingUsdCents / 100).toFixed(2)}). Nothing was spent.`;
+      await emit(run);
+      return run;
+    }
+    // No gate was provided: the paid agents stay unasked, honestly.
+    for (const agent of paidAgents) {
+      const index = plan.agents.indexOf(agent);
+      run.agents[index] = {
+        ...run.agents[index],
+        status: "unavailable",
+        error: "Paid agent was not approved, so no paid ask ran.",
+      };
+    }
+  }
+
   run.status = "verifying";
   run.verification = { ...run.verification, checkedAt: new Date(deps.now()).toISOString() };
-  run.note = `${run.answered} of ${run.agents.length} agent(s) answered. Asking the independent verifier. Free run; $0 spent.`;
+  run.note =
+    freeAgents.length === 0 && paidAgents.length > 0
+      ? `No paid agent was approved, so nothing answered. $0 spent.`
+      : `${run.answered} of ${freeAgents.length} agent(s) answered. Asking the independent verifier. Free run; $0 spent.`;
   await emit(run);
 
   const verification = await verifyAnswers(clean, run.agents, deps);
   const status: HiveRun["status"] = run.answered > 0 ? "completed" : "unavailable";
   const note =
     run.answered > 0
-      ? `${run.answered} of ${run.agents.length} agent(s) answered. Verification: ${verification.status}. Free keyless run; $0 spent.`
-      : `None of ${run.agents.length} agent(s) returned an answer. Nothing was guessed. Free run; $0 spent.`;
+      ? `${run.answered} of ${freeAgents.length} agent(s) answered. Verification: ${verification.status}.${paidAgents.length > 0 ? ` ${paidAgents.length} paid agent(s) were not approved.` : ""} Free keyless run; $0 spent.`
+      : `None of ${freeAgents.length} agent(s) returned an answer. Nothing was guessed. Free run; $0 spent.`;
 
   run.status = status;
   run.verification = verification;

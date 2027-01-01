@@ -51,18 +51,41 @@ approval.
   returns in-flight runs with current agent states.
 - Linked from the Overview footer “OPEN” cards (`/hive`).
 
-### Step 3 — Paid Telegraph agents (gated)
+### Step 3 — Paid Telegraph agents (done, behind the approval gate)
 
-- For intents no NIGHTSHIFT miner serves, plan external Telegraph miners from
-  the live catalog (ranked by score) as a **paid** team.
-- Must go through the existing approval gate and spend ledger; never spends
-  without explicit approval.
-- Verify paid answers against the node signal (keccak re-derivation) before
-  they count as facts.
+- `POST /api/hive { question, paid: true }` (operator or signed-in wallet
+  only; free runs stay open) plans paid agents **only** for intents no
+  NIGHTSHIFT miner covers. The live miner catalog is ranked by score (same
+  scorer as the explorer), our own fleet is excluded, and each top candidate
+  gets an **unpaid** probe whose 402 challenge sets the real price. An intent
+  that cannot be priced is reported as skipped, never given an invented price.
+- The priced plan becomes an engine task (`createHivePaidTask`): one
+  `hive_paid_ask` step per agent plus a `hive_report` step, with the spend
+  limit equal to the sum of the live offers and `requiresApproval: true`.
+  Nothing is signed at planning time. The run parks at
+  `awaiting_approval` with the free agents' results and the gate details.
+- Approval uses the existing gate: `POST /api/tasks/:id/action`
+  (`approve`/`reject`) or the Approvals console. Rejecting marks the run
+  `rejected` and spends $0. Approving lets the engine run the paid steps
+  (`paid-execute.ts`), which call `executeAsk` pinned to the planned miner
+  with the approved offer and rail set (drift-checked against the live
+  challenge), book the receipt cost in the task's spend ledger, and call
+  `verifySignal` (keccak re-derivation over the node's recorded payload).
+- A paid answer counts as a fact only when the signal re-derives. A delivered
+  answer whose signal does not match is recorded as `unverified`, kept out of
+  the verifier's input, and shown as unverified in the dashboard. The final
+  `hive_report` step reconciles the ledger against the approved ceiling, runs
+  the independent Praman Desk verifier over the counted answers, and completes
+  or fails the task honestly.
+- The Hive dashboard has an opt-in checkbox for paid agents, shows the
+  approval panel (each ask, its miner, score and live price, total ceiling)
+  with Approve / Reject actions calling the existing gate, and renders paid
+  agents with signal hash, keccak result, receipt cost and unverified state.
 
 ### Step 4 — Hardening
 
 - Concurrency and per-agent timeouts tuned for production; retry policy for
   transient node failures.
-- Persist/stream progress events so a run stays visible after the request
-  returns (serverless-safe continuation, like the engine's `after()` pattern).
+- Serverless-safe continuation and progress streaming for paid runs (free
+  runs already persist progress snapshots; paid runs update the stored run at
+  every paid step inside the engine's background execution).
