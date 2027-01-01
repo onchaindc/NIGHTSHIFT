@@ -63,6 +63,7 @@ interface PricedCandidate {
   score: number | null;
   approvedOffer: NonNullable<HiveAgentPlan["approvedOffer"]>;
   approvedRails: NonNullable<HiveAgentPlan["approvedRails"]>;
+  fallbackMinerIds: string[];
 }
 
 /**
@@ -150,6 +151,10 @@ export async function planPaidAgents(args: {
         return null;
       }
       const { miner, top, probed, priceUsdCents } = chosen;
+      const fallbackMinerIds = ranked
+        .slice(ranked.indexOf(top) + 1)
+        .map((c) => String(c.miner.id))
+        .slice(0, MAX_PROBE_ATTEMPTS);
       const offeredRails =
         probed.rails && probed.rails.length > 0
           ? probed.rails
@@ -168,6 +173,7 @@ export async function planPaidAgents(args: {
         query,
         priceUsdCents,
         score: top.score,
+        fallbackMinerIds,
         approvedOffer: {
           scheme: probed.approvedOffer.scheme,
           network: probed.approvedOffer.network,
@@ -190,6 +196,7 @@ export async function planPaidAgents(args: {
   for (const candidate of priced) {
     if (!candidate) continue;
     const { uncovered, miner } = candidate;
+    const fallbackMinerIds = candidate.fallbackMinerIds;
     agents.push({
       id: `paid-${agents.length + 1}`,
       role: `${uncovered.label || uncovered.intent} · paid Telegraph`,
@@ -201,6 +208,7 @@ export async function planPaidAgents(args: {
       query: candidate.query,
       paid: true,
       minerId: String(miner.id),
+      fallbackMinerIds,
       priceUsdCents: candidate.priceUsdCents,
       score: candidate.score,
       approvedOffer: candidate.approvedOffer,

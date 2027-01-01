@@ -252,6 +252,7 @@ const STOP_WORDS = new Set([
   "that", "from", "into", "onto", "right", "now", "today", "current", "currently", "latest", "give",
   "show", "find", "get", "of", "to", "in", "on", "at", "by", "as", "it", "a", "an", "or", "be", "has",
   "will", "new", "launch", "make", "just", "also",
+  "check", "file", "files", "verify", "verification", "media", "forensic", "look", "up", "search",
 ]);
 
 export interface QuestionMatch {

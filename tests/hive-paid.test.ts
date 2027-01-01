@@ -251,6 +251,30 @@ describe("hive paid planner", () => {
       },
     ]);
   });
+
+  it("reroutes the probe to the next-ranked miner when the top one refuses", async () => {
+    const freePlan = planHive(QUESTION, intents);
+    const probed: string[] = [];
+    const paid = await planPaidAgents({
+      uncovered: freePlan.uncovered,
+      miners: catalog,
+      deps: {
+        probe: async (spec) => {
+          probed.push(String(spec.minerId));
+          if (spec.minerId === "m-own") {
+            return { kind: "rejected", status: 400, body: null, text: "refused" };
+          }
+          return challenge(String(spec.minerId));
+        },
+      },
+    });
+
+    expect(probed).toEqual(["m-own", "m-top"]);
+    expect(paid.agents).toHaveLength(1);
+    expect(paid.agents[0].minerId).toBe("m-top");
+    expect(paid.agents[0].score).toBe(0.98);
+    expect(paid.skipped).toEqual([]);
+  });
 });
 
 describe("hive paid approval gate", () => {

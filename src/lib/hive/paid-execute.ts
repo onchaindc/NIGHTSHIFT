@@ -21,9 +21,12 @@ import { saveTask } from "@/lib/engine/store";
 import {
   executeAsk,
   verifySignal,
+  probeAsk,
   type ExecuteInput,
   type ExecuteOutcome,
   type VerifyOutcome,
+  type ProbeOutcome,
+  type AskRequestSpec,
 } from "@/lib/terminal/ask";
 import {
   buildHiveBrief,
@@ -33,10 +36,11 @@ import {
   saveHiveRun,
   verifyAnswers as verifyAnswersWith,
 } from "./run";
-import type { HiveAgentResult, HiveRun, HiveVerification } from "./types";
+import type { HiveAgentPlan, HiveAgentResult, HiveRun, HiveVerification } from "./types";
 
 export interface HivePaidDeps {
   execute: (input: ExecuteInput) => Promise<ExecuteOutcome>;
+  probe: (spec: AskRequestSpec) => Promise<ProbeOutcome>;
   verifySignal: (signalHash: string) => Promise<VerifyOutcome>;
   verifyAnswers: (question: string, agents: HiveAgentResult[]) => Promise<HiveVerification>;
   now: () => number;
@@ -47,6 +51,7 @@ export interface HivePaidDeps {
 function realDeps(): HivePaidDeps {
   return {
     execute: executeAsk,
+    probe: probeAsk,
     verifySignal,
     verifyAnswers: (question, agents) => verifyAnswersWith(question, agents, defaultHiveDeps()),
     now: () => Date.now(),
@@ -216,22 +221,129 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
     return;
   }
 
-  let outcome: ExecuteOutcome;
-  try {
-    outcome = await hivePaidDeps.execute({
-      spec: { query: planAgent.query, minerId: planAgent.minerId },
-      approved: true,
+  // Candidate list for this paid ask: the pinned miner first, then any
+  // fallback miners (in rank order) if the pinned one fails at execution time.
+  // Integrity / payment-rejected failures are never retried (money may have
+  // settled); transient refusals reroute to the next candidate in this same run.
+  interface Candidate {
+    minerId: string;
+    priceCents: number | null;
+    approvedOffer: NonNullable<HiveAgentPlan["approvedOffer"]> | null;
+    approvedRails: NonNullable<HiveAgentPlan["approvedRails"]> | null;
+    label: string;
+  }
+  const candidates: Candidate[] = [
+    {
+      minerId: planAgent.minerId,
+      priceCents,
       approvedOffer: planAgent.approvedOffer,
-      ...(planAgent.approvedRails && planAgent.approvedRails.length > 0 ? { approvedRails: planAgent.approvedRails } : {}),
-    });
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
+      approvedRails: planAgent.approvedRails ?? null,
+      label: minerLabel,
+    },
+    ...(planAgent.fallbackMinerIds ?? []).map((id) => ({
+      minerId: id,
+      priceCents: null,
+      approvedOffer: null,
+      approvedRails: null,
+      label: id,
+    })),
+  ];
+
+  let outcome: ExecuteOutcome | null = null;
+  let winning: Candidate | null = null;
+  let winningPriceCents = priceCents;
+  let lastDetail = "";
+  let integrityFailure = false;
+  for (const cand of candidates) {
+    // Resolve price + offer for candidates that were not priced at plan time.
+    if (cand.priceCents === null || !cand.approvedOffer) {
+      let probed: ProbeOutcome;
+      try {
+        probed = await hivePaidDeps.probe({ query: planAgent.query, minerId: cand.minerId });
+      } catch (err) {
+        lastDetail = `${cand.label}: probe failed (${err instanceof Error ? err.message : String(err)})`;
+        continue;
+      }
+      if (probed.kind !== "challenge") {
+        lastDetail = `${cand.label}: ${probed.kind === "rejected" ? `node refused (HTTP ${probed.status})` : probed.detail}`;
+        continue;
+      }
+      const pc = Math.round(probed.pricedOffer.amountCents);
+      if (!Number.isFinite(pc) || pc <= 0) {
+        lastDetail = `${cand.label}: no usable price`;
+        continue;
+      }
+      if (pc > remaining) {
+        lastDetail = `${cand.label}: the approved offer is $${(pc / 100).toFixed(2)} but only $${(remaining / 100).toFixed(2)} of the approved ceiling remains, so nothing was signed.`;
+        continue;
+      }
+      cand.priceCents = pc;
+      cand.approvedOffer = probed.approvedOffer;
+      cand.approvedRails =
+        probed.rails && probed.rails.length > 0
+          ? probed.rails
+          : [
+              {
+                network: probed.approvedOffer.network,
+                asset: probed.approvedOffer.asset,
+                payTo: probed.approvedOffer.payTo,
+                amount: probed.approvedOffer.amount,
+                amountCents: probed.pricedOffer.amountCents,
+              },
+            ];
+    }
+    const candPrice = cand.priceCents as number;
+    if (candPrice > remaining) {
+      lastDetail = `${cand.label}: the approved offer is $${(candPrice / 100).toFixed(2)} but only $${(remaining / 100).toFixed(2)} of the approved ceiling remains, so nothing was signed.`;
+      continue;
+    }
+    // Execute this candidate.
+    let thisOutcome: ExecuteOutcome;
+    try {
+      thisOutcome = await hivePaidDeps.execute({
+        spec: { query: planAgent.query, minerId: cand.minerId },
+        approved: true,
+        approvedOffer: cand.approvedOffer as NonNullable<HiveAgentPlan["approvedOffer"]>,
+        ...(cand.approvedRails && cand.approvedRails.length > 0 ? { approvedRails: cand.approvedRails } : {}),
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      lastDetail = `${cand.label}: the paid ask failed before a delivery: ${detail}`;
+      continue;
+    }
+    if (thisOutcome.kind === "answered") {
+      outcome = thisOutcome;
+      winning = cand;
+      winningPriceCents = candPrice;
+      break;
+    }
+    const detail =
+      thisOutcome.kind === "refused"
+        ? `Refused before anything was signed: ${thisOutcome.reason}`
+        : thisOutcome.kind === "unpaid_rejected"
+          ? `The node rejected the request before payment (HTTP ${thisOutcome.status}). Nothing was signed.`
+          : thisOutcome.kind === "payment_rejected"
+            ? `The signed payment was rejected: ${thisOutcome.detail}`
+            : thisOutcome.kind === "integrity"
+              ? `The paid delivery could not be reconciled: ${thisOutcome.detail} A payment may have settled, so this is never retried.`
+              : `The paid request failed${thisOutcome.paymentSettled ? " after settlement may have begun" : ""}: ${thisOutcome.detail}`;
+    lastDetail = `${cand.label}: ${detail}`;
+    if (thisOutcome.kind === "integrity" || thisOutcome.kind === "payment_rejected") {
+      integrityFailure = true;
+      break;
+    }
+    // otherwise try next candidate
+  }
+
+  if (integrityFailure) {
+    const detail = lastDetail;
     run.agents[index] = {
       ...run.agents[index],
       status: "unavailable",
-      error: `The paid ask failed before a delivery: ${detail}`.slice(0, 400),
+      error: detail.slice(0, 400),
       latencyMs: hivePaidDeps.now() - startedAt,
       checkedAt: new Date(hivePaidDeps.now()).toISOString(),
+      raw: { outcome: "integrity" },
     };
     run.note = `Paid agent ${planAgent.role} failed: ${detail}`;
     await saveRun(run);
@@ -239,42 +351,50 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
     return;
   }
 
-  const checkedAt = new Date(hivePaidDeps.now()).toISOString();
-  const latencyMs = hivePaidDeps.now() - startedAt;
-  if (outcome.kind !== "answered") {
-    const detail =
-      outcome.kind === "refused"
-        ? `Refused before anything was signed: ${outcome.reason}`
-        : outcome.kind === "unpaid_rejected"
-          ? `The node rejected the request before payment (HTTP ${outcome.status}). Nothing was signed.`
-          : outcome.kind === "payment_rejected"
-            ? `The signed payment was rejected: ${outcome.detail}`
-            : outcome.kind === "integrity"
-              ? `The paid delivery could not be reconciled: ${outcome.detail} A payment may have settled, so this is never retried.`
-              : `The paid request failed${outcome.paymentSettled ? " after settlement may have begun" : ""}: ${outcome.detail}`;
+  if (!outcome || !winning) {
+    const detail = lastDetail || `Paid agent ${planAgent.role} failed: no miner could answer.`;
     run.agents[index] = {
       ...run.agents[index],
       status: "unavailable",
       error: detail.slice(0, 400),
-      latencyMs,
-      checkedAt,
-      raw: { outcome: outcome.kind },
+      latencyMs: hivePaidDeps.now() - startedAt,
+      checkedAt: new Date(hivePaidDeps.now()).toISOString(),
+      raw: { outcome: "failed" },
     };
     run.note = `Paid agent ${planAgent.role} failed: ${detail}`;
     await saveRun(run);
     await event(task, "step_failed", `${planAgent.label} via ${minerLabel}: ${detail}`);
     return;
   }
+
+  // If a fallback miner won, update the plan agent so the run record reflects it.
+  if (winning.minerId !== planAgent.minerId) {
+    const planIndex = run.plan.agents.findIndex((a) => a.id === target.agentId);
+    if (planIndex >= 0) {
+      run.plan.agents[planIndex] = {
+        ...run.plan.agents[planIndex],
+        minerId: winning.minerId,
+        minerSlug: winning.minerId,
+        approvedOffer: winning.approvedOffer as NonNullable<HiveAgentPlan["approvedOffer"]>,
+        approvedRails: (winning.approvedRails ?? []) as NonNullable<HiveAgentPlan["approvedRails"]>,
+        priceUsdCents: winningPriceCents,
+      };
+    }
+  }
+
+  const checkedAt = new Date(hivePaidDeps.now()).toISOString();
+  const latencyMs = hivePaidDeps.now() - startedAt;
+  const planAgentActive = run.plan.agents.find((a) => a.id === target.agentId) ?? planAgent;
 
   // Account the spend from the receipt's authoritative amount (6-decimal
   // USDC units: 10000 uUSDC = 1 cent) — same discipline as the engine.
   const cents = outcome.receipt.amount_uusdc
     ? Math.round(Number(outcome.receipt.amount_uusdc) / 10000)
-    : priceCents;
+    : winningPriceCents;
   task.spend.spentUsdCents += cents;
   task.spend.entries.push({
     ts: hivePaidDeps.now(),
-    description: `Hive paid agent: ${planAgent.label} (${planAgent.intent}) via Telegraph`,
+    description: `Hive paid agent: ${planAgentActive.label} (${planAgentActive.intent}) via Telegraph`,
     amountUsdCents: cents,
     source: "telegraph",
     receiptHash: outcome.receipt.receipt_hash,
@@ -284,7 +404,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
   await event(
     task,
     "spend_recorded",
-    `Spent $${(cents / 100).toFixed(2)} on ${planAgent.label} via Telegraph miner ${outcome.minerId ?? planAgent.minerId} (task total $${(
+    `Spent $${(cents / 100).toFixed(2)} on ${planAgentActive.label} via Telegraph miner ${outcome.minerId ?? planAgentActive.minerId} (task total $${(
       task.spend.spentUsdCents / 100
     ).toFixed(2)} / $${(task.spend.limitUsdCents / 100).toFixed(2)})`,
     {
@@ -292,13 +412,13 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
       receiptHash: outcome.receipt.receipt_hash,
       signalHash: outcome.signalHash,
       ...(outcome.receipt.tx_hash ? { txHash: outcome.receipt.tx_hash } : {}),
-      minerId: outcome.minerId ?? planAgent.minerId,
+      minerId: outcome.minerId ?? planAgentActive.minerId,
     },
   );
   await event(
     task,
     "step_succeeded",
-    `Answer delivered by Telegraph miner ${outcome.minerId ?? planAgent.minerId} (signal ${outcome.signalHash}); checking the node signal (keccak re-derivation) before it counts as a fact`,
+    `Answer delivered by Telegraph miner ${outcome.minerId ?? planAgentActive.minerId} (signal ${outcome.signalHash}); checking the node signal (keccak re-derivation) before it counts as a fact`,
   );
 
   // Verify the paid answer against the node signal before it counts as a fact.
@@ -322,9 +442,9 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
   const base: HiveAgentResult = {
     ...run.agents[index],
     paid: true,
-    minerId: outcome.minerId ?? planAgent.minerId,
-    minerSlug: planAgent.minerSlug,
-    endpoint: planAgent.endpoint,
+    minerId: outcome.minerId ?? planAgentActive.minerId,
+    minerSlug: planAgentActive.minerSlug,
+    endpoint: planAgentActive.endpoint,
     latencyMs,
     checkedAt,
     answer: answer ?? run.agents[index].answer ?? null,
@@ -335,7 +455,7 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
     costUsdCents: cents,
     signalVerified: signalStatus,
     signalNote,
-    source: outcome.minerName ? `Telegraph: ${outcome.minerName}` : `Telegraph miner ${outcome.minerId ?? planAgent.minerId}`,
+    source: outcome.minerName ? `Telegraph: ${outcome.minerName}` : `Telegraph miner ${outcome.minerId ?? planAgentActive.minerId}`,
     confidence: null,
     verdict: signalStatus === "verified" ? "signal-verified" : `signal-${signalStatus}`,
     error:
@@ -351,20 +471,20 @@ export async function executeHivePaidAsk(task: TaskRecord, stepTarget: string | 
   run.spendUsdCents = task.spend.spentUsdCents;
   run.note =
     signalStatus === "verified"
-      ? `Paid agent ${planAgent.role} answered and its node signal re-derived (keccak match). $${(run.spendUsdCents / 100).toFixed(2)} spent so far.`
-      : `Paid agent ${planAgent.role} delivered an answer, but the node signal did not re-derive. It is recorded as unverified and does not count as a fact. $${(run.spendUsdCents / 100).toFixed(2)} spent so far.`;
+      ? `Paid agent ${planAgentActive.role} answered and its node signal re-derived (keccak match). $${(run.spendUsdCents / 100).toFixed(2)} spent so far.`
+      : `Paid agent ${planAgentActive.role} delivered an answer, but the node signal did not re-derive. It is recorded as unverified and does not count as a fact. $${(run.spendUsdCents / 100).toFixed(2)} spent so far.`;
   await saveRun(run);
   if (signalStatus === "verified") {
     await event(
       task,
       "step_succeeded",
-      `${planAgent.label}: paid answer verified against the node signal (keccak re-derivation matched), signal ${outcome.signalHash}`,
+      `${planAgentActive.label}: paid answer verified against the node signal (keccak re-derivation matched), signal ${outcome.signalHash}`,
     );
   } else {
     await event(
       task,
       "step_failed",
-      `${planAgent.label}: paid answer NOT counted as a fact — ${signalNote}`,
+      `${planAgentActive.label}: paid answer NOT counted as a fact — ${signalNote}`,
       { signalHash: outcome.signalHash, signalVerified: signalStatus },
     );
   }

@@ -57,6 +57,8 @@ export interface HiveAgentPlan {
   paid?: boolean;
   /** Telegraph miner id the paid ask is pinned to (paid agents only). */
   minerId?: string | null;
+  /** Fallback miner ids to try, in rank order, if the pinned miner fails at execution time. */
+  fallbackMinerIds?: string[];
   /** Live price in USD cents from the unpaid challenge (paid agents only). */
   priceUsdCents?: number | null;
   /** Latest catalog score for this intent, when the miner is scored. */
