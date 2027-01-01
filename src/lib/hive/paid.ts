@@ -23,7 +23,7 @@ import type { TreasuryGrant } from "@/lib/payments/treasury";
 import type { HiveAgentPlan, HivePlan, HiveUncoveredIntent } from "./types";
 
 /** Never plan more paid asks than this for one question. */
-export const MAX_PAID_AGENTS = 4;
+export const MAX_PAID_AGENTS = 2;
 
 const OWN_FLEET_SLUGS = new Set(
   FLEET_REGISTRY.flatMap((entry) => [entry.slug.toLowerCase(), entry.dir.toLowerCase()]),

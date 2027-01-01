@@ -39,6 +39,8 @@ export interface HivePaidDeps {
   verifySignal: (signalHash: string) => Promise<VerifyOutcome>;
   verifyAnswers: (question: string, agents: HiveAgentResult[]) => Promise<HiveVerification>;
   now: () => number;
+  /** Run the independent verifier over the combined answers. Default false. */
+  deepVerify?: boolean;
 }
 
 function realDeps(): HivePaidDeps {
@@ -47,6 +49,7 @@ function realDeps(): HivePaidDeps {
     verifySignal,
     verifyAnswers: (question, agents) => verifyAnswersWith(question, agents, defaultHiveDeps()),
     now: () => Date.now(),
+    deepVerify: process.env.NIGHTSHIFT_ASK_DEEP_VERIFY === "1",
   };
 }
 
@@ -448,7 +451,22 @@ export async function executeHiveReport(task: TaskRecord, stepTarget: string | u
     throw new Error("no agent returned an answer — the paid plan produced no usable answer; see the recorded run");
   }
 
-  const verification = await hivePaidDeps.verifyAnswers(run.question, run.agents);
+  const shouldVerify =
+    hivePaidDeps.deepVerify === true || process.env.NIGHTSHIFT_ASK_DEEP_VERIFY === "1";
+  const verification = shouldVerify
+    ? await hivePaidDeps.verifyAnswers(run.question, run.agents)
+    : ({
+        status: "not_run" as const,
+        verdict: null,
+        summary: null,
+        reason:
+          "Deep verification is off by default: the paid answers ship with their receipts (signal hash) and are re-derivable; the LLM judge only adds cost. Set NIGHTSHIFT_ASK_DEEP_VERIFY=1 to run it.",
+        verifier: null,
+        verifierMinerId: null,
+        counts: null,
+        checkedAt,
+        error: null,
+      } as HiveVerification);
   run.status = "completed";
   run.completedAt = checkedAt;
   run.verification = verification;

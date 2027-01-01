@@ -289,6 +289,7 @@ describe("hive paid approval gate", () => {
         verifierAgents = agents.filter((a) => a.status === "answered");
         return verificationMock();
       },
+      deepVerify: true,
     });
 
     expect(executed.length).toBe(0);

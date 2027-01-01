@@ -167,7 +167,7 @@ describe("hive runner, verifier and store", () => {
     const run = await runHive(
       "What is the price of BTC? What is the CVSS score of CVE-2024-3094?",
       intents,
-      { origin: "https://nightshift.test", deps: baseDeps({ fetchImpl, verify }) },
+      { origin: "https://nightshift.test", deepVerify: true, deps: baseDeps({ fetchImpl, verify }) },
     );
 
     expect(run.status).toBe("completed");
@@ -205,7 +205,7 @@ describe("hive runner, verifier and store", () => {
     const run = await runHive(
       "What is the price of BTC? What is the CVSS score of CVE-2024-3094? What is the weather in London?",
       intents,
-      { origin: "https://nightshift.test", deps: baseDeps({ fetchImpl, verify }) },
+      { origin: "https://nightshift.test", deepVerify: true, deps: baseDeps({ fetchImpl, verify }) },
     );
 
     const crypto = run.agents.find((a) => a.minerSlug === "crypto")!;
@@ -230,6 +230,7 @@ describe("hive runner, verifier and store", () => {
 
     const run = await runHive("What is the price of BTC right now?", intents, {
       origin: "https://nightshift.test",
+      deepVerify: true,
       deps: baseDeps({ fetchImpl, verify }),
     });
 
@@ -278,6 +279,7 @@ describe("hive runner, verifier and store", () => {
 
     const run = await runHive("What is the price of BTC right now?", intents, {
       origin: "https://nightshift.test",
+      deepVerify: true,
       deps: baseDeps({ fetchImpl, verify }),
       runId: "hive-progress-test",
       onProgress: (snapshot) => {
@@ -323,6 +325,7 @@ describe("hive runner, verifier and store", () => {
     });
     const held = await runHive(question, weatherIntents, {
       origin: "https://nightshift.test",
+      deepVerify: true,
       deps: baseDeps({ fetchImpl, verify: hold }),
     });
     expect(held.verification.status).toBe("hold");
@@ -350,6 +353,7 @@ describe("hive runner, verifier and store", () => {
     });
     const verified = await runHive(question, weatherIntents, {
       origin: "https://nightshift.test",
+      deepVerify: true,
       deps: baseDeps({ fetchImpl, verify: supported }),
     });
     expect(verified.verification.status).toBe("verified");

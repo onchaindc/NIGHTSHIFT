@@ -349,6 +349,8 @@ export interface RunHiveOptions {
   sponsored?: boolean;
   /** Owning caller for privacy scoping of the persisted run. */
   owner?: string | null;
+  /** Run the independent verifier (LLM/Praman) over the combined answers. Default false: an answer ships with its receipt and is re-derivable. */
+  deepVerify?: boolean;
 }
 
 function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult {
@@ -536,7 +538,22 @@ export async function runHive(
       : `${run.answered} of ${freeAgents.length} agent(s) answered. Asking the independent verifier. Free run; $0 spent.`;
   await emit(run);
 
-  const verification = await verifyAnswers(clean, run.agents, deps);
+  const shouldVerify =
+    opts.deepVerify === true || process.env.NIGHTSHIFT_ASK_DEEP_VERIFY === "1";
+  const verification = shouldVerify
+    ? await verifyAnswers(clean, run.agents, deps)
+    : {
+        status: "not_run" as const,
+        verdict: null,
+        summary: null,
+        reason:
+          "Deep verification is off by default: the answer ships with its receipt (signal hash) and can be re-derived. Set NIGHTSHIFT_ASK_DEEP_VERIFY=1 to run the LLM judge over the combined answers.",
+        verifier: null,
+        verifierMinerId: null,
+        counts: null,
+        checkedAt: new Date(deps.now()).toISOString(),
+        error: null,
+      };
   const status: HiveRun["status"] = run.answered > 0 ? "completed" : "unavailable";
   const note =
     run.answered > 0
