@@ -934,6 +934,20 @@ export function HiveDashboard() {
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const programmaticRef = useRef(false);
+  useEffect(() => {
+    const onScroll = () => {
+      if (programmaticRef.current) return;
+      const nearBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 140;
+      setAutoScroll(nearBottom);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const [minerScores, setMinerScores] = useState<{
     totalMiners: number;
     scoredMiners: number;
@@ -1006,6 +1020,23 @@ export function HiveDashboard() {
   }, [scoresLoading, minerScores]);
 
   const live = submitting || isInFlight(activeRun);
+
+  useEffect(() => {
+    if (!autoScroll) return;
+    const shouldScroll =
+      live || activeRun?.status === "completed" || activeRun?.status === "unavailable";
+    if (!shouldScroll) return;
+    const el = bottomRef.current;
+    if (!el) return;
+    programmaticRef.current = true;
+    el.scrollIntoView({ behavior: "smooth", block: "end" });
+    window.setTimeout(() => {
+      programmaticRef.current = false;
+      const nearBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 140;
+      setAutoScroll(nearBottom);
+    }, 700);
+  }, [autoScroll, live, activeRun]);
 
   // Poll while a run is in flight (including the POST wait before it returns).
   useEffect(() => {
@@ -1216,6 +1247,7 @@ export function HiveDashboard() {
               </p>
             </div>
           )}
+          <div ref={bottomRef} aria-hidden className="h-1" />
         </main>
 
         <aside className="min-w-0 space-y-4">
