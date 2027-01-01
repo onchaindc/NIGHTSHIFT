@@ -981,10 +981,10 @@ export function HiveDashboard() {
   // re-enables it. Before any run, ignore scroll position so we never disable
   // scrolling up front.
   useEffect(() => {
-    if (hasUserRun) setAutoScroll(true);
-  }, [hasUserRun]);
+    if (hasUserRun && isMobile) setAutoScroll(true);
+  }, [hasUserRun, isMobile]);
   useEffect(() => {
-    if (!hasUserRun) return;
+    if (!hasUserRun || !isMobile) return;
     lastScrollYRef.current = window.scrollY;
     const onScroll = () => {
       if (programmaticRef.current) return;
@@ -1092,7 +1092,7 @@ export function HiveDashboard() {
   const live = submitting || isInFlight(activeRun);
 
   useEffect(() => {
-    if (!hasUserRun) return;
+    if (!hasUserRun || !isMobile) return;
     if (!autoScroll) return;
     const key = submitting
       ? "submitting"
@@ -1122,7 +1122,7 @@ export function HiveDashboard() {
     };
     window.addEventListener("scrollend", finish, { once: true });
     window.setTimeout(finish, 1200);
-  }, [autoScroll, live, activeRun, hasUserRun]);
+  }, [autoScroll, live, activeRun, hasUserRun, isMobile]);
 
   // Poll while a run is in flight (including the POST wait before it returns).
   useEffect(() => {
