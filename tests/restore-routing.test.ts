@@ -46,17 +46,17 @@ vi.mock("@/lib/assurance/store", () => ({
   getInvestigation: getAssuranceInvestigationMock,
 }));
 
-const { DeskWorkspaceStub, AssuranceIndexStub, AssuranceWorkspaceStub, DeskEntryStub } = vi.hoisted(() => ({
+const { DeskWorkspaceStub, AssuranceIndexStub, AssuranceWorkspaceStub, DeskHomeStub } = vi.hoisted(() => ({
   DeskWorkspaceStub: vi.fn(() => null),
   AssuranceIndexStub: vi.fn(() => null),
   AssuranceWorkspaceStub: vi.fn(() => null),
-  DeskEntryStub: vi.fn(() => null),
+  DeskHomeStub: vi.fn(() => null),
 }));
 
 vi.mock("@/components/desk/desk-workspace", () => ({ DeskWorkspace: DeskWorkspaceStub }));
 vi.mock("@/components/assurance/assurance-index", () => ({ AssuranceIndex: AssuranceIndexStub }));
 vi.mock("@/components/assurance/assurance-workspace", () => ({ AssuranceWorkspace: AssuranceWorkspaceStub }));
-vi.mock("@/components/desk/desk-entry", () => ({ DeskEntry: DeskEntryStub }));
+vi.mock("@/components/desk/desk-home", () => ({ DeskHome: DeskHomeStub }));
 
 function src(path: string): string {
   return readFileSync(path, "utf8");
@@ -74,7 +74,7 @@ beforeEach(() => {
   DeskWorkspaceStub.mockClear();
   AssuranceIndexStub.mockClear();
   AssuranceWorkspaceStub.mockClear();
-  DeskEntryStub.mockClear();
+  DeskHomeStub.mockClear();
   // Store mocks carry queued once-implementations across tests; a page that
   // short-circuits (a failed desk read never reaches the assurance read)
   // would otherwise leak a rejection into the next test's read.
@@ -99,17 +99,34 @@ describe("Assurance is an independent workspace again", () => {
   });
 });
 
-describe("Deal Desk carries only its own four workflows", () => {
-  it("/desk renders DeskEntry and no longer embeds the AssuranceIndex", async () => {
+describe("the Desk is the merged section for Investigations and the Buyer Desk", () => {
+  it("/desk renders DeskHome over all four workflows", async () => {
     const mod = await import("@/app/(explorer)/desk/page");
     const element = mod.default() as { type: unknown; props: { workflows: unknown[] } };
-    expect(element.type).toBe(DeskEntryStub);
+    expect(element.type).toBe(DeskHomeStub);
     expect(element.props.workflows.length).toBeGreaterThan(0);
     const source = src("src/app/(explorer)/desk/page.tsx");
-    expect(source).not.toContain("AssuranceIndex");
-    expect(source).toContain("DeskEntry");
+    expect(source).toContain("DeskHome");
     // All four workflows stay listed on the page.
     expect(source).toContain("DESK_TYPE_ORDER");
+  });
+
+  it("/investigations redirects to /desk so old links keep landing on the section", () => {
+    // A real edge redirect, not a rendered page: the route is retired.
+    expect(existsSync("src/app/(explorer)/investigations")).toBe(false);
+    const config = src("next.config.ts");
+    const redirect = config.match(/\{[^{}]*source: "\/investigations"[^{}]*\}/)?.[0] ?? "";
+    expect(redirect).toContain('destination: "/desk"');
+  });
+
+  it("the Desk catalog carries both rails per workflow and the settlement entry", () => {
+    const home = src("src/components/desk/desk-home.tsx");
+    expect(home).toContain("Run on credit");
+    expect(home).toContain("Pay from wallet");
+    expect(home).toContain("/desk/new?type=");
+    expect(home).toContain("/buyer?offering=");
+    expect(home).toContain("/assurance");
+    expect(home).toContain("My work");
   });
 });
 
@@ -197,8 +214,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
       "Overview",
       "Cascade",
       "Minds",
-      "Investigations",
-      "Buyer Desk",
+      "Desk",
       "Money",
       "Wallet",
     ]);
@@ -206,16 +222,18 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
       "/overview",
       "/cascade",
       "/minds",
-      "/investigations",
-      "/buyer",
+      "/desk",
       "/money",
       "/funds",
     ]);
     // Overview is its own destination, not the landing page.
     expect(PRIMARY_NAV[0].href).not.toBe("/");
-    // Investigations exposes both clearly distinct workspaces.
-    const investigations = PRIMARY_NAV.find((i: { label: string }) => i.label === "Investigations");
-    expect(investigations?.activeFor).toEqual(expect.arrayContaining(["/investigations", "/desk", "/assurance"]));
+    // One section covers the old Investigations hub, the Buyer Desk and
+    // settlement files; the two retired tabs never grow back.
+    const desk = PRIMARY_NAV.find((i: { label: string }) => i.label === "Desk");
+    expect(desk?.activeFor).toEqual(expect.arrayContaining(["/desk", "/assurance", "/buyer"]));
+    expect(PRIMARY_NAV.some((i: { label: string }) => i.label === "Investigations")).toBe(false);
+    expect(PRIMARY_NAV.some((i: { label: string }) => i.label === "Buyer Desk")).toBe(false);
     // The quiet secondary cluster is retired: Reliability and Network are
     // Overview surfaces now (the Service Assurance card and the #network
     // band), not faint 12px header links. The contract exports no secondary
@@ -276,21 +294,11 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     expect(bar).not.toMatch(/const ITEMS: Item\[\]/);
   });
 
-  it("the Investigations hub exposes Deal Desk and Assurance as distinct workspaces", () => {
-    const hub = src("src/app/(explorer)/investigations/page.tsx");
-    expect(hub).toContain('href="/desk"');
-    expect(hub).toContain('href="/assurance"');
-    expect(hub).toContain("Deal Desk");
-    expect(hub).toContain("Assurance");
-    // Navigation architecture only — no workspace is reimplemented here, and
-    // the two complete product interfaces are not stacked on the hub.
-    expect(hub).not.toContain("AssuranceIndex");
-    expect(hub).not.toContain("DeskEntry");
-    // The old /work page is retired; the route survives as a redirect.
+  it("the old /work page is retired and redirects to the Desk", () => {
     expect(existsSync("src/app/(explorer)/work")).toBe(false);
     const config = src("next.config.ts");
     const workRedirect = config.match(/\{[^{}]*source: "\/work"[^{}]*\}/)?.[0] ?? "";
-    expect(workRedirect).toContain('destination: "/investigations"');
+    expect(workRedirect).toContain('destination: "/desk"');
   });
 
   it("Overview is the Hive only — no task card, rail, or old footer links", () => {
@@ -319,7 +327,7 @@ describe("navigation: seven primary destinations, no secondary cluster, one shar
     const config = src("next.config.ts");
     expect(config).not.toContain('source: "/overview"');
     expect(src("src/app/sitemap.ts")).toContain('path: "/overview"');
-    expect(src("src/app/sitemap.ts")).toContain('path: "/investigations"');
+    expect(src("src/app/sitemap.ts")).toContain('path: "/desk"');
   });
 });
 
@@ -345,8 +353,8 @@ describe("assurance error handling and case navigation moved to /assurance", () 
     expect(src("src/components/acp.tsx")).toContain("href={`/desk/${j.investigationId}`}");
   });
 
-  it("the Investigations hub is discoverable: the sitemap lists it, /work is gone", () => {
-    expect(src("src/app/sitemap.ts")).toContain('path: "/investigations"');
+  it("the Desk is discoverable: the sitemap lists it, /work is gone", () => {
+    expect(src("src/app/sitemap.ts")).toContain('path: "/desk"');
     expect(src("src/app/sitemap.ts")).not.toContain('path: "/work"');
   });
 });

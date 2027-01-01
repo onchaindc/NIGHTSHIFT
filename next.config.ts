@@ -62,9 +62,11 @@ const nextConfig: NextConfig = {
       { source: "/connect", destination: "/developers", permanent: false },
       // The tab says Wallet; keep the old-ish path working for links and bookmarks.
       { source: "/wallet", destination: "/funds", permanent: false },
-      // The primary tab is Investigations now; /work was its old name and old
-      // links keep landing on the same hub instead of a 404.
-      { source: "/work", destination: "/investigations", permanent: false },
+      // The primary tab is the Desk now (the old Investigations hub and Buyer
+      // Desk merged); /work and /investigations were its old names and keep
+      // landing there.
+      { source: "/work", destination: "/desk", permanent: false },
+      { source: "/investigations", destination: "/desk", permanent: false },
       // Counterparty intelligence became the first Mind; keep old links working.
       { source: "/counterparty", destination: "/minds/counterparty", permanent: false },
     ];
