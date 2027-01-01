@@ -974,6 +974,7 @@ export function HiveDashboard() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const programmaticRef = useRef(false);
+  const lastScrollYRef = useRef(0);
   // Auto-scroll is enabled when the user starts a run, even if the page is
   // not at the bottom. Scrolling up pauses it; scrolling back to the bottom
   // re-enables it. Before any run, ignore scroll position so we never disable
@@ -983,11 +984,19 @@ export function HiveDashboard() {
   }, [hasUserRun, isMobile]);
   useEffect(() => {
     if (!hasUserRun || !isMobile) return;
+    lastScrollYRef.current = window.scrollY;
     const onScroll = () => {
       if (programmaticRef.current) return;
+      const y = window.scrollY;
       const nearBottom =
-        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 140;
-      setAutoScroll(nearBottom);
+        window.innerHeight + y >= document.documentElement.scrollHeight - 140;
+      if (y < lastScrollYRef.current - 6) {
+        // user scrolled up: pause auto-follow
+        setAutoScroll(false);
+      } else if (nearBottom) {
+        setAutoScroll(true);
+      }
+      lastScrollYRef.current = y;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -1085,9 +1094,9 @@ export function HiveDashboard() {
     target.scrollIntoView({ behavior: "smooth", block });
     const finish = () => {
       programmaticRef.current = false;
-      const nearBottom =
-        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 140;
-      setAutoScroll(nearBottom);
+      lastScrollYRef.current = window.scrollY;
+      // keep following while the run is in flight; manual scroll-up still pauses via the listener
+      setAutoScroll(true);
     };
     window.addEventListener("scrollend", finish, { once: true });
     window.setTimeout(finish, 1200);
@@ -1118,6 +1127,7 @@ export function HiveDashboard() {
     setError(null);
     setSubmitting(true);
     setHasUserRun(true);
+    setAutoScroll(true);
     const before = await loadRuns();
     knownIdsRef.current = new Set((before ?? []).map((r) => r.id));
     try {
