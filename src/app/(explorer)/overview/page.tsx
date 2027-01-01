@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Landmark, Search, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowRight, Hexagon, Landmark, Search, ShieldCheck, Wallet } from "lucide-react";
 
 import { WorkToday } from "@/components/overview/work-today";
 import { OverviewRail } from "@/components/overview/overview-rail";
@@ -37,7 +37,18 @@ export default function OverviewPage() {
 
           <footer className="mt-10 border-t border-edge pt-6">
             <p className="x-label">OPEN</p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <Link
+                href="/hive"
+                className="x-card x-card-link p-4"
+              >
+                <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+                  <Hexagon size={13} className="text-teal" aria-hidden /> Hive
+                </p>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-ink-faint">
+                  One question, parallel agents, then a verifier — live.
+                </p>
+              </Link>
               <Link
                 href="/investigations"
                 className="x-card x-card-link p-4"

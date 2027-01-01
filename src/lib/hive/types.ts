@@ -18,9 +18,9 @@
 
 export type HiveComplexity = "simple" | "hard";
 
-export type HiveRunStatus = "completed" | "unavailable";
+export type HiveRunStatus = "running" | "verifying" | "completed" | "unavailable";
 
-export type HiveAgentStatus = "answered" | "refused" | "unavailable";
+export type HiveAgentStatus = "pending" | "running" | "answered" | "refused" | "unavailable";
 
 export interface HiveAgentPlan {
   /** Stable per-run agent id, e.g. "agent-1". */
@@ -82,6 +82,7 @@ export interface HiveAgentResult {
 }
 
 export type HiveVerificationStatus =
+  | "pending"
   | "verified"
   | "contradicted"
   | "hold"

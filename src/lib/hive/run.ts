@@ -10,9 +10,12 @@
 
 import { randomUUID } from "node:crypto";
 
+import { NextRequest } from "next/server";
+
 import type { NetworkIntent } from "@/lib/explorer/network";
 import { verifyOutputWithPraman } from "@/lib/praman";
 import { persistence } from "@/lib/storage";
+import { fleetHandler } from "./fleet-handlers";
 import { planHive } from "./plan";
 import type {
   HiveAgentPlan,
@@ -42,11 +45,19 @@ export interface HiveDeps {
   verify: (input: HiveVerifierInput) => Promise<HiveVerifierOutput>;
   now: () => number;
   timeoutMs: number;
+  /**
+   * Call the deployment's own miner route handlers in-process first (the
+   * exact handler the network calls, without a round trip through the preview
+   * tunnel). Falls back to HTTP at the origin when no handler exists or the
+   * handler throws. Tests set this false to use their mock fetchImpl only.
+   */
+  inProcess: boolean;
 }
 
 export function defaultHiveDeps(): HiveDeps {
   return {
     fetchImpl: fetch,
+    inProcess: true,
     verify: async (input) => {
       const result = await verifyOutputWithPraman(input);
       return {
@@ -64,6 +75,59 @@ export function defaultHiveDeps(): HiveDeps {
   };
 }
 
+interface AgentReply {
+  ok: boolean;
+  status: number;
+  parsed: Record<string, unknown> | null;
+  error?: string;
+}
+
+/** Call the route handler in-process, with the same timeout bound as HTTP. */
+async function inProcessReply(
+  agent: HiveAgentPlan,
+  origin: string,
+  timeoutMs: number,
+): Promise<AgentReply | null> {
+  const handler = await fleetHandler(agent.dir);
+  if (!handler) return null;
+  const url = new URL(
+    `${agent.endpoint}?query=${encodeURIComponent(agent.query)}`,
+    origin || "http://nightshift.internal",
+  );
+  const req = new NextRequest(url, { headers: { Accept: "application/json" } });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("miner call timed out")), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    const res = await Promise.race([Promise.resolve(handler(req)), timeout]);
+    const parsed = res.ok
+      ? ((await res.json().catch(() => null)) as Record<string, unknown> | null)
+      : null;
+    return { ok: res.ok, status: res.status, parsed };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function httpReply(
+  agent: HiveAgentPlan,
+  origin: string,
+  deps: HiveDeps,
+): Promise<AgentReply> {
+  const url = `${origin.replace(/\/+$/, "")}${agent.endpoint}?query=${encodeURIComponent(agent.query)}`;
+  const res = await deps.fetchImpl(url, {
+    headers: { Accept: "application/json", "User-Agent": "nightshift-hive/1.0" },
+    signal: AbortSignal.timeout(deps.timeoutMs),
+    cache: "no-store",
+  });
+  const parsed = res.ok
+    ? ((await res.json().catch(() => null)) as Record<string, unknown> | null)
+    : null;
+  return { ok: res.ok, status: res.status, parsed };
+}
+
 async function askOne(
   agent: HiveAgentPlan,
   origin: string,
@@ -71,7 +135,6 @@ async function askOne(
 ): Promise<HiveAgentResult> {
   const started = deps.now();
   const checkedAt = new Date(deps.now()).toISOString();
-  const url = `${origin.replace(/\/+$/, "")}${agent.endpoint}?query=${encodeURIComponent(agent.query)}`;
   const base = {
     agentId: agent.id,
     role: agent.role,
@@ -95,14 +158,19 @@ async function askOne(
   });
 
   try {
-    const res = await deps.fetchImpl(url, {
-      headers: { Accept: "application/json", "User-Agent": "nightshift-hive/1.0" },
-      signal: AbortSignal.timeout(deps.timeoutMs),
-      cache: "no-store",
-    });
-    if (!res.ok) return fail(`miner answered HTTP ${res.status}`);
+    let reply: AgentReply | null = null;
+    if (deps.inProcess) {
+      try {
+        reply = await inProcessReply(agent, origin, deps.timeoutMs);
+      } catch {
+        reply = null; // fall through to the HTTP path
+      }
+    }
+    const finalReply: AgentReply = reply ?? (await httpReply(agent, origin, deps));
+    if (!finalReply.ok) return fail(`miner answered HTTP ${finalReply.status}`);
+    reply = finalReply;
 
-    const parsed = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = reply.parsed;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return fail("miner returned no JSON object");
     }
@@ -201,20 +269,58 @@ async function verifyAnswers(
   }
 }
 
+export interface RunHiveOptions {
+  origin: string;
+  deps?: Partial<HiveDeps>;
+  /** Reuse a caller-chosen run id (the API route persists progress under it). */
+  runId?: string;
+  /**
+   * Called with a snapshot of the run at each state change (planned, each
+   * agent running/done, verifying, final). Lets the API store progress so the
+   * dashboard can poll a run while it is still in flight.
+   */
+  onProgress?: (run: HiveRun) => void | Promise<void>;
+}
+
+function pendingAgent(agent: HiveAgentPlan, checkedAt: string): HiveAgentResult {
+  return {
+    agentId: agent.id,
+    role: agent.role,
+    minerSlug: agent.minerSlug,
+    endpoint: agent.endpoint,
+    intent: agent.intent,
+    query: agent.query,
+    status: "pending",
+    available: false,
+    verdict: null,
+    answer: null,
+    confidence: null,
+    source: null,
+    latencyMs: 0,
+    checkedAt,
+    error: null,
+    raw: null,
+  };
+}
+
 export async function runHive(
   question: string,
   intents: NetworkIntent[],
-  opts: { origin: string; deps?: Partial<HiveDeps> },
+  opts: RunHiveOptions,
 ): Promise<HiveRun> {
   const deps: HiveDeps = { ...defaultHiveDeps(), ...(opts.deps ?? {}) };
   const plan = planHive(question, intents);
-  const id = randomUUID();
+  const id = opts.runId ?? randomUUID();
   const clean = question.trim();
   const createdAt = new Date(deps.now()).toISOString();
+  const snapshot = (run: HiveRun): HiveRun => JSON.parse(JSON.stringify(run)) as HiveRun;
+  const emit = async (run: HiveRun): Promise<void> => {
+    if (opts.onProgress) await opts.onProgress(snapshot(run));
+  };
 
   if (plan.unavailable || plan.agents.length === 0) {
     const reason = plan.unavailable ?? "No agent was planned.";
-    return {
+    const run: HiveRun = {
       id,
       question: clean,
       createdAt,
@@ -238,33 +344,70 @@ export async function runHive(
       note: reason,
       error: reason,
     };
+    await emit(run);
+    return run;
   }
 
-  const agents = await Promise.all(
-    plan.agents.map((agent) => askOne(agent, opts.origin, deps)),
-  );
-  const answered = agents.filter((a) => a.status === "answered").length;
-  const verification = await verifyAnswers(clean, agents, deps);
-  const status: HiveRun["status"] = answered > 0 ? "completed" : "unavailable";
-  const note =
-    answered > 0
-      ? `${answered} of ${agents.length} agent(s) answered. Verification: ${verification.status}. Free keyless run; $0 spent.`
-      : `None of the ${agents.length} agent(s) returned an answer. Nothing was guessed. Free run; $0 spent.`;
-
-  return {
+  const pending = plan.agents.map((agent) => pendingAgent(agent, createdAt));
+  const run: HiveRun = {
     id,
     question: clean,
     createdAt,
-    completedAt: new Date(deps.now()).toISOString(),
-    status,
+    completedAt: createdAt,
+    status: "running",
     plan,
-    agents,
-    verification,
-    answered,
+    agents: pending,
+    verification: {
+      status: "pending",
+      verdict: null,
+      summary: null,
+      reason: null,
+      verifier: null,
+      verifierMinerId: null,
+      counts: null,
+      checkedAt: createdAt,
+      error: null,
+    },
+    answered: 0,
     spendUsdCents: 0,
-    note,
-    error: answered > 0 ? null : "no agent returned an answer",
+    note: `Running ${plan.agents.length} agent(s) in parallel. Free keyless run; $0 spent.`,
+    error: null,
   };
+  await emit(run);
+
+  await Promise.all(
+    plan.agents.map(async (agent, index) => {
+      run.agents[index] = {
+        ...pendingAgent(agent, new Date(deps.now()).toISOString()),
+        status: "running",
+      };
+      await emit(run);
+      const result = await askOne(agent, opts.origin, deps);
+      run.agents[index] = result;
+      run.answered = run.agents.filter((a) => a.status === "answered").length;
+      await emit(run);
+    }),
+  );
+
+  run.status = "verifying";
+  run.verification = { ...run.verification, checkedAt: new Date(deps.now()).toISOString() };
+  run.note = `${run.answered} of ${run.agents.length} agent(s) answered. Asking the independent verifier. Free run; $0 spent.`;
+  await emit(run);
+
+  const verification = await verifyAnswers(clean, run.agents, deps);
+  const status: HiveRun["status"] = run.answered > 0 ? "completed" : "unavailable";
+  const note =
+    run.answered > 0
+      ? `${run.answered} of ${run.agents.length} agent(s) answered. Verification: ${verification.status}. Free keyless run; $0 spent.`
+      : `None of ${run.agents.length} agent(s) returned an answer. Nothing was guessed. Free run; $0 spent.`;
+
+  run.status = status;
+  run.verification = verification;
+  run.completedAt = new Date(deps.now()).toISOString();
+  run.note = note;
+  run.error = run.answered > 0 ? null : "no agent returned an answer";
+  await emit(run);
+  return run;
 }
 
 /* ------------------------------------------------------------------ */

@@ -39,11 +39,17 @@ approval.
   - `GET` → recent runs; `GET ?id=` → one run.
   - Free only: `spendUsdCents` is always 0.
 
-### Step 2 — Live dashboard view (next)
+### Step 2 — Live dashboard view (done)
 
-- Add a "Hive" view showing each run like a beehive: planned agents, live
-  per-agent status/answer, and the verifier verdict.
-- Polling or streaming endpoint for in-flight runs.
+- `/hive` page (`src/app/(explorer)/hive/page.tsx`) with the client view
+  `src/components/hive/hive-dashboard.tsx`.
+- Ask a question, then watch the run live: planned agents, each agent moving
+  through pending → running → answered / refused / unavailable, then the
+  verifier result. Recent runs are listed and can be re-opened.
+- Live progress is real: `runHive` emits a snapshot at every state change and
+  `POST /api/hive` stores each one, so `GET /api/hive` (polled every second)
+  returns in-flight runs with current agent states.
+- Linked from the Overview footer “OPEN” cards (`/hive`).
 
 ### Step 3 — Paid Telegraph agents (gated)
 

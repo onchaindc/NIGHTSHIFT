@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { NextRequest, NextResponse } from "next/server";
 
 import { fetchIntents } from "@/lib/explorer/network";
@@ -5,11 +7,15 @@ import { originFromHeaders } from "@/lib/fleet-status";
 import { getHiveRun, listHiveRuns, runHive, saveHiveRun } from "@/lib/hive/run";
 
 /**
- * Beehive orchestration endpoint (step 1 — free keyless runs only).
+ * Beehive orchestration endpoint (free keyless runs only).
  *
  *   POST { question }  → plan the agent team, run it in parallel, verify, store
- *   GET                → recent runs, newest first
+ *   GET                → recent runs, newest first (including in-flight runs)
  *   GET ?id=<runId>    → one run
+ *
+ * The run is persisted at every state change (planned → each agent running /
+ * done → verifying → final), so the Hive dashboard can poll GET and show each
+ * agent and the verifier result live while the POST is still in flight.
  *
  * No wallet spend: agents are this deployment's own keyless /api/miner/*
  * specialists ($0). Intents with no NIGHTSHIFT miner are named as uncovered
@@ -44,7 +50,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const intentsOutcome = await fetchIntents();
   const intents = intentsOutcome.status === "ok" ? intentsOutcome.payload : [];
   const origin = originFromHeaders(req.headers);
-  const run = await runHive(question, intents, { origin });
+  const runId = randomUUID();
+
+  const run = await runHive(question, intents, {
+    origin,
+    runId,
+    onProgress: (snapshot) => saveHiveRun(snapshot),
+  });
+  // Final save is idempotent (same id, newest copy first).
   await saveHiveRun(run);
 
   return NextResponse.json({

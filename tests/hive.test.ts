@@ -105,6 +105,7 @@ describe("hive runner, verifier and store", () => {
   const baseDeps = (overrides: Partial<HiveDeps> = {}): Partial<HiveDeps> => ({
     now: () => 1_700_000_000_000,
     timeoutMs: 1_000,
+    inProcess: false,
     ...overrides,
   });
 
@@ -239,6 +240,41 @@ describe("hive runner, verifier and store", () => {
     expect(run.spendUsdCents).toBe(0);
     expect(run.verification.status).toBe("not_run");
     expect(called).toBe(false);
+  });
+
+  it("emits progress snapshots so the dashboard can show each agent and the verifier live", async () => {
+    const fetchImpl = (async () =>
+      jsonResponse({ available: true, answer: "Answer." })) as unknown as typeof fetch;
+    const verify = async () => ({
+      verdict: "SUPPORTED",
+      approved: true,
+      summary: "ok",
+      reason: "ok",
+      model: null,
+      minerId: "6314",
+      counts: { verified: 1, contradicted: 0, missingEvidence: 0 },
+    });
+    const snapshots: HiveRun[] = [];
+
+    const run = await runHive("What is the price of BTC right now?", intents, {
+      origin: "https://nightshift.test",
+      deps: baseDeps({ fetchImpl, verify }),
+      runId: "hive-progress-test",
+      onProgress: (snapshot) => {
+        snapshots.push(snapshot);
+      },
+    });
+
+    expect(snapshots.length).toBeGreaterThanOrEqual(3);
+    expect(snapshots[0].status).toBe("running");
+    expect(snapshots[0].agents.every((a) => a.status === "pending")).toBe(true);
+    expect(snapshots.some((s) => s.agents.some((a) => a.status === "running"))).toBe(true);
+    expect(snapshots.some((s) => s.status === "verifying")).toBe(true);
+    expect(snapshots[snapshots.length - 1].status).toBe("completed");
+    expect(snapshots[snapshots.length - 1].verification.status).toBe("verified");
+    expect(run.id).toBe("hive-progress-test");
+    // Every snapshot is a detached copy: mutating the final run never rewrites history.
+    expect(snapshots[0].verification.status).toBe("pending");
   });
 
   it("persists runs and reads them back newest first", async () => {
