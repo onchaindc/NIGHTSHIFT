@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BrainCircuit, CircleDollarSign, FileSearch, Handshake, LayoutGrid, Radar, Wallet, type LucideIcon } from "lucide-react";
+import { BrainCircuit, CircleDollarSign, FileSearch, Handshake, LayoutGrid, MessageCircleQuestion, Radar, Wallet, type LucideIcon } from "lucide-react";
 
 import { PRIMARY_NAV, navItemActive, type NavItem } from "@/lib/explorer/nav";
 
@@ -13,7 +13,7 @@ import { PRIMARY_NAV, navItemActive, type NavItem } from "@/lib/explorer/nav";
  * wayfinding and the global Ask action.
  */
 const ICONS: Record<string, LucideIcon> = {
-  "/overview": LayoutGrid,
+  "/ask": MessageCircleQuestion,
   "/cascade": Radar,
   "/minds": BrainCircuit,
   "/investigations": FileSearch,

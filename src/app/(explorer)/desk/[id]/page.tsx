@@ -45,7 +45,7 @@ function ReadFailure({ what }: { what: string }) {
           <Link href="/desk" className="btn-primary !min-h-9 sm:w-auto">
             Back to the desk
           </Link>
-          <Link href="/overview" className="btn-quiet !min-h-9 sm:w-auto">
+          <Link href="/ask" className="btn-quiet !min-h-9 sm:w-auto">
             Overview
           </Link>
         </div>

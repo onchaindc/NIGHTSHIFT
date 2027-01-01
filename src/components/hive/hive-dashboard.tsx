@@ -796,17 +796,23 @@ function RunView({
       </div>
 
       {run.status === "completed" && (
-        <div className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3 backdrop-blur-sm">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-teal">
-            <CheckCircle2 size={12} aria-hidden /> Answer ready
-          </p>
-          <p className="mt-1 text-[13px] leading-relaxed text-ink">The combined answer is in the Brief below.</p>
-          {run.verification.verdict && (
-            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
-              <span className="font-semibold text-ink">Verifier:</span> {run.verification.verdict}
-              {run.verification.summary ? ` — ${run.verification.summary}` : ""}
+        <div className="relative mt-3 overflow-hidden rounded-2xl border border-teal/40 bg-gradient-to-br from-teal/12 via-panel/60 to-panel-2/40 p-4 backdrop-blur-md shadow-card">
+          <span className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-teal to-teal-deep" aria-hidden />
+          <div className="pl-2">
+            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-teal">
+              <span className="inline-flex size-5 items-center justify-center rounded-full bg-teal/20">
+                <CheckCircle2 size={13} aria-hidden />
+              </span>
+              Answer ready
             </p>
-          )}
+            <p className="mt-1.5 text-[14px] font-medium leading-relaxed text-ink">The combined answer is in the Brief below.</p>
+            {run.verification.verdict && (
+              <p className="mt-2 rounded-xl border border-teal/20 bg-panel/40 px-3 py-2 text-[12px] leading-relaxed text-ink-soft backdrop-blur-sm">
+                <span className="font-semibold text-ink">Verifier:</span> {run.verification.verdict}
+                {run.verification.summary ? ` — ${run.verification.summary}` : ""}
+              </p>
+            )}
+          </div>
         </div>
       )}
 
@@ -1252,10 +1258,11 @@ export function HiveDashboard() {
             type="button"
             onClick={() => void submit()}
             disabled={submitting || question.trim().length === 0}
-            className="btn-primary shrink-0 !min-h-0 !px-4 !py-2 !text-[12px] disabled:opacity-60"
+            className="group relative inline-flex shrink-0 items-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-teal via-teal to-teal-deep px-5 py-2.5 text-[13px] font-semibold text-night shadow-[0_8px_24px_-8px_rgba(45,212,191,0.55)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-8px_rgba(45,212,191,0.65)] active:translate-y-0 disabled:translate-y-0 disabled:opacity-50 disabled:shadow-none"
           >
-            {submitting ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Play size={13} aria-hidden />}
-            {submitting ? "Running…" : allowPaid ? "Run hive · paid if needed" : "Run hive"}
+            <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.25)_50%,transparent_100%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+            {submitting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Play size={14} aria-hidden />}
+            {submitting ? "Running…" : allowPaid ? "Run · paid if needed" : "Run"}
           </button>
         </div>
 

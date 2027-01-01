@@ -13,7 +13,7 @@ const ROUTES: Array<{ path: string; priority: number }> = [
   { path: "/desk", priority: 0.7 },
   { path: "/buyer", priority: 0.6 },
   { path: "/assurance", priority: 0.6 },
-  { path: "/overview", priority: 0.6 },
+  { path: "/ask", priority: 0.6 },
   { path: "/minds/counterparty", priority: 0.9 },
   { path: "/minds/bitcoin-mining", priority: 0.9 },
   // Every Mind profile is public; only available Minds outrank the catalogue's

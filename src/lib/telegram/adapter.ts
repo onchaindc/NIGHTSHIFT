@@ -406,7 +406,7 @@ async function buyerDeskView(senderTgId: number | undefined, sender: string): Pr
 }
 
 async function commerceView(): Promise<string> {
-  const link = appLink("/overview");
+  const link = appLink("/ask");
   return [
     "Agent commerce — the surfaces that already exist:",
     "• Marketplace: publish requirements, receive offers, accept delivery",

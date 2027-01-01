@@ -260,7 +260,7 @@ export default async function OverviewPage() {
               interconnected agent economy.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/overview" className="btn-primary !min-h-11 !px-5">
+              <Link href="/ask" className="btn-primary !min-h-11 !px-5">
                 Explore
                 <ArrowRight size={14} aria-hidden />
               </Link>

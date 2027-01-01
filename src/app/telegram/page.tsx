@@ -48,7 +48,7 @@ const SURFACES: { href: string; title: string; detail: string }[] = [
   { href: "/buyer", title: "Buyer Desk", detail: "Purchase NIGHTSHIFT intelligence on the ACP protocol" },
   { href: "/desk", title: "Investigations", detail: "Open desk investigations and read their reports" },
   { href: "/intelligence", title: "Telegraph", detail: "Intents, miners and ranked intelligence" },
-  { href: "/overview", title: "Agent Commerce", detail: "Marketplace, capacity and reseller packages" },
+  { href: "/ask", title: "Ask", detail: "One question, several miners, one checked answer" },
   { href: "/miners", title: "Miners", detail: "TALLYMARK-submitted miners and their results" },
   { href: "/activity", title: "Activity", detail: "Tasks, payments, deliveries and updates" },
 ];
