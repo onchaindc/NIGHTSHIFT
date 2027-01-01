@@ -1,4 +1,4 @@
-# NIGHTSHIFT — MCP usage evidence (evidence pack for Anoma submission)
+# NIGHTSHIFT — MCP usage evidence (evidence pack for Anjoman submission)
 
 Captured: 2027-01-01 20:23 UTC (all timestamps UTC; transcripts saved alongside this record).
 
