@@ -1,12 +1,11 @@
 /**
- * Beehive paid planning — external Telegraph agents for uncovered intents.
+ * Beehive paid planning — one Telegraph ask for what the free fleet cannot answer.
  *
- * For every intent no free NIGHTSHIFT miner serves, the live miner catalog is
- * ranked (same scorer as the explorer) and the top external miner is probed
- * with an UNPAID ask. The node's 402 challenge is the real price and the real
- * payment contract; nothing is signed here. The priced plan is then turned
- * into an engine task that parks at the human approval gate, so no money moves
- * until a person approves that exact plan.
+ * The live catalog is ranked by evaluator score and only the top miner for the
+ * first uncovered intent is probed, unpaid. The node's 402 challenge is the
+ * real price. Later uncovered intents are listed and not bought. Nothing is
+ * signed here. The priced plan parks at the human approval gate, so no money
+ * moves until a person approves that one ask.
  */
 
 import type { NetworkMiner } from "@/lib/explorer/network";
@@ -22,7 +21,7 @@ import type { PlanStep, TaskRecord, VerificationCriteria } from "@/lib/engine/ty
 import type { TreasuryGrant } from "@/lib/payments/treasury";
 import type { HiveAgentPlan, HivePlan, HiveUncoveredIntent } from "./types";
 
-/** Never plan more paid asks than this for one question. */
+/** One paid ask per question. Extra uncovered intents are reported, not bought. */
 export const MAX_PAID_AGENTS = 1;
 
 const OWN_FLEET_SLUGS = new Set(
@@ -64,16 +63,15 @@ interface PricedCandidate {
 }
 
 /**
- * Plan paid Telegraph agents for uncovered intents. Ranks the live external
- * catalog by evaluator score, probes each top-ranked miner for free, and keeps
- * only offers the node actually priced. A miner that cannot be priced is
- * reported as skipped, never given an invented price.
+ * Plan one paid Telegraph ask for a question. Ranks the live catalog by
+ * evaluator score (not by the caller's wallet) and probes only the top miner
+ * for the first uncovered intent. A refusal is skipped. Later uncovered
+ * intents are named in `skipped` and are not priced, so one question cannot
+ * fan out into several paid calls.
  */
 export async function planPaidAgents(args: {
   uncovered: HiveUncoveredIntent[];
   miners: NetworkMiner[];
-  /** The caller's wallet address, when signed in: their own miners rank first. */
-  preferWallet?: string | null;
   deps?: Partial<PaidPlannerDeps>;
 }): Promise<PaidPlanResult> {
   if (args.uncovered.length === 0 || args.miners.length === 0) {
@@ -84,12 +82,14 @@ export async function planPaidAgents(args: {
   // paid Telegraph agents for an uncovered intent), not only external ones.
   const candidates = args.miners;
   const targets = args.uncovered.slice(0, MAX_PAID_AGENTS);
-  const skipped: PaidPlanResult["skipped"] = [];
+  const skipped: PaidPlanResult["skipped"] = args.uncovered.slice(MAX_PAID_AGENTS).map((left) => ({
+    intent: left.intent,
+    miner: null,
+    reason: "Not priced. One question buys one paid ask — the top-scored miner for the first uncovered intent. This intent was left unpaid.",
+  }));
 
   const priced = await Promise.all(
     targets.map(async (uncovered): Promise<PricedCandidate | null> => {
-      // The dollar follows the rank: a signed-in wallet does not jump ahead of a
-      // higher-scored miner on the paid path.
       const ranked = rankMinersForIntent(candidates, uncovered.intent);
       if (ranked.length === 0) {
         skipped.push({
@@ -100,76 +100,73 @@ export async function planPaidAgents(args: {
         return null;
       }
       const query = (uncovered.query ?? "").trim() || uncovered.label || uncovered.intent;
-      // One best-ranked miner per intent: probe only the top candidate. A
-      // refused or unpriceable miner is reported as skipped instead of
-      // fanning out to the next candidate, so the paid cost stays to one ask.
-      const ATTEMPTS = Math.min(1, ranked.length);
-      const tried: string[] = [];
-      for (let i = 0; i < ATTEMPTS; i += 1) {
-        const entry = ranked[i];
-        const miner = entry.miner;
-        const minerLabel = miner.name || miner.slug || miner.id;
-        const spec: AskRequestSpec = { query, minerId: miner.id };
-        let probed: ProbeOutcome;
-        try {
-          probed = await deps.probe(spec);
-        } catch (err) {
-          tried.push(`${minerLabel}: probe failed (${err instanceof Error ? err.message : String(err)})`);
-          continue;
-        }
-        if (probed.kind !== "challenge") {
-          tried.push(
-            `${minerLabel}: ${
-              probed.kind === "rejected" ? `node refused (HTTP ${probed.status})` : probed.detail
-            }`,
-          );
-          continue;
-        }
-        const priceUsdCents = Math.round(probed.pricedOffer.amountCents);
-        if (!Number.isFinite(priceUsdCents) || priceUsdCents <= 0) {
-          tried.push(`${minerLabel}: no usable price`);
-          continue;
-        }
-        const offeredRails =
-          probed.rails && probed.rails.length > 0
-            ? probed.rails
-            : [
-                {
-                  network: probed.approvedOffer.network,
-                  asset: probed.approvedOffer.asset,
-                  payTo: probed.approvedOffer.payTo,
-                  amount: probed.approvedOffer.amount,
-                  amountCents: probed.pricedOffer.amountCents,
-                },
-              ];
-        return {
-          uncovered,
-          miner,
-          query,
-          priceUsdCents,
-          score: entry.score,
-          approvedOffer: {
-            scheme: probed.approvedOffer.scheme,
-            network: probed.approvedOffer.network,
-            asset: probed.approvedOffer.asset,
-            payTo: probed.approvedOffer.payTo,
-            amount: probed.approvedOffer.amount,
-          },
-          approvedRails: offeredRails.map((r) => ({
-            network: r.network,
-            asset: r.asset,
-            payTo: r.payTo,
-            amount: r.amount,
-            amountCents: r.amountCents,
-          })),
-        };
+      // Probe the top-scored miner only. A refusal is reported as skipped.
+      // The next candidate is not tried, and no second intent is bought.
+      const top = ranked[0];
+      const miner = top.miner;
+      const minerLabel = miner.name || miner.slug || miner.id;
+      const spec: AskRequestSpec = { query, minerId: miner.id };
+      let probed: ProbeOutcome;
+      try {
+        probed = await deps.probe(spec);
+      } catch (err) {
+        skipped.push({
+          intent: uncovered.intent,
+          miner: minerLabel,
+          reason: `${minerLabel}: probe failed (${err instanceof Error ? err.message : String(err)})`,
+        });
+        return null;
       }
-      skipped.push({
-        intent: uncovered.intent,
-        miner: tried.length > 0 ? tried[0].split(":")[0] : null,
-        reason: tried.length > 0 ? tried.join("; ") : "no candidate priced",
-      });
-      return null;
+      if (probed.kind !== "challenge") {
+        skipped.push({
+          intent: uncovered.intent,
+          miner: minerLabel,
+          reason: `${minerLabel}: ${probed.kind === "rejected" ? `node refused (HTTP ${probed.status})` : probed.detail}`,
+        });
+        return null;
+      }
+      const priceUsdCents = Math.round(probed.pricedOffer.amountCents);
+      if (!Number.isFinite(priceUsdCents) || priceUsdCents <= 0) {
+        skipped.push({
+          intent: uncovered.intent,
+          miner: minerLabel,
+          reason: `${minerLabel}: no usable price`,
+        });
+        return null;
+      }
+      const offeredRails =
+        probed.rails && probed.rails.length > 0
+          ? probed.rails
+          : [
+              {
+                network: probed.approvedOffer.network,
+                asset: probed.approvedOffer.asset,
+                payTo: probed.approvedOffer.payTo,
+                amount: probed.approvedOffer.amount,
+                amountCents: probed.pricedOffer.amountCents,
+              },
+            ];
+      return {
+        uncovered,
+        miner,
+        query,
+        priceUsdCents,
+        score: top.score,
+        approvedOffer: {
+          scheme: probed.approvedOffer.scheme,
+          network: probed.approvedOffer.network,
+          asset: probed.approvedOffer.asset,
+          payTo: probed.approvedOffer.payTo,
+          amount: probed.approvedOffer.amount,
+        },
+        approvedRails: offeredRails.map((r) => ({
+          network: r.network,
+          asset: r.asset,
+          payTo: r.payTo,
+          amount: r.amount,
+          amountCents: r.amountCents,
+        })),
+      };
     }),
   );
 
@@ -192,15 +189,6 @@ export async function planPaidAgents(args: {
       score: candidate.score,
       approvedOffer: candidate.approvedOffer,
       approvedRails: candidate.approvedRails,
-    });
-  }
-  // Later uncovered intents are named and left unpaid: one paid ask per
-  // question, so they are not charged and do not vanish from the plan.
-  for (const uncovered of args.uncovered.slice(MAX_PAID_AGENTS)) {
-    skipped.push({
-      intent: uncovered.intent,
-      miner: null,
-      reason: "left unpaid: one paid ask per question",
     });
   }
   return { agents, skipped };
