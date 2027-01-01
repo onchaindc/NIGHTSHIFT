@@ -228,11 +228,14 @@ export async function verifyAnswers(
 ): Promise<HiveVerification> {
   const checkedAt = new Date(deps.now()).toISOString();
   const answered = agents.filter((a) => a.status === "answered" && a.answer);
+  const provider = llmVerifierProvider();
+  const defaultVerifier =
+    provider === "grok" ? "Grok verifier" : provider === "gemini" ? "Gemini verifier" : "Praman Desk verifier";
   const blank = {
     verdict: null,
     summary: null,
     reason: null,
-    verifier: "Praman Desk verifier",
+    verifier: defaultVerifier,
     verifierMinerId: null,
     counts: null,
     checkedAt,
@@ -263,7 +266,14 @@ export async function verifyAnswers(
       verdict: output.verdict,
       summary: output.summary,
       reason: output.reason,
-      verifier: output.model ? `Praman Desk verifier (${output.model})` : "Praman Desk verifier",
+      verifier:
+        output.model?.startsWith("grok:")
+          ? "Grok verifier"
+          : output.model?.startsWith("gemini:")
+            ? "Gemini verifier"
+            : output.model
+              ? `Praman Desk verifier (${output.model})`
+              : defaultVerifier,
       verifierMinerId: output.minerId,
       counts: output.counts,
       checkedAt,

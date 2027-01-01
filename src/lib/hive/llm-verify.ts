@@ -12,6 +12,7 @@
 export interface LlmVerifierInput {
   question: string;
   answer: string;
+  evidence?: unknown[];
 }
 
 export interface LlmVerifierOutput {
@@ -89,7 +90,7 @@ async function callGrok(input: LlmVerifierInput, fetchImpl: typeof fetch): Promi
       model,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}` },
+        { role: "user", content: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}\n\nEvidence (JSON):\n${JSON.stringify(input.evidence ?? [], null, 2)}` },
       ],
       temperature: 0,
       response_format: { type: "json_object" },
@@ -127,7 +128,7 @@ async function callGemini(input: LlmVerifierInput, fetchImpl: typeof fetch): Pro
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}` }] }],
+      contents: [{ role: "user", parts: [{ text: `Question: ${input.question}\n\nCombined miner answers:\n${input.answer}\n\nEvidence (JSON):\n${JSON.stringify(input.evidence ?? [], null, 2)}` }] }],
       generationConfig: { temperature: 0, responseMimeType: "application/json" },
     }),
     signal: AbortSignal.timeout(30_000),
