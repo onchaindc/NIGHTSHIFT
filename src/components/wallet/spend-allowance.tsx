@@ -89,6 +89,10 @@ export function SpendAllowance() {
               <span className="tabular font-semibold text-ink">{usd(standing.spentCents)}</span> moved in the last{" "}
               {standing.windowHours}h.
             </p>
+          ) : !standing.signedIn ? (
+            <p className="mt-1.5 text-[12px] text-ink-soft">
+              Sign in with your wallet to see your daily allowance and where your paid runs went. Free modes stay open to everyone.
+            </p>
           ) : (
             <>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
