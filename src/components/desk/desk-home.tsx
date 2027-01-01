@@ -196,7 +196,8 @@ export function DeskHome({ workflows }: { workflows: DeskWorkflowSummary[] }) {
   }, [desk, assurance, jobs, offerings]);
 
   const empty = rows.length === 0;
-  const catalogUnavailable = !catalog || catalog.error !== undefined;
+  const catalogPending = loading && !catalog;
+  const catalogUnavailable = !!catalog && catalog.error !== undefined;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
@@ -217,7 +218,13 @@ export function DeskHome({ workflows }: { workflows: DeskWorkflowSummary[] }) {
             }`}
           >
             <span aria-hidden className={`x-live-dot h-1.5 w-1.5 rounded-full ${providerLive ? "bg-teal" : "bg-amber"}`} />
-            {catalogUnavailable ? "Catalog unavailable" : providerLive ? "Provider live" : "Provider offline"}
+            {catalogPending
+              ? "Checking catalog…"
+              : catalogUnavailable
+                ? "Catalog unavailable"
+                : providerLive
+                  ? "Provider live"
+                  : "Provider offline"}
           </span>
           <WalletSignIn onSession={setSession} compact />
         </div>
@@ -296,6 +303,10 @@ export function DeskHome({ workflows }: { workflows: DeskWorkflowSummary[] }) {
                       <ShoppingCart size={13} aria-hidden />
                       Pay from wallet{price ? ` · ${price} USDC` : ""}
                     </Link>
+                  ) : catalogPending ? (
+                    <p className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-edge px-3 py-2 text-[11.5px] text-ink-faint">
+                      <Loader2 size={12} className="animate-spin" aria-hidden /> Checking ACP availability…
+                    </p>
                   ) : (
                     <p className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-edge px-3 py-2 text-[11.5px] text-ink-faint">
                       <ShoppingCart size={12} aria-hidden /> Not published on ACP — run it on credit
