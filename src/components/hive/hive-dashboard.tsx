@@ -907,7 +907,7 @@ function RunView({
       )}
 
       {showBrief && (
-        <div ref={briefRef ?? undefined}>
+        <div ref={briefRef ?? undefined} id="brief-anchor" data-brief-ref>
           <Brief brief={brief} verification={run.verification} />
         </div>
       )}
@@ -980,10 +980,10 @@ export function HiveDashboard() {
   // re-enables it. Before any run, ignore scroll position so we never disable
   // scrolling up front.
   useEffect(() => {
-    if (hasUserRun && isMobile) setAutoScroll(true);
-  }, [hasUserRun, isMobile]);
+    if (hasUserRun) setAutoScroll(true);
+  }, [hasUserRun]);
   useEffect(() => {
-    if (!hasUserRun || !isMobile) return;
+    if (!hasUserRun) return;
     lastScrollYRef.current = window.scrollY;
     const onScroll = () => {
       if (programmaticRef.current) return;
@@ -1075,7 +1075,7 @@ export function HiveDashboard() {
   const live = submitting || isInFlight(activeRun);
 
   useEffect(() => {
-    if (!hasUserRun || !isMobile) return;
+    if (!hasUserRun) return;
     if (!autoScroll) return;
     // Follow the flow: while running, keep the latest progress in view;
     // when finished, land on the Answer ready / Brief section.
@@ -1267,7 +1267,7 @@ export function HiveDashboard() {
           </label>
         </div>
 
-        <div ref={treasuryRef} className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div ref={treasuryRef} id="treasury-mode-anchor" data-treasury-ref className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="text-[11px] text-ink-faint">{paidHelper}</p>
           {treasury && (
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-amber-deep">
