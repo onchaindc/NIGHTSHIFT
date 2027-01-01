@@ -567,9 +567,6 @@ function AgentRow({ agent, paidPlan }: { agent: HiveAgentResult; paidPlan?: bool
         {agent.query}
       </p>
 
-      {agent.answer && (
-        <p className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink">{agent.answer}</p>
-      )}
       {agent.error && !agent.answer && (
         <p className="mt-1 text-[11.5px] leading-relaxed text-ink-soft">
           <span className="font-medium text-ink">{paid ? "No paid answer. " : "No answer. "}</span>
@@ -700,7 +697,7 @@ function resolvedBrief(run: HiveRun): HiveBriefItem[] {
   return run.brief && run.brief.length > 0 ? run.brief : buildHiveBrief(run);
 }
 
-function Brief({ brief }: { brief: HiveBriefItem[] }) {
+function Brief({ brief, verification }: { brief: HiveBriefItem[]; verification?: HiveVerification }) {
   if (brief.length === 0) return null;
   return (
     <div className="mt-4 border-t border-edge pt-3">
@@ -710,6 +707,12 @@ function Brief({ brief }: { brief: HiveBriefItem[] }) {
           Agree = verifier verified · Conflict = contradicted · Unknown = not verified
         </p>
       </div>
+      {verification && (verification.summary || verification.reason || verification.verdict) && (
+        <p className="mt-1 rounded-lg border border-edge/60 bg-panel-2/70 px-3 py-2 text-[11.5px] leading-relaxed text-ink-soft backdrop-blur-sm">
+          <span className="font-semibold text-ink">Verifier:</span>{" "}
+          {verification.summary ?? verification.reason ?? verification.verdict}
+        </p>
+      )}
       <ul className="mt-1 divide-y divide-edge">
         {brief.map((item, index) => {
           const cmeta = CLAIM_META[item.status];
@@ -766,20 +769,18 @@ function RunView({
   const showBrief = brief.length > 0 && run.status !== "running";
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 rounded-2xl border border-edge/60 bg-panel/70 p-4 backdrop-blur-md shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <h2 className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug text-ink">{run.question}</h2>
         <StatusWord tone={meta} working={live && run.status !== "awaiting_approval"} />
       </div>
 
       {run.status === "completed" && (
-        <div className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3">
+        <div className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3 backdrop-blur-sm">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-teal">
             <CheckCircle2 size={12} aria-hidden /> Answer ready
           </p>
-          <p className="mt-1 text-[13px] leading-relaxed text-ink">
-            {run.verification.summary ?? run.note}
-          </p>
+          <p className="mt-1 text-[13px] leading-relaxed text-ink">The combined answer is in the Brief below.</p>
         </div>
       )}
 
@@ -879,7 +880,7 @@ function RunView({
         </div>
       )}
 
-      {showBrief && <Brief brief={brief} />}
+      {showBrief && <Brief brief={brief} verification={run.verification} />}
 
       {run.plan.agents.length > 0 && (
         <div className="mt-4 border-t border-edge pt-3">
@@ -1218,7 +1219,7 @@ export function HiveDashboard() {
         </main>
 
         <aside className="min-w-0 space-y-4">
-          <section>
+          <section className="rounded-2xl border border-edge/60 bg-panel/70 p-3 backdrop-blur-md shadow-card">
             <div className="flex items-baseline justify-between gap-2 border-b border-edge pb-1">
               <p className="x-label">Recent runs</p>
               <span className="tabular text-[10px] text-ink-faint">{runs.length}</span>

@@ -68,7 +68,16 @@ function answer(partial: Partial<WeatherAnswer> & Pick<WeatherAnswer, "verdict" 
   return out;
 }
 
+const COUNTRY_ALIASES: Record<string, string> = {
+  USA: "United States",
+  US: "United States",
+  UK: "United Kingdom",
+  UAE: "United Arab Emirates",
+};
+
 async function geocode(place: string): Promise<GeoResult[]> {
+  const normalized = COUNTRY_ALIASES[place.trim().toUpperCase()] ?? place.trim();
+  place = normalized;
   return cached(`geo:${place.toLowerCase()}`, 60 * 60_000, async () => {
     const attempt = () =>
       getJson<{ results?: GeoResult[] }>(
