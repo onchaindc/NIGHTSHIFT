@@ -752,11 +752,13 @@ function RunView({
   deciding,
   decisionError,
   onDecision,
+  answerRef,
 }: {
   run: HiveRun;
   deciding: boolean;
   decisionError: string | null;
   onDecision: (action: "approve" | "reject") => void;
+  answerRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   const meta = RUN_META[run.status];
   const live = isInFlight(run);
@@ -776,7 +778,7 @@ function RunView({
       </div>
 
       {run.status === "completed" && (
-        <div className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3 backdrop-blur-sm">
+        <div ref={answerRef ?? undefined} className="mt-3 rounded-xl border border-teal/40 bg-teal/5 px-4 py-3 backdrop-blur-sm">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-teal">
             <CheckCircle2 size={12} aria-hidden /> Answer ready
           </p>
@@ -927,7 +929,10 @@ export function HiveDashboard() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [payments, setPayments] = useState<PaymentModeInfo | null>(null);
   const [showAllRuns, setShowAllRuns] = useState(false);
+  const [hasUserRun, setHasUserRun] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const runViewRef = useRef<HTMLDivElement>(null);
+  const answerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const update = () => setIsMobile(window.innerWidth < 640);
     update();
@@ -1022,21 +1027,27 @@ export function HiveDashboard() {
   const live = submitting || isInFlight(activeRun);
 
   useEffect(() => {
+    if (!hasUserRun) return;
     if (!autoScroll) return;
-    const shouldScroll =
-      live || activeRun?.status === "completed" || activeRun?.status === "unavailable";
-    if (!shouldScroll) return;
-    const el = bottomRef.current;
-    if (!el) return;
+    // Follow the flow: during execution keep the latest progress in view;
+    // when finished, land on the Answer ready / Brief section.
+    let target: HTMLElement | null = null;
+    if (activeRun?.status === "completed") {
+      target = answerRef.current;
+    } else {
+      target = bottomRef.current;
+    }
+    if (!target) target = runViewRef.current;
+    if (!target) return;
     programmaticRef.current = true;
-    el.scrollIntoView({ behavior: "smooth", block: "end" });
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
     window.setTimeout(() => {
       programmaticRef.current = false;
       const nearBottom =
         window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 140;
       setAutoScroll(nearBottom);
     }, 700);
-  }, [autoScroll, live, activeRun]);
+  }, [autoScroll, live, activeRun, hasUserRun]);
 
   // Poll while a run is in flight (including the POST wait before it returns).
   useEffect(() => {
@@ -1061,6 +1072,7 @@ export function HiveDashboard() {
     if (!q || submitting) return;
     setError(null);
     setSubmitting(true);
+    setHasUserRun(true);
     const before = await loadRuns();
     knownIdsRef.current = new Set((before ?? []).map((r) => r.id));
     try {
@@ -1233,12 +1245,15 @@ export function HiveDashboard() {
               </div>
             </div>
           ) : activeRun ? (
-            <RunView
-              run={activeRun}
-              deciding={deciding}
-              decisionError={decisionError}
-              onDecision={(action) => void decide(action)}
-            />
+            <div ref={runViewRef}>
+              <RunView
+                run={activeRun}
+                deciding={deciding}
+                decisionError={decisionError}
+                onDecision={(action) => void decide(action)}
+                answerRef={answerRef}
+              />
+            </div>
           ) : (
             <div className="min-w-0">
               <p className="x-label">Ready</p>
