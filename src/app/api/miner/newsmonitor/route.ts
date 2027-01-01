@@ -139,8 +139,8 @@ async function monitorQuery(query: string): Promise<NewsMonitorAnswer> {
   // filtered by the query's content words.
   const outcomes = await Promise.all([
     readFeed(
-      `${GOOGLE_NEWS_RSS}?q=${encodeURIComponent(query)}&hl=en-AU&gl=AU&ceid=AU:en`,
-      "Google News (AU edition search)",
+      `${GOOGLE_NEWS_RSS}?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`,
+      "Google News (search)",
       "google-news",
       null,
     ),

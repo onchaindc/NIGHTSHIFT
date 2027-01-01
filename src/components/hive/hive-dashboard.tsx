@@ -1059,9 +1059,10 @@ export function HiveDashboard() {
   // and the sponsored wording are hidden for signed-in wallets.
   useEffect(() => {
     let alive = true;
-    void fetch("/api/wallet/credits", { cache: "no-store" })
-      .then((res) => {
-        if (alive) setWalletConnected(res.ok);
+    void fetch("/api/session", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ mode?: string }>) : null))
+      .then((body) => {
+        if (alive) setWalletConnected(body?.mode === "user" || body?.mode === "operator");
       })
       .catch(() => {
         if (alive) setWalletConnected(false);

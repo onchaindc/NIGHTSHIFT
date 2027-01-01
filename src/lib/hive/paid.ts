@@ -87,8 +87,7 @@ export async function planPaidAgents(args: {
   const priced = await Promise.all(
     targets.map(async (uncovered): Promise<PricedCandidate | null> => {
       const ranked = rankMinersForIntent(candidates, uncovered.intent);
-      const top = ranked[0];
-      if (!top) {
+      if (ranked.length === 0) {
         skipped.push({
           intent: uncovered.intent,
           miner: null,
@@ -96,74 +95,77 @@ export async function planPaidAgents(args: {
         });
         return null;
       }
-      const miner = top.miner;
-      const minerLabel = miner.name || miner.slug || miner.id;
       const query = (uncovered.query ?? "").trim() || uncovered.label || uncovered.intent;
-      const spec: AskRequestSpec = { query, minerId: miner.id };
-      let probed: ProbeOutcome;
-      try {
-        probed = await deps.probe(spec);
-      } catch (err) {
-        skipped.push({
-          intent: uncovered.intent,
-          miner: minerLabel,
-          reason: `the unpaid price probe failed: ${err instanceof Error ? err.message : String(err)}`,
-        });
-        return null;
+      // Try the ranked candidates in order until one prices an unpaid ask;
+      // a refused or unpriceable miner is skipped and the next is tried, so a
+      // single bad node does not block the whole intent.
+      const ATTEMPTS = Math.min(3, ranked.length);
+      const tried: string[] = [];
+      for (let i = 0; i < ATTEMPTS; i += 1) {
+        const entry = ranked[i];
+        const miner = entry.miner;
+        const minerLabel = miner.name || miner.slug || miner.id;
+        const spec: AskRequestSpec = { query, minerId: miner.id };
+        let probed: ProbeOutcome;
+        try {
+          probed = await deps.probe(spec);
+        } catch (err) {
+          tried.push(`${minerLabel}: probe failed (${err instanceof Error ? err.message : String(err)})`);
+          continue;
+        }
+        if (probed.kind !== "challenge") {
+          tried.push(
+            `${minerLabel}: ${
+              probed.kind === "rejected" ? `node refused (HTTP ${probed.status})` : probed.detail
+            }`,
+          );
+          continue;
+        }
+        const priceUsdCents = Math.round(probed.pricedOffer.amountCents);
+        if (!Number.isFinite(priceUsdCents) || priceUsdCents <= 0) {
+          tried.push(`${minerLabel}: no usable price`);
+          continue;
+        }
+        const offeredRails =
+          probed.rails && probed.rails.length > 0
+            ? probed.rails
+            : [
+                {
+                  network: probed.approvedOffer.network,
+                  asset: probed.approvedOffer.asset,
+                  payTo: probed.approvedOffer.payTo,
+                  amount: probed.approvedOffer.amount,
+                  amountCents: probed.pricedOffer.amountCents,
+                },
+              ];
+        return {
+          uncovered,
+          miner,
+          query,
+          priceUsdCents,
+          score: entry.score,
+          approvedOffer: {
+            scheme: probed.approvedOffer.scheme,
+            network: probed.approvedOffer.network,
+            asset: probed.approvedOffer.asset,
+            payTo: probed.approvedOffer.payTo,
+            amount: probed.approvedOffer.amount,
+          },
+          approvedRails: offeredRails.map((r) => ({
+            network: r.network,
+            asset: r.asset,
+            payTo: r.payTo,
+            amount: r.amount,
+            amountCents: r.amountCents,
+          })),
+        };
       }
-      if (probed.kind !== "challenge") {
-        skipped.push({
-          intent: uncovered.intent,
-          miner: minerLabel,
-          reason:
-            probed.kind === "rejected"
-              ? `the node refused the unpaid ask (HTTP ${probed.status})`
-              : probed.detail,
-        });
-        return null;
-      }
-      const priceUsdCents = Math.round(probed.pricedOffer.amountCents);
-      if (!Number.isFinite(priceUsdCents) || priceUsdCents <= 0) {
-        skipped.push({
-          intent: uncovered.intent,
-          miner: minerLabel,
-          reason: "the live challenge carries no usable price",
-        });
-        return null;
-      }
-      const offeredRails =
-        probed.rails && probed.rails.length > 0
-          ? probed.rails
-          : [
-              {
-                network: probed.approvedOffer.network,
-                asset: probed.approvedOffer.asset,
-                payTo: probed.approvedOffer.payTo,
-                amount: probed.approvedOffer.amount,
-                amountCents: probed.pricedOffer.amountCents,
-              },
-            ];
-      return {
-        uncovered,
-        miner,
-        query,
-        priceUsdCents,
-        score: top.score,
-        approvedOffer: {
-          scheme: probed.approvedOffer.scheme,
-          network: probed.approvedOffer.network,
-          asset: probed.approvedOffer.asset,
-          payTo: probed.approvedOffer.payTo,
-          amount: probed.approvedOffer.amount,
-        },
-        approvedRails: offeredRails.map((r) => ({
-          network: r.network,
-          asset: r.asset,
-          payTo: r.payTo,
-          amount: r.amount,
-          amountCents: r.amountCents,
-        })),
-      };
+      skipped.push({
+        intent: uncovered.intent,
+        miner: tried.length > 0 ? tried[0].split(":")[0] : null,
+        reason: tried.length > 0 ? tried.join("; ") : "no candidate priced",
+      });
+      return null;
     }),
   );
 

@@ -137,7 +137,7 @@ export function buildHiveBrief(run: HiveBriefInput): HiveBriefItem[] {
       label: agent.role,
       status: agent.status === "answered" ? claimStatus : "unknown",
       text,
-      source: agent.paid ? `Telegraph miner ${agent.minerId ?? agent.minerSlug}` : planAgent.minerSlug,
+      source: agent.paid ? `Telegraph · ${agent.role}` : `${agent.role} · ${planAgent.minerSlug}`,
     });
   }
   for (const clause of run.plan.assessments ?? []) {
