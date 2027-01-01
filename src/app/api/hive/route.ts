@@ -166,7 +166,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     } else {
       paidNote = freePlan.unavailable
         ? "Paid agents were requested, but no live intent matched the question, so none was planned. Nothing was spent."
-        : "Paid agents were requested, but every matched intent is served by a free NIGHTSHIFT miner, so no paid agent was planned. Nothing was spent.";
+        : null;
     }
 
     const run = await runHive(question, intents, {

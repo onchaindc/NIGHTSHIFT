@@ -243,7 +243,7 @@ const ROUTING_RULES: Array<{ intent: string; pattern: RegExp }> = [
   { intent: "CURRENCY_EXCHANGE_CONVERT", pattern: /\bexchange rate\b|\bconvert\b.*\b(?:to|into)\b|\busd to\b|\beur to\b|\bgbp to\b/i },
   { intent: "STOCK_PRICE_US_EQUITY", pattern: /\bstock price\b|\bshare price\b|\bticker\b|\$[a-z]{1,5}\b|\btrading at\b/i },
   { intent: "CRYPTO_PRICE_USD", pattern: /\bcrypto\b|\bbitcoin\b|\bbtc\b|\bethereum\b|\bether\b|\beth\b|\bsolana\b|\bsol\b|\bxrp\b|\bdogecoin\b|\bdoge\b|\bcardano\b|\bada\b|\bavalanche\b|\bavax\b|\bpolkadot\b|\bdot\b|\bchainlink\b|\blink\b|\blitecoin\b|\bltc\b|\btron\b|\btrx\b|\buniswap\b|\buni\b|\bstellar\b|\bxlm\b|\bshiba\b|\bshib\b|\bpolygon\b|\bpol\b|\btether\b|\busdt\b|\bpepe\b|\bbonk\b|\bnotcoin\b|\btoncoin\b|\b(?:price|worth|value)\s+(?:of|for)\b|\bhow much (?:is|are|does)\b|\bwhat(?:'s| is)\b.*\b(?:worth|price)\b/i },
-  { intent: "NEWS_SEARCH_GENERAL", pattern: /\bpresident\b|\bprime minister\b|\bwho is\b|\bleader\b|\bcapital\b|\bcountry\b|\bnation\b/i },
+  { intent: "NEWS_SEARCH_GENERAL", pattern: /\bpresident\b|\bprime minister\b|\bwho is\b|\bleader\b|\bcapital\b|\bcountry\b|\bnation\b|\btrump\b|\blaunch\b.*\bcoin\b|\bnew coin\b|\bcoin launch\b/i },
 ];
 
 const STOP_WORDS = new Set([
@@ -251,6 +251,7 @@ const STOP_WORDS = new Set([
   "was", "were", "does", "did", "can", "could", "you", "me", "my", "please", "tell", "about", "this",
   "that", "from", "into", "onto", "right", "now", "today", "current", "currently", "latest", "give",
   "show", "find", "get", "of", "to", "in", "on", "at", "by", "as", "it", "a", "an", "or", "be", "has",
+  "will", "new", "launch", "make", "just", "also",
 ]);
 
 export interface QuestionMatch {
